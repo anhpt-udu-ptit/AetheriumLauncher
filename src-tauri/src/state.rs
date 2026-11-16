@@ -1,0 +1,145 @@
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+use serde_json::Value;
+
+use crate::error::AppResult;
+use crate::models::account::AccountProfile;
+use crate::models::instance::InstanceConfig;
+use crate::models::settings::LauncherSettings;
+
+pub struct AppState {
+    pub settings: Mutex<LauncherSettings>,
+    pub accounts: Mutex<Vec<AccountProfile>>,
+    pub active_account_id: Mutex<Option<String>>,
+    pub instances: Mutex<Vec<InstanceConfig>>,
+    pub local_skin_port: Mutex<u16>,
+}
+
+impl AppState {
+    pub fn default_config_dir() -> PathBuf {
+        dirs::data_dir()
+            .unwrap_or_else(|| PathBuf::from("."))
+            .join("mc-launcher")
+    }
+
+    pub fn load_or_init() -> Self {
+        let default_dir = Self::default_config_dir();
+        let _ = std::fs::create_dir_all(&default_dir);
+
+        let settings_path = default_dir.join("settings.json");
+        let settings: LauncherSettings = std::fs::read_to_string(&settings_path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+
+        let data_root = PathBuf::from(&settings.data_root);
+        let _ = std::fs::create_dir_all(&data_root);
+        let _ = std::fs::create_dir_all(data_root.join("shared").join("skins"));
+        let _ = std::fs::create_dir_all(data_root.join("shared").join("runtimes"));
+        let _ = std::fs::create_dir_all(data_root.join("shared").join("tools"));
+        let _ = std::fs::create_dir_all(data_root.join("instances"));
+
+        let accounts_path = data_root.join("accounts.json");
+        let (accounts, mut active_account_id): (Vec<AccountProfile>, Option<String>) =
+            match std::fs::read_to_string(&accounts_path)
+                .ok()
+                .and_then(|s| serde_json::from_str::<Value>(&s).ok())
+            {
+                Some(Value::Object(map)) => {
+                    let accs = map
+                        .get("accounts")
+                        .and_then(|v| serde_json::from_value::<Vec<AccountProfile>>(v.clone()).ok())
+                        .unwrap_or_default();
+                    let active = map
+                        .get("active_account_id")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string());
+                    (accs, active)
+                }
+                Some(arr @ Value::Array(_)) => {
+                    let accs = serde_json::from_value::<Vec<AccountProfile>>(arr).unwrap_or_default();
+                    (accs, None)
+                }
+                _ => (Vec::new(), None),
+            };
+
+        if active_account_id.is_none() && !accounts.is_empty() {
+            active_account_id = Some(accounts[0].id.clone());
+        }
+
+        let instances_path = data_root.join("instances.json");
+        let instances: Vec<InstanceConfig> = std::fs::read_to_string(&instances_path)
+            .ok()
+            .and_then(|s| serde_json::from_str(&s).ok())
+            .unwrap_or_default();
+
+        Self {
+            settings: Mutex::new(settings),
+            accounts: Mutex::new(accounts),
+            active_account_id: Mutex::new(active_account_id),
+            instances: Mutex::new(instances),
+            local_skin_port: Mutex::new(0),
+        }
+    }
+
+    pub fn data_root(&self) -> PathBuf {
+        let settings = self.settings.lock().unwrap();
+        PathBuf::from(&settings.data_root)
+    }
+
+    pub fn get_active_account(&self) -> Option<AccountProfile> {
+        let active_id = self.active_account_id.lock().unwrap().clone();
+        let accounts = self.accounts.lock().unwrap();
+        if let Some(id) = active_id {
+            if let Some(found) = accounts.iter().find(|a| a.id == id) {
+                return Some(found.clone());
+            }
+        }
+        accounts.first().cloned()
+    }
+
+    pub fn get_instance(&self, instance_id: &str) -> AppResult<InstanceConfig> {
+        let instances = self.instances.lock().unwrap();
+        instances
+            .iter()
+            .find(|i| i.id == instance_id)
+            .cloned()
+            .ok_or_else(|| format!("Instance '{}' not found", instance_id).into())
+    }
+
+    pub fn save_all(&self) -> AppResult<()> {
+        let settings = self.settings.lock().unwrap().clone();
+        let accounts = self.accounts.lock().unwrap().clone();
+        let active_account_id = self.active_account_id.lock().unwrap().clone();
+        let instances = self.instances.lock().unwrap().clone();
+
+        let default_dir = Self::default_config_dir();
+        let data_root = PathBuf::from(&settings.data_root);
+        std::fs::create_dir_all(&default_dir)?;
+        std::fs::create_dir_all(&data_root)?;
+        std::fs::create_dir_all(data_root.join("instances"))?;
+
+        let settings_json = serde_json::to_string_pretty(&settings)?;
+        std::fs::write(data_root.join("settings.json"), &settings_json)?;
+        if data_root != default_dir {
+            std::fs::write(default_dir.join("settings.json"), &settings_json)?;
+        }
+
+        let accounts_payload = serde_json::json!({
+            "active_account_id": active_account_id,
+            "accounts": accounts,
+        });
+        std::fs::write(
+            data_root.join("accounts.json"),
+            serde_json::to_string_pretty(&accounts_payload)?,
+        )?;
+
+        std::fs::write(
+            data_root.join("instances.json"),
+            serde_json::to_string_pretty(&instances)?,
+        )?;
+
+        Ok(())
+    }
+}

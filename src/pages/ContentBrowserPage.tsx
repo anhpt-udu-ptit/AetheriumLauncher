@@ -1,0 +1,1475 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  ExternalLink,
+  Filter,
+  Heart,
+  Layers,
+  Monitor,
+  Package,
+  RefreshCw,
+  RotateCcw,
+  Server,
+  Settings,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import { translate } from '../i18n';
+import { tauriClient } from '../services/tauriClient';
+import { useLauncherStore } from '../store/useLauncherStore';
+import type {
+  ContentEnvironmentFilter,
+  ContentItem,
+  InstalledModFile,
+  McVersionEntry,
+  ModrinthSortIndex,
+} from '../types';
+import {
+  QuestSearchInput,
+  TactileButton,
+  UiverseBadge,
+  UiverseCard,
+  UiverseToggle,
+} from '../components/common/UiverseComponents';
+
+type ContentSource = 'Modrinth' | 'CurseForge';
+type ContentCategory = 'mod' | 'modpack' | 'resourcepack' | 'shader';
+
+interface FacetOption {
+  id: string;
+  labelVi: string;
+  labelEn: string;
+}
+
+const MOD_LOADERS: FacetOption[] = [
+  { id: 'fabric', labelVi: 'Fabric', labelEn: 'Fabric' },
+  { id: 'neoforge', labelVi: 'NeoForge', labelEn: 'NeoForge' },
+  { id: 'forge', labelVi: 'Forge', labelEn: 'Forge' },
+  { id: 'quilt', labelVi: 'Quilt', labelEn: 'Quilt' },
+];
+
+const SHADER_LOADERS: FacetOption[] = [
+  { id: 'iris', labelVi: 'Iris', labelEn: 'Iris' },
+  { id: 'optifine', labelVi: 'OptiFine', labelEn: 'OptiFine' },
+  { id: 'canvas', labelVi: 'Canvas', labelEn: 'Canvas' },
+  { id: 'vanilla', labelVi: 'Vanilla', labelEn: 'Vanilla' },
+];
+
+const CATEGORIES_BY_TYPE: Record<ContentCategory, FacetOption[]> = {
+  mod: [
+    { id: 'optimization', labelVi: 'Tối ưu FPS', labelEn: 'Optimization' },
+    { id: 'technology', labelVi: 'Công nghệ', labelEn: 'Technology' },
+    { id: 'magic', labelVi: 'Phép thuật', labelEn: 'Magic' },
+    { id: 'adventure', labelVi: 'Phiêu lưu', labelEn: 'Adventure' },
+    { id: 'worldgen', labelVi: 'Tạo thế giới', labelEn: 'Worldgen' },
+    { id: 'storage', labelVi: 'Lưu trữ', labelEn: 'Storage' },
+    { id: 'utility', labelVi: 'Tiện ích', labelEn: 'Utility' },
+    { id: 'library', labelVi: 'Thư viện', labelEn: 'Library' },
+    { id: 'equipment', labelVi: 'Trang bị', labelEn: 'Equipment' },
+    { id: 'mobs', labelVi: 'Sinh vật', labelEn: 'Mobs' },
+    { id: 'decoration', labelVi: 'Trang trí', labelEn: 'Decoration' },
+    { id: 'food', labelVi: 'Thực phẩm', labelEn: 'Food' },
+    { id: 'game-mechanics', labelVi: 'Cơ chế game', labelEn: 'Game Mechanics' },
+    { id: 'management', labelVi: 'Quản lý', labelEn: 'Management' },
+    { id: 'social', labelVi: 'Xã hội', labelEn: 'Social' },
+    { id: 'economy', labelVi: 'Kinh tế', labelEn: 'Economy' },
+    { id: 'transportation', labelVi: 'Di chuyển', labelEn: 'Transportation' },
+    { id: 'minigame', labelVi: 'Minigame', labelEn: 'Minigame' },
+    { id: 'cursed', labelVi: 'Cursed', labelEn: 'Cursed' },
+  ],
+  modpack: [
+    { id: 'optimization', labelVi: 'Tối ưu FPS', labelEn: 'Optimization' },
+    { id: 'lightweight', labelVi: 'Nhẹ máy', labelEn: 'Lightweight' },
+    { id: 'quests', labelVi: 'Nhiệm vụ', labelEn: 'Quests' },
+    { id: 'technology', labelVi: 'Công nghệ', labelEn: 'Technology' },
+    { id: 'magic', labelVi: 'Phép thuật', labelEn: 'Magic' },
+    { id: 'adventure', labelVi: 'Phiêu lưu', labelEn: 'Adventure' },
+    { id: 'combat', labelVi: 'Chiến đấu', labelEn: 'Combat' },
+    { id: 'challenging', labelVi: 'Thử thách', labelEn: 'Challenging' },
+    { id: 'kitchen-sink', labelVi: 'Kitchen Sink', labelEn: 'Kitchen Sink' },
+    { id: 'multiplayer', labelVi: 'Đa người chơi', labelEn: 'Multiplayer' },
+    { id: 'sci-fi', labelVi: 'Khoa học viễn tưởng', labelEn: 'Sci-Fi' },
+  ],
+  resourcepack: [
+    { id: 'vanilla-like', labelVi: 'Giống Vanilla', labelEn: 'Vanilla-like' },
+    { id: 'realistic', labelVi: 'Chân thực', labelEn: 'Realistic' },
+    { id: 'simplistic', labelVi: 'Đơn giản', labelEn: 'Simplistic' },
+    { id: 'themed', labelVi: 'Theo chủ đề', labelEn: 'Themed' },
+    { id: 'tweaks', labelVi: 'Tinh chỉnh nhỏ', labelEn: 'Tweaks' },
+    { id: 'gui', labelVi: 'Giao diện (GUI)', labelEn: 'GUI' },
+    { id: 'combat', labelVi: 'Chiến đấu', labelEn: 'Combat' },
+    { id: 'decoration', labelVi: 'Trang trí', labelEn: 'Decoration' },
+    { id: 'environment', labelVi: 'Môi trường', labelEn: 'Environment' },
+    { id: 'equipment', labelVi: 'Trang bị', labelEn: 'Equipment' },
+    { id: 'entities', labelVi: 'Thực thể', labelEn: 'Entities' },
+    { id: 'items', labelVi: 'Vật phẩm', labelEn: 'Items' },
+    { id: 'modded', labelVi: 'Hỗ trợ Mod', labelEn: 'Modded' },
+    { id: 'font', labelVi: 'Phông chữ', labelEn: 'Font' },
+    { id: 'utility', labelVi: 'Tiện ích', labelEn: 'Utility' },
+  ],
+  shader: [
+    { id: 'atmosphere', labelVi: 'Khí quyển', labelEn: 'Atmosphere' },
+    { id: 'shadows', labelVi: 'Đổ bóng', labelEn: 'Shadows' },
+    { id: 'reflections', labelVi: 'Phản chiếu', labelEn: 'Reflections' },
+    { id: 'bloom', labelVi: 'Ánh sáng Bloom', labelEn: 'Bloom' },
+    { id: 'pbr', labelVi: 'PBR', labelEn: 'PBR' },
+    { id: 'path-tracing', labelVi: 'Path Tracing', labelEn: 'Path Tracing' },
+    { id: 'foliage', labelVi: 'Lá cây chuyển động', labelEn: 'Foliage' },
+    { id: 'colored-lighting', labelVi: 'Ánh sáng màu', labelEn: 'Colored Lighting' },
+    { id: 'vanilla-like', labelVi: 'Giống Vanilla', labelEn: 'Vanilla-like' },
+    { id: 'semi-realistic', labelVi: 'Bán chân thực', labelEn: 'Semi-realistic' },
+    { id: 'fantasy', labelVi: 'Giả tưởng', labelEn: 'Fantasy' },
+    { id: 'cartoon', labelVi: 'Hoạt hình', labelEn: 'Cartoon' },
+  ],
+};
+
+const RESOURCEPACK_RESOLUTIONS: FacetOption[] = [
+  { id: '8x-', labelVi: '8x-', labelEn: '8x-' },
+  { id: '16x', labelVi: '16x', labelEn: '16x' },
+  { id: '32x', labelVi: '32x', labelEn: '32x' },
+  { id: '48x', labelVi: '48x', labelEn: '48x' },
+  { id: '64x', labelVi: '64x', labelEn: '64x' },
+  { id: '128x', labelVi: '128x', labelEn: '128x' },
+  { id: '256x', labelVi: '256x', labelEn: '256x' },
+  { id: '512x+', labelVi: '512x+', labelEn: '512x+' },
+];
+
+const SHADER_PERFORMANCE: FacetOption[] = [
+  { id: 'potato', labelVi: 'Potato (Siêu nhẹ)', labelEn: 'Potato' },
+  { id: 'low', labelVi: 'Low (Nhẹ)', labelEn: 'Low' },
+  { id: 'medium', labelVi: 'Medium (Trung bình)', labelEn: 'Medium' },
+  { id: 'high', labelVi: 'High (Cao)', labelEn: 'High' },
+  { id: 'screenshot', labelVi: 'Screenshot (Siêu nét)', labelEn: 'Screenshot' },
+];
+
+const SORT_OPTIONS: Array<{
+  id: ModrinthSortIndex;
+  labelVi: string;
+  labelEn: string;
+}> = [
+  { id: 'relevance', labelVi: 'Liên quan nhất', labelEn: 'Relevance' },
+  { id: 'downloads', labelVi: 'Lượt tải nhiều nhất', labelEn: 'Downloads' },
+  { id: 'follows', labelVi: 'Lượt theo dõi', labelEn: 'Follows' },
+  { id: 'updated', labelVi: 'Mới cập nhật', labelEn: 'Updated' },
+  { id: 'newest', labelVi: 'Mới đăng', labelEn: 'Newest' },
+];
+
+const ENVIRONMENT_OPTIONS: Array<{
+  id: ContentEnvironmentFilter;
+  labelVi: string;
+  labelEn: string;
+}> = [
+  { id: 'all', labelVi: 'Tất cả', labelEn: 'All' },
+  { id: 'client', labelVi: 'Client-side', labelEn: 'Client-side' },
+  { id: 'server', labelVi: 'Server-side', labelEn: 'Server-side' },
+  { id: 'both', labelVi: 'Client & Server', labelEn: 'Client & Server' },
+];
+
+const FALLBACK_VERSIONS = [
+  '1.21.4',
+  '1.21.3',
+  '1.21.1',
+  '1.21',
+  '1.20.6',
+  '1.20.4',
+  '1.20.1',
+  '1.19.4',
+  '1.19.2',
+  '1.18.2',
+  '1.16.5',
+  '1.12.2',
+  '1.8.9',
+];
+
+function formatCompactCount(num: number): string {
+  if (num >= 1_000_000) return `${(num / 1_000_000).toFixed(1)}M`;
+  if (num >= 1_000) return `${(num / 1_000).toFixed(1)}K`;
+  return String(num);
+}
+
+function formatEnvBadge(
+  clientSide?: string | null,
+  serverSide?: string | null,
+): string | null {
+  const c = clientSide === 'required' || clientSide === 'optional';
+  const s = serverSide === 'required' || serverSide === 'optional';
+  if (c && s) return 'Client & Server';
+  if (c) return 'Client';
+  if (s) return 'Server';
+  return null;
+}
+
+export const ContentBrowserPage: React.FC = () => {
+  const language = useLauncherStore((s) => s.language);
+  const instances = useLauncherStore((s) => s.instances);
+  const selectedInstanceId = useLauncherStore((s) => s.selectedInstanceId);
+  const settings = useLauncherStore((s) => s.settings);
+  const globalSearchQuery = useLauncherStore((s) => s.globalSearchQuery);
+  const upsertDownload = useLauncherStore((s) => s.upsertDownload);
+  const setActiveTab = useLauncherStore((s) => s.setActiveTab);
+
+  const [source, setSource] = useState<ContentSource>('Modrinth');
+  const [category, setCategory] = useState<ContentCategory>('mod');
+  const [targetInstanceId, setTargetInstanceId] = useState<string>(
+    selectedInstanceId ?? instances[0]?.id ?? '',
+  );
+  const [autoFilterByInstance, setAutoFilterByInstance] = useState(true);
+  const [query, setQuery] = useState(globalSearchQuery);
+
+  // Modrinth-style Facet Filters
+  const [selectedVersions, setSelectedVersions] = useState<string[]>([]);
+  const [selectedLoaders, setSelectedLoaders] = useState<string[]>([]);
+  const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
+  const [environment, setEnvironment] =
+    useState<ContentEnvironmentFilter>('all');
+  const [sortBy, setSortBy] = useState<ModrinthSortIndex>('relevance');
+  const [pageSize, setPageSize] = useState<number>(24);
+  const [pageIndex, setPageIndex] = useState<number>(0);
+
+  // Version Picker state
+  const [mcVersionsList, setMcVersionsList] = useState<McVersionEntry[]>([]);
+  const [versionSearch, setVersionSearch] = useState('');
+  const [showAllVersions, setShowAllVersions] = useState(false);
+
+  const [results, setResults] = useState<ContentItem[]>([]);
+  const [loadingSearch, setLoadingSearch] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+
+  const [installedMods, setInstalledMods] = useState<InstalledModFile[]>([]);
+  const [installingId, setInstallingId] = useState<string | null>(null);
+  const [batchChecking, setBatchChecking] = useState(false);
+  const [batchUpdating, setBatchUpdating] = useState(false);
+  const [statusBanner, setStatusBanner] = useState<{
+    type: 'ok' | 'info' | 'err';
+    text: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (globalSearchQuery) {
+      setQuery(globalSearchQuery);
+      setPageIndex(0);
+    }
+  }, [globalSearchQuery]);
+
+  useEffect(() => {
+    if (!targetInstanceId && (selectedInstanceId || instances[0]?.id)) {
+      setTargetInstanceId(selectedInstanceId ?? instances[0]?.id ?? '');
+    }
+  }, [selectedInstanceId, instances, targetInstanceId]);
+
+  const targetInstance = useMemo(
+    () =>
+      instances.find((i) => i.id === targetInstanceId) ?? instances[0] ?? null,
+    [instances, targetInstanceId],
+  );
+
+  // Sync version & loader from target instance when autoFilterByInstance is ON
+  useEffect(() => {
+    if (!autoFilterByInstance || !targetInstance) return;
+    setSelectedVersions([targetInstance.mc_version]);
+    if (category === 'mod' || category === 'modpack') {
+      const loaderLower = targetInstance.loader.toLowerCase();
+      setSelectedLoaders(loaderLower === 'vanilla' ? [] : [loaderLower]);
+    } else if (category === 'resourcepack') {
+      setSelectedLoaders([]);
+    }
+    setPageIndex(0);
+  }, [
+    autoFilterByInstance,
+    targetInstance?.id,
+    targetInstance?.mc_version,
+    targetInstance?.loader,
+    category,
+  ]);
+
+  // Load Minecraft versions for sidebar
+  useEffect(() => {
+    let active = true;
+    tauriClient
+      .listMcVersions(showAllVersions)
+      .then((list) => {
+        if (!active) return;
+        setMcVersionsList(list);
+      })
+      .catch(() => {
+        if (!active) return;
+        setMcVersionsList(
+          FALLBACK_VERSIONS.map((id) => ({
+            id,
+            version_type: 'release',
+            url: '',
+            release_time: '',
+          })),
+        );
+      });
+    return () => {
+      active = false;
+    };
+  }, [showAllVersions]);
+
+  const availableVersionIds = useMemo(() => {
+    const baseIds =
+      mcVersionsList.length > 0
+        ? mcVersionsList.map((v) => v.id)
+        : FALLBACK_VERSIONS;
+    const merged = Array.from(new Set([...selectedVersions, ...baseIds]));
+    const q = versionSearch.trim().toLowerCase();
+    if (!q) return merged.slice(0, 36);
+    return merged.filter((id) => id.toLowerCase().includes(q)).slice(0, 36);
+  }, [mcVersionsList, selectedVersions, versionSearch]);
+
+  const loadInstalled = useCallback(async () => {
+    if (!targetInstance) {
+      setInstalledMods([]);
+      return;
+    }
+    try {
+      const list = await tauriClient.listInstalledMods(targetInstance.id);
+      setInstalledMods(list);
+    } catch {
+      setInstalledMods([]);
+    }
+  }, [targetInstance?.id]);
+
+  useEffect(() => {
+    loadInstalled();
+  }, [loadInstalled]);
+
+  const runSearch = useCallback(
+    async (searchText: string) => {
+      setLoadingSearch(true);
+      setSearchError(null);
+      try {
+        const items = await tauriClient.searchContent(
+          searchText,
+          source,
+          category,
+          selectedVersions[0] ?? null,
+          null,
+          {
+            mcVersions: selectedVersions,
+            loaders: selectedLoaders,
+            categories: selectedCategories,
+            environment,
+            sortBy,
+            offset: pageIndex * pageSize,
+            limit: pageSize,
+          },
+        );
+        setResults(items);
+      } catch (err) {
+        setSearchError(err instanceof Error ? err.message : String(err));
+        setResults([]);
+      } finally {
+        setLoadingSearch(false);
+      }
+    },
+    [
+      source,
+      category,
+      selectedVersions,
+      selectedLoaders,
+      selectedCategories,
+      environment,
+      sortBy,
+      pageIndex,
+      pageSize,
+    ],
+  );
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      runSearch(query);
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [query, runSearch]);
+
+  const handleCategorySwitch = (nextType: ContentCategory) => {
+    if (nextType === category) return;
+    setCategory(nextType);
+    setSelectedCategories([]);
+    if (nextType === 'shader') {
+      setSelectedLoaders([]);
+      setAutoFilterByInstance(false);
+    } else if (nextType === 'resourcepack') {
+      setSelectedLoaders([]);
+    } else if (autoFilterByInstance && targetInstance) {
+      const loaderLower = targetInstance.loader.toLowerCase();
+      setSelectedLoaders(loaderLower === 'vanilla' ? [] : [loaderLower]);
+    } else {
+      setSelectedLoaders((prev) =>
+        prev.filter((l) => MOD_LOADERS.some((m) => m.id === l)),
+      );
+    }
+    setPageIndex(0);
+  };
+
+  const toggleVersionFacet = (ver: string) => {
+    setAutoFilterByInstance(false);
+    setSelectedVersions((prev) =>
+      prev.includes(ver) ? prev.filter((v) => v !== ver) : [...prev, ver],
+    );
+    setPageIndex(0);
+  };
+
+  const toggleLoaderFacet = (loaderId: string) => {
+    setAutoFilterByInstance(false);
+    setSelectedLoaders((prev) =>
+      prev.includes(loaderId)
+        ? prev.filter((l) => l !== loaderId)
+        : [...prev, loaderId],
+    );
+    setPageIndex(0);
+  };
+
+  const toggleCategoryFacet = (catId: string) => {
+    const clean = catId.toLowerCase();
+    setSelectedCategories((prev) =>
+      prev.includes(clean)
+        ? prev.filter((c) => c !== clean)
+        : [...prev, clean],
+    );
+    setPageIndex(0);
+  };
+
+  const handleToggleAutoFilter = (checked: boolean) => {
+    setAutoFilterByInstance(checked);
+    if (!checked) {
+      setSelectedVersions([]);
+      setSelectedLoaders([]);
+      setPageIndex(0);
+    }
+  };
+
+  const clearAllFilters = () => {
+    setAutoFilterByInstance(false);
+    setSelectedVersions([]);
+    setSelectedLoaders([]);
+    setSelectedCategories([]);
+    setEnvironment('all');
+    setQuery('');
+    setPageIndex(0);
+  };
+
+  const isItemInstalled = (item: ContentItem): boolean => {
+    const slugLower = item.slug.toLowerCase();
+    return installedMods.some((m) =>
+      m.file_name.toLowerCase().includes(slugLower),
+    );
+  };
+
+  const handleInstall = async (item: ContentItem) => {
+    if (!targetInstance) return;
+    setInstallingId(item.id);
+    setStatusBanner(null);
+
+    const taskId = `install-${item.id}-${Date.now()}`;
+    upsertDownload({
+      task_id: taskId,
+      title: `Install ${item.title} (+dependencies)`,
+      completed_files: 0,
+      total_files: 2,
+      bytes_downloaded: 450_000,
+      total_bytes: 1_250_000,
+      speed_bps: 8_500_000,
+      status: 'downloading',
+    });
+
+    try {
+      const installed = await tauriClient.installContentItem(
+        targetInstance.id,
+        item,
+      );
+      upsertDownload({
+        task_id: taskId,
+        title: `Install ${item.title}`,
+        completed_files: 2,
+        total_files: 2,
+        bytes_downloaded: 1_250_000,
+        total_bytes: 1_250_000,
+        speed_bps: 0,
+        status: 'completed',
+      });
+      await loadInstalled();
+      setStatusBanner({
+        type: 'ok',
+        text:
+          language === 'vi'
+            ? `Đã cài đặt "${item.title}" (${installed.file_name}) vào ${targetInstance.name} (tự động xử lý dependency).`
+            : `Installed "${item.title}" (${installed.file_name}) into ${targetInstance.name} with dependency resolution.`,
+      });
+    } catch (err) {
+      upsertDownload({
+        task_id: taskId,
+        title: `Install ${item.title}`,
+        completed_files: 0,
+        total_files: 1,
+        bytes_downloaded: 0,
+        total_bytes: 1,
+        speed_bps: 0,
+        status: 'error',
+      });
+      setStatusBanner({
+        type: 'err',
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setInstallingId(null);
+    }
+  };
+
+  const outdatedMods = useMemo(
+    () => installedMods.filter((m) => m.update_available),
+    [installedMods],
+  );
+
+  const handleBatchCheck = async () => {
+    if (!targetInstance) return;
+    setBatchChecking(true);
+    setStatusBanner(null);
+    try {
+      const checked = await tauriClient.checkInstanceUpdates(targetInstance.id);
+      setInstalledMods(checked);
+      const count = checked.filter((m) => m.update_available).length;
+      setStatusBanner({
+        type: count > 0 ? 'info' : 'ok',
+        text:
+          count > 0
+            ? language === 'vi'
+              ? `Tìm thấy ${count} mod có bản cập nhật mới trong "${targetInstance.name}".`
+              : `Found ${count} outdated mod(s) in "${targetInstance.name}".`
+            : language === 'vi'
+              ? `Tất cả mod trong "${targetInstance.name}" đều là bản mới nhất.`
+              : `All mods in "${targetInstance.name}" are up to date.`,
+      });
+    } catch (err) {
+      setStatusBanner({
+        type: 'err',
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBatchChecking(false);
+    }
+  };
+
+  const handleBatchUpdateOutdated = async () => {
+    if (!targetInstance || outdatedMods.length === 0) return;
+    setBatchUpdating(true);
+    try {
+      for (const mod of outdatedMods) {
+        const cleanSlug = mod.file_name.replace(/[-_].*$/, '');
+        await tauriClient.installContentItem(targetInstance.id, {
+          id: cleanSlug,
+          slug: cleanSlug,
+          title: cleanSlug,
+          description: '',
+          author: '',
+          downloads: 0,
+          icon_url: null,
+          project_type: 'mod',
+          source: 'Modrinth',
+          latest_version_id: mod.latest_version_id ?? 'latest',
+          categories: [],
+        });
+      }
+      await loadInstalled();
+      setStatusBanner({
+        type: 'ok',
+        text:
+          language === 'vi'
+            ? `Đã cập nhật hàng loạt ${outdatedMods.length} mod thành công!`
+            : `Successfully batch-updated ${outdatedMods.length} mod(s)!`,
+      });
+    } catch (err) {
+      setStatusBanner({
+        type: 'err',
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setBatchUpdating(false);
+    }
+  };
+
+  const projectTypes: Array<{ id: ContentCategory; label: string }> = [
+    { id: 'mod', label: 'Mod' },
+    { id: 'modpack', label: 'Modpack' },
+    { id: 'resourcepack', label: 'Resource Pack' },
+    { id: 'shader', label: 'Shader' },
+  ];
+
+  const activeLoaderOptions =
+    category === 'mod' || category === 'modpack'
+      ? MOD_LOADERS
+      : category === 'shader'
+        ? SHADER_LOADERS
+        : [];
+
+  const activeCategoryOptions = CATEGORIES_BY_TYPE[category];
+  const extraFacetOptions =
+    category === 'resourcepack'
+      ? RESOURCEPACK_RESOLUTIONS
+      : category === 'shader'
+        ? SHADER_PERFORMANCE
+        : [];
+
+  const allCategoryLabelMap = useMemo(() => {
+    const map = new Map<string, string>();
+    const lists = [
+      ...CATEGORIES_BY_TYPE.mod,
+      ...CATEGORIES_BY_TYPE.modpack,
+      ...CATEGORIES_BY_TYPE.resourcepack,
+      ...CATEGORIES_BY_TYPE.shader,
+      ...RESOURCEPACK_RESOLUTIONS,
+      ...SHADER_PERFORMANCE,
+      ...MOD_LOADERS,
+      ...SHADER_LOADERS,
+    ];
+    for (const opt of lists) {
+      map.set(opt.id, language === 'vi' ? opt.labelVi : opt.labelEn);
+    }
+    return map;
+  }, [language]);
+
+  const hasActiveFilters =
+    selectedVersions.length > 0 ||
+    selectedLoaders.length > 0 ||
+    selectedCategories.length > 0 ||
+    environment !== 'all' ||
+    query.trim().length > 0;
+
+  return (
+    <div className="flex flex-col gap-5">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <Package className="h-5 w-5" style={{ color: 'var(--ui-accent)' }} />
+          <h1 className="font-display text-lg font-bold">
+            {translate(language, 'content.title')}
+          </h1>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <TactileButton
+            variant="secondary"
+            size="sm"
+            loading={batchChecking}
+            disabled={!targetInstance}
+            onClick={handleBatchCheck}
+            icon={<RefreshCw className="h-3.5 w-3.5" />}
+          >
+            {translate(language, 'content.batchUpdate')}
+          </TactileButton>
+          {outdatedMods.length > 0 && (
+            <TactileButton
+              variant="primary"
+              size="sm"
+              loading={batchUpdating}
+              onClick={handleBatchUpdateOutdated}
+              icon={<Download className="h-3.5 w-3.5" />}
+            >
+              {language === 'vi'
+                ? `Cập nhật ${outdatedMods.length} Mod`
+                : `Update ${outdatedMods.length} Outdated`}
+            </TactileButton>
+          )}
+        </div>
+      </div>
+
+      {/* Top Project Type Tabs + Target Instance & Source */}
+      <UiverseCard padding="md" className="flex flex-col gap-3.5">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+          {/* 4 Modrinth Project Type Tabs */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            {projectTypes.map((pt) => (
+              <TactileButton
+                key={pt.id}
+                variant={category === pt.id ? 'primary' : 'secondary'}
+                size="sm"
+                fullWidth
+                onClick={() => handleCategorySwitch(pt.id)}
+              >
+                {pt.label}
+              </TactileButton>
+            ))}
+          </div>
+
+          {/* Target Instance + Auto-sync toggle + Source */}
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2 min-w-[200px]">
+              <Layers
+                className="h-4 w-4 shrink-0"
+                style={{ color: 'var(--ui-accent)' }}
+              />
+              <select
+                value={targetInstance?.id ?? ''}
+                onChange={(e) => setTargetInstanceId(e.target.value)}
+                aria-label={translate(language, 'content.targetInstance')}
+                className="ui-input text-xs flex-1"
+              >
+                {instances.map((inst) => (
+                  <option key={inst.id} value={inst.id}>
+                    {inst.name} ({inst.mc_version})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <UiverseToggle
+              checked={autoFilterByInstance}
+              onChange={handleToggleAutoFilter}
+              label={
+                language === 'vi'
+                  ? 'Đồng bộ theo Instance'
+                  : 'Sync to Instance'
+              }
+            />
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {(['Modrinth', 'CurseForge'] as ContentSource[]).map((src) => (
+                <TactileButton
+                  key={src}
+                  variant={source === src ? 'primary' : 'secondary'}
+                  size="sm"
+                  fullWidth
+                  onClick={() => {
+                    setSource(src);
+                    setPageIndex(0);
+                  }}
+                >
+                  {src}
+                </TactileButton>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* Search + Sort + Per Page */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center pt-3 border-t border-[var(--ui-border-color)]">
+          <div className="lg:col-span-7">
+            <QuestSearchInput
+              value={query}
+              onChange={(val) => {
+                setQuery(val);
+                setPageIndex(0);
+              }}
+              placeholder={translate(language, 'content.searchPlaceholder')}
+              shortcutHint="Enter"
+            />
+          </div>
+
+          <div className="lg:col-span-3 flex items-center gap-2">
+            <span
+              className="text-xs font-semibold shrink-0"
+              style={{ color: 'var(--ui-text-secondary)' }}
+            >
+              {language === 'vi' ? 'Sắp xếp:' : 'Sort:'}
+            </span>
+            <select
+              value={sortBy}
+              onChange={(e) => {
+                setSortBy(e.target.value as ModrinthSortIndex);
+                setPageIndex(0);
+              }}
+              aria-label="Sort results"
+              className="ui-input text-xs flex-1"
+            >
+              {SORT_OPTIONS.map((opt) => (
+                <option key={opt.id} value={opt.id}>
+                  {language === 'vi' ? opt.labelVi : opt.labelEn}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="lg:col-span-2 flex items-center gap-2">
+            <span
+              className="text-xs font-semibold shrink-0"
+              style={{ color: 'var(--ui-text-secondary)' }}
+            >
+              {language === 'vi' ? 'Hiện:' : 'View:'}
+            </span>
+            <select
+              value={pageSize}
+              onChange={(e) => {
+                setPageSize(Number(e.target.value));
+                setPageIndex(0);
+              }}
+              aria-label="Results per page"
+              className="ui-input text-xs font-mono-tech flex-1"
+            >
+              {[12, 24, 48].map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        {/* Active Filter Chips */}
+        {hasActiveFilters && (
+          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--ui-border-color)]">
+            <span
+              className="font-mono-tech text-[11px] uppercase tracking-wider mr-1"
+              style={{ color: 'var(--ui-text-muted)' }}
+            >
+              {language === 'vi' ? 'Đang lọc:' : 'Active:'}
+            </span>
+
+            {selectedVersions.map((ver) => (
+              <button
+                key={`ver-${ver}`}
+                type="button"
+                onClick={() => toggleVersionFacet(ver)}
+                className="ui-badge cursor-pointer hover:border-[var(--ui-danger)] transition-colors"
+                style={{
+                  borderColor: 'var(--ui-accent)',
+                  color: 'var(--ui-accent)',
+                }}
+              >
+                <span>MC {ver}</span>
+                <X className="h-3 w-3" />
+              </button>
+            ))}
+
+            {selectedLoaders.map((ldr) => (
+              <button
+                key={`ldr-${ldr}`}
+                type="button"
+                onClick={() => toggleLoaderFacet(ldr)}
+                className="ui-badge cursor-pointer hover:border-[var(--ui-danger)] transition-colors"
+                style={{
+                  borderColor: 'var(--ui-accent-secondary)',
+                  color: 'var(--ui-accent-secondary)',
+                }}
+              >
+                <span>{allCategoryLabelMap.get(ldr) ?? ldr}</span>
+                <X className="h-3 w-3" />
+              </button>
+            ))}
+
+            {selectedCategories.map((cat) => (
+              <button
+                key={`cat-${cat}`}
+                type="button"
+                onClick={() => toggleCategoryFacet(cat)}
+                className="ui-badge cursor-pointer hover:border-[var(--ui-danger)] transition-colors"
+                style={{
+                  borderColor: 'var(--ui-accent)',
+                  color: 'var(--ui-text-primary)',
+                }}
+              >
+                <span>{allCategoryLabelMap.get(cat) ?? cat}</span>
+                <X className="h-3 w-3" />
+              </button>
+            ))}
+
+            {environment !== 'all' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEnvironment('all');
+                  setPageIndex(0);
+                }}
+                className="ui-badge cursor-pointer hover:border-[var(--ui-danger)] transition-colors"
+                style={{
+                  borderColor: 'var(--ui-success)',
+                  color: 'var(--ui-success)',
+                }}
+              >
+                <span>
+                  {ENVIRONMENT_OPTIONS.find((e) => e.id === environment)?.[
+                    language === 'vi' ? 'labelVi' : 'labelEn'
+                  ] ?? environment}
+                </span>
+                <X className="h-3 w-3" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={clearAllFilters}
+              className="ml-auto inline-flex items-center gap-1 text-xs font-mono-tech hover:underline"
+              style={{ color: 'var(--ui-danger)' }}
+            >
+              <RotateCcw className="h-3 w-3" />
+              <span>{language === 'vi' ? 'Xóa bộ lọc' : 'Clear all'}</span>
+            </button>
+          </div>
+        )}
+
+        {source === 'CurseForge' && !settings.curseforge_api_key && (
+          <div
+            className="ui-panel p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+            style={{
+              borderRadius: 'var(--ui-radius-control)',
+              borderColor: 'var(--ui-warning)',
+            }}
+          >
+            <div className="flex items-center gap-2">
+              <AlertCircle
+                className="h-4 w-4 shrink-0"
+                style={{ color: 'var(--ui-warning)' }}
+              />
+              <span>{translate(language, 'content.curseforgeKeyHint')}</span>
+            </div>
+            <TactileButton
+              variant="secondary"
+              size="sm"
+              onClick={() => setActiveTab('settings')}
+              icon={<Settings className="h-3.5 w-3.5" />}
+            >
+              {translate(language, 'nav.settings')}
+            </TactileButton>
+          </div>
+        )}
+      </UiverseCard>
+
+      {statusBanner && (
+        <UiverseCard
+          padding="sm"
+          className="flex items-center justify-between gap-3"
+          style={{
+            borderColor:
+              statusBanner.type === 'err'
+                ? 'var(--ui-danger)'
+                : statusBanner.type === 'info'
+                  ? 'var(--ui-accent)'
+                  : 'var(--ui-success)',
+          }}
+        >
+          <span className="text-xs font-medium">{statusBanner.text}</span>
+          <button
+            type="button"
+            onClick={() => setStatusBanner(null)}
+            className="text-xs font-mono-tech underline"
+          >
+            OK
+          </button>
+        </UiverseCard>
+      )}
+
+      {searchError && (
+        <UiverseCard padding="md" style={{ borderColor: 'var(--ui-danger)' }}>
+          <div className="text-xs" style={{ color: 'var(--ui-danger)' }}>
+            {searchError}
+          </div>
+        </UiverseCard>
+      )}
+
+      {/* Main 2-Column Modrinth Layout: Facet Sidebar (3 cols) + Results (9 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        {/* Left 3 Cols: Modrinth Facet Filter Sidebar */}
+        <UiverseCard
+          padding="md"
+          className="lg:col-span-3 flex flex-col gap-4 min-w-0"
+        >
+          <div className="flex items-center justify-between pb-2 border-b border-[var(--ui-border-color)]">
+            <div className="flex items-center gap-2">
+              <Filter
+                className="h-4 w-4"
+                style={{ color: 'var(--ui-accent)' }}
+              />
+              <h2 className="font-display text-xs font-bold uppercase tracking-wide">
+                {language === 'vi' ? 'Bộ lọc Modrinth' : 'Filters'}
+              </h2>
+            </div>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={clearAllFilters}
+                className="font-mono-tech text-[10px] hover:underline"
+                style={{ color: 'var(--ui-accent)' }}
+              >
+                Reset
+              </button>
+            )}
+          </div>
+
+          {/* 1. Game Version Facet */}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold">
+                {language === 'vi' ? 'Phiên bản Minecraft' : 'Game Version'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setShowAllVersions((v) => !v)}
+                className="font-mono-tech text-[10px] px-1.5 py-0.5 transition-colors"
+                style={{
+                  background: showAllVersions
+                    ? 'var(--ui-accent)'
+                    : 'var(--ui-bg-elevated)',
+                  color: showAllVersions
+                    ? 'var(--ui-accent-contrast)'
+                    : 'var(--ui-text-secondary)',
+                  border: '1px solid var(--ui-border-color)',
+                  borderRadius: 'var(--ui-radius-control)',
+                }}
+              >
+                {showAllVersions
+                  ? language === 'vi'
+                    ? 'Tất cả'
+                    : 'All'
+                  : 'Release'}
+              </button>
+            </div>
+
+            <input
+              type="text"
+              value={versionSearch}
+              onChange={(e) => setVersionSearch(e.target.value)}
+              placeholder={
+                language === 'vi' ? 'Tìm bản (vd: 1.21.4)...' : 'Filter version...'
+              }
+              className="ui-input text-xs font-mono-tech min-h-[34px] py-1"
+            />
+
+            <div className="max-h-40 overflow-y-auto flex flex-col gap-1 pr-1">
+              {availableVersionIds.map((ver) => {
+                const checked = selectedVersions.includes(ver);
+                return (
+                  <label
+                    key={ver}
+                    className="flex items-center gap-2 px-2 py-1 text-xs cursor-pointer transition-colors"
+                    style={{
+                      background: checked
+                        ? 'var(--ui-bg-elevated)'
+                        : 'transparent',
+                      borderRadius: 'var(--ui-radius-control)',
+                      color: checked
+                        ? 'var(--ui-accent)'
+                        : 'var(--ui-text-secondary)',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleVersionFacet(ver)}
+                      className="accent-[var(--ui-accent)] h-3.5 w-3.5 shrink-0"
+                    />
+                    <span className="font-mono-tech truncate">{ver}</span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. Loaders Facet (Mod / Modpack / Shader) */}
+          {activeLoaderOptions.length > 0 && (
+            <div className="flex flex-col gap-2 pt-3 border-t border-[var(--ui-border-color)]">
+              <span className="text-xs font-bold">
+                {language === 'vi' ? 'Trình nạp (Loaders)' : 'Loaders'}
+              </span>
+              <div className="grid grid-cols-2 lg:grid-cols-1 gap-1">
+                {activeLoaderOptions.map((ldr) => {
+                  const checked = selectedLoaders.includes(ldr.id);
+                  return (
+                    <label
+                      key={ldr.id}
+                      className="flex items-center gap-2 px-2 py-1 text-xs cursor-pointer transition-colors"
+                      style={{
+                        background: checked
+                          ? 'var(--ui-bg-elevated)'
+                          : 'transparent',
+                        borderRadius: 'var(--ui-radius-control)',
+                        color: checked
+                          ? 'var(--ui-accent)'
+                          : 'var(--ui-text-secondary)',
+                      }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => toggleLoaderFacet(ldr.id)}
+                        className="accent-[var(--ui-accent)] h-3.5 w-3.5 shrink-0"
+                      />
+                      <span className="truncate">
+                        {language === 'vi' ? ldr.labelVi : ldr.labelEn}
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 3. Dynamic Categories Facet */}
+          <div className="flex flex-col gap-2 pt-3 border-t border-[var(--ui-border-color)]">
+            <span className="text-xs font-bold">
+              {language === 'vi' ? 'Danh mục (Categories)' : 'Categories'}
+            </span>
+            <div className="max-h-56 overflow-y-auto grid grid-cols-2 lg:grid-cols-1 gap-1 pr-1">
+              {activeCategoryOptions.map((cat) => {
+                const checked = selectedCategories.includes(cat.id);
+                return (
+                  <label
+                    key={cat.id}
+                    className="flex items-center gap-2 px-2 py-1 text-xs cursor-pointer transition-colors"
+                    style={{
+                      background: checked
+                        ? 'var(--ui-bg-elevated)'
+                        : 'transparent',
+                      borderRadius: 'var(--ui-radius-control)',
+                      color: checked
+                        ? 'var(--ui-accent)'
+                        : 'var(--ui-text-secondary)',
+                    }}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleCategoryFacet(cat.id)}
+                      className="accent-[var(--ui-accent)] h-3.5 w-3.5 shrink-0"
+                    />
+                    <span className="truncate">
+                      {language === 'vi' ? cat.labelVi : cat.labelEn}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 4. Resolution (ResourcePack) or Performance Impact (Shader) */}
+          {extraFacetOptions.length > 0 && (
+            <div className="flex flex-col gap-2 pt-3 border-t border-[var(--ui-border-color)]">
+              <span className="text-xs font-bold">
+                {category === 'resourcepack'
+                  ? language === 'vi'
+                    ? 'Độ phân giải'
+                    : 'Resolution'
+                  : language === 'vi'
+                    ? 'Mức cấu hình'
+                    : 'Performance Impact'}
+              </span>
+              <div className="grid grid-cols-2 gap-1.5">
+                {extraFacetOptions.map((opt) => {
+                  const checked = selectedCategories.includes(opt.id);
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => toggleCategoryFacet(opt.id)}
+                      className="px-2 py-1.5 text-xs font-medium text-center transition-colors"
+                      style={{
+                        background: checked
+                          ? 'var(--ui-accent)'
+                          : 'var(--ui-bg-elevated)',
+                        color: checked
+                          ? 'var(--ui-accent-contrast)'
+                          : 'var(--ui-text-secondary)',
+                        border: '1px solid var(--ui-border-color)',
+                        borderRadius: 'var(--ui-radius-control)',
+                      }}
+                    >
+                      {language === 'vi' ? opt.labelVi : opt.labelEn}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 5. Environment Facet */}
+          <div className="flex flex-col gap-2 pt-3 border-t border-[var(--ui-border-color)]">
+            <span className="text-xs font-bold">
+              {language === 'vi' ? 'Môi trường chạy' : 'Environment'}
+            </span>
+            <div className="grid grid-cols-2 lg:grid-cols-1 gap-1.5">
+              {ENVIRONMENT_OPTIONS.map((envOpt) => {
+                const selected = environment === envOpt.id;
+                return (
+                  <button
+                    key={envOpt.id}
+                    type="button"
+                    onClick={() => {
+                      setEnvironment(envOpt.id);
+                      setPageIndex(0);
+                    }}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs text-left transition-colors"
+                    style={{
+                      background: selected
+                        ? 'var(--ui-bg-elevated)'
+                        : 'transparent',
+                      color: selected
+                        ? 'var(--ui-accent)'
+                        : 'var(--ui-text-secondary)',
+                      border: selected
+                        ? '1px solid var(--ui-accent)'
+                        : '1px solid var(--ui-border-color)',
+                      borderRadius: 'var(--ui-radius-control)',
+                    }}
+                  >
+                    <span>
+                      {language === 'vi' ? envOpt.labelVi : envOpt.labelEn}
+                    </span>
+                    {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </UiverseCard>
+
+        {/* Right 9 Cols: Search Results & Pagination */}
+        <div className="lg:col-span-9 flex flex-col gap-4 min-w-0">
+          {loadingSearch ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <UiverseCard key={idx} padding="md" className="h-44 animate-pulse" />
+              ))}
+            </div>
+          ) : results.length > 0 ? (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {results.map((item) => {
+                const installed = isItemInstalled(item);
+                const envLabel = formatEnvBadge(
+                  item.client_side,
+                  item.server_side,
+                );
+                return (
+                  <UiverseCard
+                    key={`${item.source}-${item.id}`}
+                    interactive
+                    padding="md"
+                    className="flex flex-col justify-between gap-3"
+                  >
+                    <div className="flex flex-col gap-2.5">
+                      <div className="flex items-start gap-3">
+                        {item.icon_url ? (
+                          <img
+                            src={item.icon_url}
+                            alt={item.title}
+                            className="h-12 w-12 shrink-0 object-cover"
+                            style={{
+                              borderRadius: 'var(--ui-radius-control)',
+                              border: '1px solid var(--ui-border-color)',
+                              background: 'var(--ui-bg-elevated)',
+                            }}
+                          />
+                        ) : (
+                          <div
+                            className="flex h-12 w-12 shrink-0 items-center justify-center"
+                            style={{
+                              borderRadius: 'var(--ui-radius-control)',
+                              border: '1px solid var(--ui-border-color)',
+                              background: 'var(--ui-bg-elevated)',
+                              color: 'var(--ui-accent)',
+                            }}
+                          >
+                            <Sparkles className="h-5 w-5" />
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center justify-between gap-2">
+                            <h3 className="font-semibold text-sm truncate">
+                              {item.title}
+                            </h3>
+                            <UiverseBadge tone="secondary">
+                              {item.source}
+                            </UiverseBadge>
+                          </div>
+                          <div
+                            className="font-mono-tech text-[11px] flex flex-wrap items-center gap-2.5 mt-0.5"
+                            style={{ color: 'var(--ui-text-muted)' }}
+                          >
+                            <span className="truncate">by {item.author}</span>
+                            <span className="inline-flex items-center gap-1">
+                              <Download className="h-3 w-3" />
+                              {formatCompactCount(item.downloads)}
+                            </span>
+                            {(item.follows ?? 0) > 0 && (
+                              <span className="inline-flex items-center gap-1">
+                                <Heart className="h-3 w-3" />
+                                {formatCompactCount(item.follows ?? 0)}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <p
+                        className="text-xs line-clamp-2 leading-relaxed"
+                        style={{ color: 'var(--ui-text-secondary)' }}
+                      >
+                        {item.description}
+                      </p>
+
+                      {/* Environment + Loaders + Clickable Category Tags */}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {envLabel && (
+                          <UiverseBadge
+                            tone="accent"
+                            className="text-[10px] px-1.5 py-0.5"
+                            icon={
+                              envLabel === 'Server' ? (
+                                <Server className="h-2.5 w-2.5" />
+                              ) : (
+                                <Monitor className="h-2.5 w-2.5" />
+                              )
+                            }
+                          >
+                            {envLabel}
+                          </UiverseBadge>
+                        )}
+                        {(item.loaders ?? []).slice(0, 3).map((ldr) => (
+                          <UiverseBadge
+                            key={ldr}
+                            tone="secondary"
+                            className="text-[10px] px-1.5 py-0.5 capitalize"
+                          >
+                            {ldr}
+                          </UiverseBadge>
+                        ))}
+                        {item.categories.slice(0, 4).map((cat) => {
+                          const catLower = cat.toLowerCase();
+                          const activeCat =
+                            selectedCategories.includes(catLower);
+                          return (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() => toggleCategoryFacet(catLower)}
+                              className="ui-badge text-[10px] px-1.5 py-0.5 cursor-pointer hover:border-[var(--ui-accent)] transition-colors"
+                              style={
+                                activeCat
+                                  ? {
+                                      borderColor: 'var(--ui-accent)',
+                                      color: 'var(--ui-accent)',
+                                    }
+                                  : undefined
+                              }
+                            >
+                              {allCategoryLabelMap.get(catLower) ?? cat}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[var(--ui-border-color)]">
+                      <span
+                        className="font-mono-tech text-[10px] uppercase truncate"
+                        style={{ color: 'var(--ui-text-muted)' }}
+                      >
+                        {item.project_type}
+                        {item.latest_version_id
+                          ? ` • ${item.latest_version_id}`
+                          : ''}
+                      </span>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {item.source === 'Modrinth' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              tauriClient.openExternalUrl(
+                                `https://modrinth.com/${item.project_type}/${item.slug}`,
+                              )
+                            }
+                            className="inline-flex h-9 w-9 items-center justify-center rounded opacity-75 hover:opacity-100 transition-opacity"
+                            title="Open on Modrinth"
+                            aria-label={`Open ${item.title} on Modrinth`}
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+
+                        {installed ? (
+                          <UiverseBadge
+                            tone="success"
+                            icon={<Check className="h-3 w-3" />}
+                            className="h-9 px-3"
+                          >
+                            {translate(language, 'content.installed')}
+                          </UiverseBadge>
+                        ) : (
+                          <TactileButton
+                            variant="primary"
+                            size="sm"
+                            disabled={!targetInstance}
+                            loading={installingId === item.id}
+                            onClick={() => handleInstall(item)}
+                            icon={<Download className="h-3.5 w-3.5" />}
+                          >
+                            {translate(language, 'content.install')}
+                          </TactileButton>
+                        )}
+                      </div>
+                    </div>
+                  </UiverseCard>
+                );
+              })}
+            </div>
+          ) : (
+            <UiverseCard padding="lg" className="text-center py-12">
+              <Package
+                className="h-10 w-10 mx-auto mb-2"
+                style={{ color: 'var(--ui-text-muted)' }}
+              />
+              <p className="text-sm font-medium">
+                {language === 'vi'
+                  ? 'Không tìm thấy nội dung phù hợp với bộ lọc hiện tại.'
+                  : 'No matching content items found for the current filters.'}
+              </p>
+              {hasActiveFilters && (
+                <div className="mt-3">
+                  <TactileButton
+                    variant="secondary"
+                    size="sm"
+                    onClick={clearAllFilters}
+                    icon={<RotateCcw className="h-3.5 w-3.5" />}
+                  >
+                    {language === 'vi' ? 'Xóa toàn bộ bộ lọc' : 'Clear all filters'}
+                  </TactileButton>
+                </div>
+              )}
+            </UiverseCard>
+          )}
+
+          {/* Pagination Bar */}
+          {(pageIndex > 0 || results.length >= pageSize) && (
+            <UiverseCard
+              padding="sm"
+              className="flex items-center justify-between gap-3"
+            >
+              <TactileButton
+                variant="secondary"
+                size="sm"
+                disabled={pageIndex === 0 || loadingSearch}
+                onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
+                icon={<ChevronLeft className="h-3.5 w-3.5" />}
+              >
+                {language === 'vi' ? 'Trang trước' : 'Previous'}
+              </TactileButton>
+
+              <span
+                className="font-mono-tech text-xs font-semibold"
+                style={{ color: 'var(--ui-text-secondary)' }}
+              >
+                {language === 'vi'
+                  ? `Trang ${pageIndex + 1}`
+                  : `Page ${pageIndex + 1}`}
+              </span>
+
+              <TactileButton
+                variant="secondary"
+                size="sm"
+                disabled={results.length < pageSize || loadingSearch}
+                onClick={() => setPageIndex((p) => p + 1)}
+                rightIcon={<ChevronRight className="h-3.5 w-3.5" />}
+              >
+                {language === 'vi' ? 'Trang sau' : 'Next'}
+              </TactileButton>
+            </UiverseCard>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

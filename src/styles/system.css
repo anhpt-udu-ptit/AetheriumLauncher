@@ -1,0 +1,538 @@
+/* ==========================================================================
+   Minecraft Launcher — Uiverse Multi-Kit Design Token System (system.css)
+   Supports 6 morphing UI Kits across color, geometry, surface, physics, font
+   ========================================================================== */
+
+:root,
+:root[data-ui-kit="overworld-rpg"] {
+  /* 1. OVERWORLD UI Kit (16-Bit Pixel RPG — Dark Dungeon) */
+  --ui-bg-canvas: #14161D;
+  --ui-bg-surface: #1E222D;
+  --ui-bg-elevated: #282D3C;
+  --ui-bg-glass: rgba(30, 34, 45, 0.95);
+  --ui-text-primary: #F4EBD0;
+  --ui-text-secondary: #C8BFA3;
+  --ui-text-muted: #9A927C;
+  --ui-accent: #4ADE80;
+  --ui-accent-hover: #22C55E;
+  --ui-accent-secondary: #F59E0B;
+  --ui-accent-contrast: #09170E;
+  --ui-danger: #EF4444;
+  --ui-warning: #F59E0B;
+  --ui-success: #4ADE80;
+  --ui-border-color: #3E4559;
+  --ui-border-strong: #F4EBD0;
+  --ui-border-width: 2px;
+  --ui-radius-card: 4px;
+  --ui-radius-control: 2px;
+  --ui-radius-pill: 4px;
+  --ui-shadow-color: #090A0F;
+  --ui-shadow-card: 4px 4px 0px #090A0F;
+  --ui-shadow-control: 3px 3px 0px #090A0F;
+  --ui-shadow-control-active: 1px 1px 0px #090A0F;
+  --ui-active-transform: translate(2px, 2px);
+  --ui-glow-accent: 0 0 0 2px rgba(74, 222, 128, 0.35);
+  --ui-backdrop-blur: none;
+  --ui-font-display: 'Chakra Petch', 'Space Grotesk', 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
+  --ui-font-body: 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Inter', 'Segoe UI', sans-serif;
+  --ui-font-mono: 'JetBrains Mono', monospace;
+  --ui-display-scale: 1;
+  --ui-bg-pattern:
+    linear-gradient(to right, rgba(244, 235, 208, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(244, 235, 208, 0.03) 1px, transparent 1px);
+  --ui-bg-pattern-size: 24px 24px;
+  --ui-wallpaper-url: none;
+  --ui-wallpaper-opacity: 0.25;
+}
+
+:root[data-ui-kit="overworld-parchment"] {
+  /* 2. OVERWORLD UI Kit (Warm Parchment Cartography) */
+  --ui-bg-canvas: #EAE0C8;
+  --ui-bg-surface: #F4EBD0;
+  --ui-bg-elevated: #FFFDF7;
+  --ui-bg-glass: rgba(244, 235, 208, 0.95);
+  --ui-text-primary: #231F1A;
+  --ui-text-secondary: #4D4339;
+  --ui-text-muted: #6C5F51;
+  --ui-accent: #2E8B57;
+  --ui-accent-hover: #236B43;
+  --ui-accent-secondary: #B45309;
+  --ui-accent-contrast: #FFFDF7;
+  --ui-danger: #B91C1C;
+  --ui-warning: #B45309;
+  --ui-success: #15803D;
+  --ui-border-color: #4A4036;
+  --ui-border-strong: #231F1A;
+  --ui-border-width: 2px;
+  --ui-radius-card: 4px;
+  --ui-radius-control: 2px;
+  --ui-radius-pill: 4px;
+  --ui-shadow-color: #3D352E;
+  --ui-shadow-card: 4px 4px 0px #3D352E;
+  --ui-shadow-control: 3px 3px 0px #3D352E;
+  --ui-shadow-control-active: 1px 1px 0px #3D352E;
+  --ui-active-transform: translate(2px, 2px);
+  --ui-glow-accent: 0 0 0 2px rgba(46, 139, 87, 0.28);
+  --ui-backdrop-blur: none;
+  --ui-font-display: 'Chakra Petch', 'Space Grotesk', 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
+  --ui-font-body: 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Inter', 'Segoe UI', sans-serif;
+  --ui-font-mono: 'JetBrains Mono', monospace;
+  --ui-display-scale: 1;
+  --ui-bg-pattern:
+    linear-gradient(to right, rgba(61, 53, 46, 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(61, 53, 46, 0.07) 1px, transparent 1px);
+  --ui-bg-pattern-size: 32px 32px;
+  --ui-wallpaper-url: none;
+  --ui-wallpaper-opacity: 0.22;
+}
+
+:root[data-ui-kit="aether-pearl"] {
+  /* 3. Aether UI Kit (bad-dodo-83-64e996bc — Apple Optical Frosted Pearl) */
+  --ui-bg-canvas: #EEF0F6;
+  --ui-bg-surface: rgba(255, 255, 255, 0.78);
+  --ui-bg-elevated: rgba(255, 255, 255, 0.92);
+  --ui-bg-glass: rgba(255, 255, 255, 0.68);
+  --ui-text-primary: #141519;
+  --ui-text-secondary: #414552;
+  --ui-text-muted: #5F6575;
+  --ui-accent: #141519;
+  --ui-accent-hover: #2C2F37;
+  --ui-accent-secondary: #2563EB;
+  --ui-accent-contrast: #FFFFFF;
+  --ui-danger: #DC2626;
+  --ui-warning: #D97706;
+  --ui-success: #16A34A;
+  --ui-border-color: rgba(20, 21, 25, 0.12);
+  --ui-border-strong: rgba(20, 21, 25, 0.22);
+  --ui-border-width: 1px;
+  --ui-radius-card: 24px;
+  --ui-radius-control: 14px;
+  --ui-radius-pill: 9999px;
+  --ui-shadow-color: rgba(20, 21, 25, 0.08);
+  --ui-shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 12px 32px rgba(20, 21, 25, 0.07);
+  --ui-shadow-control: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 4px 12px rgba(20, 21, 25, 0.08);
+  --ui-shadow-control-active: inset 0 1px 2px rgba(20, 21, 25, 0.15);
+  --ui-active-transform: scale(0.985);
+  --ui-glow-accent: 0 0 0 3px rgba(37, 99, 235, 0.18);
+  --ui-backdrop-blur: blur(20px) saturate(180%);
+  --ui-font-display: 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Inter', 'Segoe UI', sans-serif;
+  --ui-font-body: 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Inter', 'Segoe UI', sans-serif;
+  --ui-font-mono: 'JetBrains Mono', monospace;
+  --ui-display-scale: 1;
+  --ui-bg-pattern:
+    radial-gradient(circle at 12% 16%, rgba(59, 130, 246, 0.14), transparent 42%),
+    radial-gradient(circle at 86% 18%, rgba(168, 85, 247, 0.10), transparent 38%),
+    radial-gradient(circle at 50% 90%, rgba(16, 185, 129, 0.09), transparent 44%);
+  --ui-bg-pattern-size: 100% 100%;
+  --ui-wallpaper-url: none;
+  --ui-wallpaper-opacity: 0.28;
+}
+
+:root[data-ui-kit="aether-prismatic"] {
+  /* 4. Aether Dark UI Kit (Brutalist Grid + Prismatic Chromatic Glass) */
+  --ui-bg-canvas: #08090C;
+  --ui-bg-surface: rgba(16, 18, 24, 0.84);
+  --ui-bg-elevated: rgba(24, 27, 36, 0.94);
+  --ui-bg-glass: rgba(14, 16, 22, 0.78);
+  --ui-text-primary: #F3F4F6;
+  --ui-text-secondary: #B4BCC8;
+  --ui-text-muted: #848C9B;
+  --ui-accent: #22D3EE;
+  --ui-accent-hover: #67E8F9;
+  --ui-accent-secondary: #E879F9;
+  --ui-accent-contrast: #061217;
+  --ui-danger: #F43F5E;
+  --ui-warning: #F59E0B;
+  --ui-success: #34D399;
+  --ui-border-color: rgba(255, 255, 255, 0.13);
+  --ui-border-strong: rgba(34, 211, 238, 0.55);
+  --ui-border-width: 1px;
+  --ui-radius-card: 16px;
+  --ui-radius-control: 10px;
+  --ui-radius-pill: 9999px;
+  --ui-shadow-color: rgba(0, 0, 0, 0.55);
+  --ui-shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 16px 40px rgba(0, 0, 0, 0.5);
+  --ui-shadow-control: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 0 20px rgba(34, 211, 238, 0.18);
+  --ui-shadow-control-active: inset 0 1px 3px rgba(0, 0, 0, 0.4);
+  --ui-active-transform: scale(0.985);
+  --ui-glow-accent: 0 0 22px rgba(34, 211, 238, 0.34), 0 0 10px rgba(232, 121, 249, 0.24);
+  --ui-backdrop-blur: blur(18px) saturate(160%);
+  --ui-font-display: 'Space Grotesk', 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
+  --ui-font-body: 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Inter', 'Segoe UI', sans-serif;
+  --ui-font-mono: 'JetBrains Mono', monospace;
+  --ui-display-scale: 1;
+  --ui-bg-pattern:
+    radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+    linear-gradient(to right, rgba(255, 255, 255, 0.03) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.03) 1px, transparent 1px);
+  --ui-bg-pattern-size: 16px 16px, 64px 64px, 64px 64px;
+  --ui-wallpaper-url: none;
+  --ui-wallpaper-opacity: 0.25;
+}
+
+:root[data-ui-kit="tessera-isometric"] {
+  /* 5. Tessera UI Kit (Deep Forest + Vivid Chartreuse Isometric Block) */
+  --ui-bg-canvas: #09130F;
+  --ui-bg-surface: #102019;
+  --ui-bg-elevated: #172E24;
+  --ui-bg-glass: rgba(16, 32, 25, 0.90);
+  --ui-text-primary: #ECFDF5;
+  --ui-text-secondary: #A7F3D0;
+  --ui-text-muted: #78B89C;
+  --ui-accent: #B8FF01;
+  --ui-accent-hover: #CCFF33;
+  --ui-accent-secondary: #10B981;
+  --ui-accent-contrast: #08140C;
+  --ui-danger: #FB7185;
+  --ui-warning: #FBBF24;
+  --ui-success: #B8FF01;
+  --ui-border-color: #214335;
+  --ui-border-strong: #B8FF01;
+  --ui-border-width: 1px;
+  --ui-radius-card: 12px;
+  --ui-radius-control: 8px;
+  --ui-radius-pill: 9999px;
+  --ui-shadow-color: rgba(0, 0, 0, 0.5);
+  --ui-shadow-card: 0 10px 30px rgba(0, 0, 0, 0.45);
+  --ui-shadow-control: 0 4px 14px rgba(184, 255, 1, 0.22);
+  --ui-shadow-control-active: 0 2px 6px rgba(184, 255, 1, 0.15);
+  --ui-active-transform: translateY(1px);
+  --ui-glow-accent: 0 0 18px rgba(184, 255, 1, 0.30);
+  --ui-backdrop-blur: blur(12px);
+  --ui-font-display: 'Space Grotesk', 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
+  --ui-font-body: 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Inter', 'Segoe UI', sans-serif;
+  --ui-font-mono: 'JetBrains Mono', monospace;
+  --ui-display-scale: 1;
+  --ui-bg-pattern:
+    linear-gradient(30deg, rgba(184, 255, 1, 0.03) 12%, transparent 12.5%, transparent 87%, rgba(184, 255, 1, 0.03) 87.5%, rgba(184, 255, 1, 0.03)),
+    linear-gradient(150deg, rgba(184, 255, 1, 0.03) 12%, transparent 12.5%, transparent 87%, rgba(184, 255, 1, 0.03) 87.5%, rgba(184, 255, 1, 0.03)),
+    linear-gradient(30deg, rgba(184, 255, 1, 0.03) 12%, transparent 12.5%, transparent 87%, rgba(184, 255, 1, 0.03) 87.5%, rgba(184, 255, 1, 0.03)),
+    linear-gradient(150deg, rgba(184, 255, 1, 0.03) 12%, transparent 12.5%, transparent 87%, rgba(184, 255, 1, 0.03) 87.5%, rgba(184, 255, 1, 0.03));
+  --ui-bg-pattern-size: 40px 70px;
+  --ui-wallpaper-url: none;
+  --ui-wallpaper-opacity: 0.25;
+}
+
+:root[data-ui-kit="savepoint-obsidian"] {
+  /* 6. Savepoint & Nightdesk UI Kit (Pitch-Black Archive & Precision HUD) */
+  --ui-bg-canvas: #050507;
+  --ui-bg-surface: #0D0E12;
+  --ui-bg-elevated: #15171F;
+  --ui-bg-glass: rgba(13, 14, 18, 0.92);
+  --ui-text-primary: #F8FAFC;
+  --ui-text-secondary: #A1B0C4;
+  --ui-text-muted: #7C8CA1;
+  --ui-accent: #6366F1;
+  --ui-accent-hover: #818CF8;
+  --ui-accent-secondary: #10B981;
+  --ui-accent-contrast: #FFFFFF;
+  --ui-danger: #EF4444;
+  --ui-warning: #F59E0B;
+  --ui-success: #10B981;
+  --ui-border-color: #212430;
+  --ui-border-strong: #6366F1;
+  --ui-border-width: 1px;
+  --ui-radius-card: 6px;
+  --ui-radius-control: 4px;
+  --ui-radius-pill: 6px;
+  --ui-shadow-color: rgba(0, 0, 0, 0.7);
+  --ui-shadow-card: 0 4px 20px rgba(0, 0, 0, 0.6);
+  --ui-shadow-control: none;
+  --ui-shadow-control-active: none;
+  --ui-active-transform: translateY(1px);
+  --ui-glow-accent: 0 0 0 2px rgba(99, 102, 241, 0.35);
+  --ui-backdrop-blur: none;
+  --ui-font-display: 'Space Grotesk', 'Be Vietnam Pro', 'Inter', 'Segoe UI', sans-serif;
+  --ui-font-body: 'Be Vietnam Pro', 'Inter', 'Segoe UI', sans-serif;
+  --ui-font-mono: 'JetBrains Mono', monospace;
+  --ui-display-scale: 1;
+  --ui-bg-pattern:
+    linear-gradient(to right, rgba(99, 102, 241, 0.05) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(99, 102, 241, 0.05) 1px, transparent 1px);
+  --ui-bg-pattern-size: 28px 28px;
+  --ui-wallpaper-url: none;
+  --ui-wallpaper-opacity: 0.25;
+}
+
+/* ==========================================================================
+   Reusable Uiverse Component Surfaces & Controls
+   ========================================================================== */
+
+.ui-grid-bg {
+  background-color: var(--ui-bg-canvas);
+  background-image: var(--ui-bg-pattern);
+  background-size: var(--ui-bg-pattern-size);
+  color: var(--ui-text-primary);
+  font-family: var(--ui-font-body);
+}
+
+.ui-card {
+  background: var(--ui-bg-surface);
+  backdrop-filter: var(--ui-backdrop-blur);
+  -webkit-backdrop-filter: var(--ui-backdrop-blur);
+  border: var(--ui-border-width) solid var(--ui-border-color);
+  border-radius: var(--ui-radius-card);
+  box-shadow: var(--ui-shadow-card);
+  color: var(--ui-text-primary);
+  transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.ui-card-interactive:hover {
+  border-color: var(--ui-border-strong);
+  box-shadow: var(--ui-shadow-card), var(--ui-glow-accent);
+}
+
+.ui-panel {
+  background: var(--ui-bg-elevated);
+  backdrop-filter: var(--ui-backdrop-blur);
+  -webkit-backdrop-filter: var(--ui-backdrop-blur);
+  border: var(--ui-border-width) solid var(--ui-border-color);
+  border-radius: var(--ui-radius-card);
+  color: var(--ui-text-primary);
+}
+
+.ui-pill-surface {
+  background: var(--ui-bg-glass);
+  backdrop-filter: var(--ui-backdrop-blur);
+  -webkit-backdrop-filter: var(--ui-backdrop-blur);
+  border: var(--ui-border-width) solid var(--ui-border-color);
+  border-radius: var(--ui-radius-pill);
+  box-shadow: var(--ui-shadow-control);
+  color: var(--ui-text-primary);
+}
+
+.ui-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  vertical-align: middle;
+  gap: 0.5rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-family: var(--ui-font-display);
+  font-weight: 600;
+  border-radius: var(--ui-radius-control);
+  border: var(--ui-border-width) solid var(--ui-border-color);
+  box-shadow: var(--ui-shadow-control);
+  cursor: pointer;
+  user-select: none;
+  transition: transform 110ms ease, box-shadow 110ms ease, background-color 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.ui-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+  transform: none !important;
+}
+
+.ui-btn:not(:disabled):active {
+  transform: var(--ui-active-transform);
+  box-shadow: var(--ui-shadow-control-active);
+}
+
+.ui-btn-primary {
+  background: var(--ui-accent);
+  color: var(--ui-accent-contrast);
+  border-color: var(--ui-border-strong);
+}
+
+.ui-btn-primary:not(:disabled):hover {
+  background: var(--ui-accent-hover);
+  box-shadow: var(--ui-shadow-control), var(--ui-glow-accent);
+}
+
+.ui-btn-secondary {
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-primary);
+  border-color: var(--ui-border-color);
+}
+
+.ui-btn-secondary:not(:disabled):hover {
+  border-color: var(--ui-accent);
+  color: var(--ui-text-primary);
+}
+
+.ui-btn-danger {
+  background: var(--ui-danger);
+  color: #FFFFFF;
+  border-color: var(--ui-border-strong);
+}
+
+.ui-btn-danger:not(:disabled):hover {
+  filter: brightness(1.08);
+}
+
+.ui-btn-ghost {
+  background: transparent;
+  color: var(--ui-text-secondary);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.ui-btn-ghost:not(:disabled):hover {
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-primary);
+  border-color: var(--ui-border-color);
+}
+
+.ui-input {
+  width: 100%;
+  min-height: 40px;
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-primary);
+  border: var(--ui-border-width) solid var(--ui-border-color);
+  border-radius: var(--ui-radius-control);
+  box-shadow: var(--ui-shadow-control-active);
+  font-family: var(--ui-font-body);
+  padding: 0.5rem 0.85rem;
+  line-height: 1.3;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.ui-input::placeholder {
+  color: var(--ui-text-muted);
+}
+
+.ui-input:focus {
+  outline: none;
+  border-color: var(--ui-accent);
+  box-shadow: var(--ui-glow-accent);
+}
+
+.ui-search-quest {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-primary);
+  border: var(--ui-border-width) solid var(--ui-border-color);
+  border-radius: var(--ui-radius-pill);
+  box-shadow: var(--ui-shadow-control-active);
+  padding: 0.45rem 0.85rem;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.ui-search-quest:focus-within {
+  border-color: var(--ui-accent);
+  box-shadow: var(--ui-glow-accent);
+}
+
+.ui-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  border-radius: var(--ui-radius-pill);
+  border: var(--ui-border-width) solid var(--ui-border-color);
+  background: var(--ui-bg-elevated);
+  color: var(--ui-text-secondary);
+  font-family: var(--ui-font-mono);
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 0.2rem 0.6rem;
+  line-height: 1.25;
+}
+
+.ui-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 44px;
+  height: 24px;
+  padding: 2px;
+  border-radius: var(--ui-radius-pill);
+  border: var(--ui-border-width) solid var(--ui-border-color);
+  background: var(--ui-bg-elevated);
+  cursor: pointer;
+  transition: background-color 160ms ease, border-color 160ms ease;
+  flex-shrink: 0;
+}
+
+.ui-toggle[data-checked="true"] {
+  background: var(--ui-accent);
+  border-color: var(--ui-border-strong);
+}
+
+.ui-toggle-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-text-primary);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease;
+}
+
+.ui-toggle[data-checked="true"] .ui-toggle-thumb {
+  transform: translateX(20px);
+  background: var(--ui-accent-contrast);
+}
+
+.ui-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-bg-elevated);
+  border: 1px solid var(--ui-border-color);
+  outline: none;
+  cursor: pointer;
+}
+
+.ui-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-accent);
+  border: var(--ui-border-width) solid var(--ui-border-strong);
+  box-shadow: var(--ui-shadow-control-active);
+  cursor: pointer;
+  transition: transform 120ms ease;
+}
+
+.ui-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+
+.ui-slider::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: var(--ui-radius-control);
+  background: var(--ui-accent);
+  border: var(--ui-border-width) solid var(--ui-border-strong);
+  box-shadow: var(--ui-shadow-control-active);
+  cursor: pointer;
+}
+
+.font-display {
+  font-family: var(--ui-font-display);
+}
+
+.font-mono-tech {
+  font-family: var(--ui-font-mono);
+}
+
+/* Prismatic accent border helper for Aether Prismatic Dark */
+[data-ui-kit="aether-prismatic"] .ui-prismatic-edge {
+  position: relative;
+}
+
+[data-ui-kit="aether-prismatic"] .ui-prismatic-edge::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  background: linear-gradient(135deg, rgba(34, 211, 238, 0.55), rgba(232, 121, 249, 0.45), rgba(245, 158, 11, 0.45));
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+/* Pixel crisp rendering for RPG kits */
+[data-ui-kit="overworld-rpg"] .pixelated,
+[data-ui-kit="overworld-parchment"] .pixelated {
+  image-rendering: pixelated;
+}

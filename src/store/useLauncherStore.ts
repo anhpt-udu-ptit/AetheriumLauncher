@@ -1,0 +1,530 @@
+import { create } from 'zustand';
+import type {
+  AccountProfile,
+  AccountType,
+  CrashAnalysisReport,
+  CustomThemeFile,
+  DeviceCodeResponse,
+  DownloadTaskProgress,
+  InstanceConfig,
+  JavaInstallation,
+  LauncherSettings,
+  NavTabId,
+  QuickPlayTarget,
+  SkinVariant,
+  ThemeTokens,
+  UiverseKitId,
+} from '../types';
+import {
+  applyThemeToDocument,
+  normalizeKitId,
+  parseAetheriumThemeJson,
+} from '../services/themeEngine';
+import {
+  tauriClient,
+  type CreateInstanceInput,
+} from '../services/tauriClient';
+
+export interface LauncherState {
+  initialized: boolean;
+  activeTab: NavTabId;
+  language: 'vi' | 'en';
+  globalSearchQuery: string;
+  settings: LauncherSettings;
+
+  accounts: AccountProfile[];
+  activeAccountId: string | null;
+
+  instances: InstanceConfig[];
+  selectedInstanceId: string | null;
+  isLaunching: boolean;
+  runningPid: number | null;
+
+  javaList: JavaInstallation[];
+  downloads: DownloadTaskProgress[];
+  logs: string[];
+  latestCrash: CrashAnalysisReport | null;
+
+  activeKit: UiverseKitId;
+  customTokens: Partial<ThemeTokens>;
+
+  initialize: () => Promise<void>;
+  setActiveTab: (tab: NavTabId) => void;
+  setLanguage: (lang: 'vi' | 'en') => void;
+  setGlobalSearchQuery: (query: string) => void;
+  updateSettings: (partial: Partial<LauncherSettings>) => Promise<void>;
+
+  addOfflineAccount: (
+    username: string,
+    skinVariant?: SkinVariant,
+    localSkinEnabled?: boolean,
+  ) => Promise<AccountProfile>;
+  startMicrosoftLogin: () => Promise<DeviceCodeResponse>;
+  pollMicrosoftLogin: (deviceCode: string) => Promise<AccountProfile>;
+  loginYggdrasil: (
+    provider: AccountType,
+    usernameOrEmail: string,
+    password: string,
+    customUrl?: string,
+  ) => Promise<AccountProfile>;
+  removeAccount: (id: string) => Promise<void>;
+  setActiveAccount: (id: string) => Promise<void>;
+  updateAccountSkin: (
+    id: string,
+    pngBase64: string,
+    isCape: boolean,
+    variant?: SkinVariant,
+  ) => Promise<AccountProfile>;
+  cloneMojangSkin: (
+    id: string,
+    mojangUsername: string,
+  ) => Promise<AccountProfile>;
+
+  selectInstance: (id: string | null) => void;
+  createInstance: (input: CreateInstanceInput) => Promise<InstanceConfig>;
+  deleteInstance: (id: string) => Promise<void>;
+  launchInstance: (id: string, quickPlay?: QuickPlayTarget) => Promise<void>;
+
+  scanJava: () => Promise<void>;
+  installJava: (major: number) => Promise<JavaInstallation>;
+
+  upsertDownload: (task: DownloadTaskProgress) => void;
+  appendLog: (line: string) => void;
+  clearLogs: () => void;
+  simulateCrashTest: (
+    type: 'java' | 'oom' | 'mixin' | 'dependency',
+  ) => void;
+
+  setUiKit: (kitId: UiverseKitId) => void;
+  setCustomTokens: (tokens: Partial<ThemeTokens>) => void;
+  resetThemeTokens: () => void;
+  importThemeJson: (raw: string) => CustomThemeFile;
+}
+
+const DEFAULT_SETTINGS: LauncherSettings = {
+  data_root: '',
+  default_ram_mb: 4096,
+  default_jvm_preset: 'AikarG1GC',
+  concurrent_downloads: 16,
+  language: 'vi',
+  active_ui_kit: 'overworld-rpg',
+  custom_theme_tokens: {},
+  microsoft_client_id: null,
+  curseforge_api_key: null,
+  close_launcher_on_play: false,
+  local_skin_server_port: 25585,
+};
+
+let eventsBound = false;
+
+export const useLauncherStore = create<LauncherState>((set, get) => ({
+  initialized: false,
+  activeTab: 'dashboard',
+  language: 'vi',
+  globalSearchQuery: '',
+  settings: DEFAULT_SETTINGS,
+
+  accounts: [],
+  activeAccountId: null,
+
+  instances: [],
+  selectedInstanceId: null,
+  isLaunching: false,
+  runningPid: null,
+
+  javaList: [],
+  downloads: [],
+  logs: [
+    '[Aetherium] Aetherium Morphing Launcher initialized. Local Skin Server & Multi-Kit Engine ready.',
+    '[Aetherium] Ready — Select an instance and press PLAY to start.',
+  ],
+  latestCrash: null,
+
+  activeKit: 'overworld-rpg',
+  customTokens: {},
+
+  initialize: async () => {
+    if (get().initialized) return;
+
+    try {
+      const [settings, accounts, instances, javaList] = await Promise.all([
+        tauriClient.getSettings(),
+        tauriClient.listAccounts(),
+        tauriClient.listInstances(),
+        tauriClient.scanJavaInstallations(),
+      ]);
+
+      const kit = normalizeKitId(settings.active_ui_kit);
+      const tokens =
+        settings.custom_theme_tokens &&
+        typeof settings.custom_theme_tokens === 'object'
+          ? (settings.custom_theme_tokens as Partial<ThemeTokens>)
+          : {};
+      const lang: 'vi' | 'en' = settings.language === 'en' ? 'en' : 'vi';
+
+      applyThemeToDocument(kit, tokens);
+
+      set({
+        initialized: true,
+        settings: { ...settings, active_ui_kit: kit, language: lang },
+        language: lang,
+        activeKit: kit,
+        customTokens: tokens,
+        accounts,
+        activeAccountId: accounts[0]?.id ?? null,
+        instances,
+        selectedInstanceId: instances[0]?.id ?? null,
+        javaList,
+      });
+
+      if (!eventsBound) {
+        eventsBound = true;
+        tauriClient
+          .listenGameLog((line) => get().appendLog(line))
+          .catch(() => {});
+        tauriClient
+          .listenGameExit((report) => {
+            set({
+              isLaunching: false,
+              runningPid: null,
+              latestCrash: report.error_code !== 0 ? report : null,
+            });
+            get().appendLog(
+              `[Launcher] Minecraft exited with code ${report.error_code} (${report.category}).`,
+            );
+          })
+          .catch(() => {});
+        tauriClient
+          .listenDownloadProgress((progress) => get().upsertDownload(progress))
+          .catch(() => {});
+      }
+    } catch (err) {
+      applyThemeToDocument(get().activeKit, get().customTokens);
+      set({ initialized: true });
+      get().appendLog(
+        `[Launcher/WARN] Initialization fallback active: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  },
+
+  setActiveTab: (tab) => set({ activeTab: tab }),
+
+  setLanguage: (lang) => {
+    const updated: LauncherSettings = { ...get().settings, language: lang };
+    set({ language: lang, settings: updated });
+    tauriClient.updateSettings(updated).catch(() => {});
+  },
+
+  setGlobalSearchQuery: (query) => set({ globalSearchQuery: query }),
+
+  updateSettings: async (partial) => {
+    const merged: LauncherSettings = { ...get().settings, ...partial };
+    set({ settings: merged });
+    if (partial.language) {
+      set({ language: partial.language === 'en' ? 'en' : 'vi' });
+    }
+    try {
+      const saved = await tauriClient.updateSettings(merged);
+      set({ settings: saved });
+    } catch {
+      // Keep optimistic state if backend persistence unavailable
+    }
+  },
+
+  addOfflineAccount: async (
+    username,
+    skinVariant = 'Classic',
+    localSkinEnabled = true,
+  ) => {
+    const created = await tauriClient.createOfflineAccount(
+      username,
+      skinVariant,
+      localSkinEnabled,
+    );
+    set((state) => ({
+      accounts: [...state.accounts.filter((a) => a.id !== created.id), created],
+      activeAccountId: created.id,
+    }));
+    return created;
+  },
+
+  startMicrosoftLogin: async () => {
+    return tauriClient.startMicrosoftDeviceLogin(
+      get().settings.microsoft_client_id,
+    );
+  },
+
+  pollMicrosoftLogin: async (deviceCode) => {
+    const profile = await tauriClient.pollMicrosoftDeviceLogin(
+      deviceCode,
+      get().settings.microsoft_client_id,
+    );
+    set((state) => ({
+      accounts: [...state.accounts.filter((a) => a.id !== profile.id), profile],
+      activeAccountId: profile.id,
+    }));
+    return profile;
+  },
+
+  loginYggdrasil: async (provider, usernameOrEmail, password, customUrl) => {
+    const profile = await tauriClient.loginYggdrasil(
+      provider,
+      usernameOrEmail,
+      password,
+      customUrl,
+    );
+    set((state) => ({
+      accounts: [...state.accounts.filter((a) => a.id !== profile.id), profile],
+      activeAccountId: profile.id,
+    }));
+    return profile;
+  },
+
+  removeAccount: async (id) => {
+    await tauriClient.removeAccount(id);
+    set((state) => {
+      const next = state.accounts.filter((a) => a.id !== id);
+      const nextActive =
+        state.activeAccountId === id
+          ? (next[0]?.id ?? null)
+          : state.activeAccountId;
+      return { accounts: next, activeAccountId: nextActive };
+    });
+  },
+
+  setActiveAccount: async (id) => {
+    await tauriClient.setActiveAccount(id);
+    set({ activeAccountId: id });
+  },
+
+  updateAccountSkin: async (id, pngBase64, isCape, variant) => {
+    const updated = await tauriClient.updateAccountSkin(
+      id,
+      pngBase64,
+      isCape,
+      variant,
+    );
+    set((state) => ({
+      accounts: state.accounts.map((a) => (a.id === id ? updated : a)),
+    }));
+    return updated;
+  },
+
+  cloneMojangSkin: async (id, mojangUsername) => {
+    const updated = await tauriClient.cloneMojangSkin(id, mojangUsername);
+    set((state) => ({
+      accounts: state.accounts.map((a) => (a.id === id ? updated : a)),
+    }));
+    return updated;
+  },
+
+  selectInstance: (id) => set({ selectedInstanceId: id }),
+
+  createInstance: async (input) => {
+    const created = await tauriClient.createInstance(input);
+    set((state) => ({
+      instances: [created, ...state.instances],
+      selectedInstanceId: created.id,
+    }));
+    return created;
+  },
+
+  deleteInstance: async (id) => {
+    await tauriClient.deleteInstance(id);
+    set((state) => {
+      const next = state.instances.filter((i) => i.id !== id);
+      const nextSelected =
+        state.selectedInstanceId === id
+          ? (next[0]?.id ?? null)
+          : state.selectedInstanceId;
+      return { instances: next, selectedInstanceId: nextSelected };
+    });
+  },
+
+  launchInstance: async (id, quickPlay) => {
+    const instance = get().instances.find((i) => i.id === id);
+    const activeAcc = get().accounts.find(
+      (a) => a.id === get().activeAccountId,
+    );
+    if (!instance) return;
+
+    set({ isLaunching: true, latestCrash: null });
+    get().appendLog(
+      `[Launcher] Preparing "${instance.name}" (${instance.mc_version} / ${instance.loader})...`,
+    );
+
+    if (activeAcc) {
+      const modeDesc =
+        activeAcc.account_type === 'Microsoft'
+          ? 'Online Microsoft XSTS'
+          : activeAcc.account_type === 'Offline'
+            ? `Offline + Local Skin Server (127.0.0.1:${get().settings.local_skin_server_port || 25585})`
+            : `Yggdrasil (${activeAcc.account_type})`;
+      get().appendLog(
+        `[Auth] Active player: ${activeAcc.username} [${modeDesc}]`,
+      );
+    }
+
+    if (quickPlay) {
+      get().appendLog(
+        `[QuickPlay] Target ${quickPlay.mode}: ${quickPlay.identifier}`,
+      );
+    }
+
+    try {
+      const pid = await tauriClient.launchInstance(id, quickPlay);
+      set({ runningPid: pid });
+      get().appendLog(
+        `[Launcher] Game process started (PID ${pid}). Streaming console output...`,
+      );
+
+      if (!tauriClient.isTauriRuntime()) {
+        const taskId = `launch-${Date.now()}`;
+        get().upsertDownload({
+          task_id: taskId,
+          title: `Verify ${instance.mc_version} (${instance.loader})`,
+          completed_files: 12,
+          total_files: 24,
+          bytes_downloaded: 18_400_000,
+          total_bytes: 34_200_000,
+          speed_bps: 14_500_000,
+          status: 'downloading',
+        });
+
+        setTimeout(() => {
+          get().upsertDownload({
+            task_id: taskId,
+            title: `Verify ${instance.mc_version} (${instance.loader})`,
+            completed_files: 24,
+            total_files: 24,
+            bytes_downloaded: 34_200_000,
+            total_bytes: 34_200_000,
+            speed_bps: 0,
+            status: 'completed',
+          });
+          get().appendLog(
+            `[Render thread/INFO]: Setting user: ${activeAcc?.username ?? 'Steve'}`,
+          );
+          get().appendLog(
+            `[Render thread/INFO]: LWJGL 3.3.3 initialized | RAM: ${instance.ram_mb} MB (${instance.jvm_preset})`,
+          );
+          set({ isLaunching: false });
+        }, 1200);
+      }
+    } catch (err) {
+      set({ isLaunching: false, runningPid: null });
+      get().appendLog(
+        `[Launcher/ERROR] Launch failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  },
+
+  scanJava: async () => {
+    const list = await tauriClient.scanJavaInstallations();
+    set({ javaList: list });
+  },
+
+  installJava: async (major) => {
+    const taskId = `java-${major}-${Date.now()}`;
+    get().upsertDownload({
+      task_id: taskId,
+      title: `Eclipse Temurin Java ${major} JRE`,
+      completed_files: 0,
+      total_files: 1,
+      bytes_downloaded: 12_000_000,
+      total_bytes: 42_000_000,
+      speed_bps: 16_000_000,
+      status: 'downloading',
+    });
+    const installed = await tauriClient.installJavaRuntime(major);
+    get().upsertDownload({
+      task_id: taskId,
+      title: `Eclipse Temurin Java ${major} JRE`,
+      completed_files: 1,
+      total_files: 1,
+      bytes_downloaded: 42_000_000,
+      total_bytes: 42_000_000,
+      speed_bps: 0,
+      status: 'completed',
+    });
+    set((state) => ({
+      javaList: [
+        ...state.javaList.filter((j) => j.path !== installed.path),
+        installed,
+      ],
+    }));
+    return installed;
+  },
+
+  upsertDownload: (task) => {
+    set((state) => {
+      const idx = state.downloads.findIndex((d) => d.task_id === task.task_id);
+      if (idx === -1) {
+        return { downloads: [task, ...state.downloads].slice(0, 8) };
+      }
+      const next = [...state.downloads];
+      next[idx] = task;
+      return { downloads: next };
+    });
+  },
+
+  appendLog: (line) => {
+    set((state) => ({
+      logs: [...state.logs.slice(-499), line],
+    }));
+  },
+
+  clearLogs: () => set({ logs: [], latestCrash: null }),
+
+  simulateCrashTest: (type) => {
+    const report = tauriClient.analyzeCrashSimulated(type);
+    set({ latestCrash: report });
+    get().appendLog(`[Game/ERROR] ${report.raw_excerpt}`);
+    get().appendLog(
+      `[CrashAnalyzer] Category=${report.category}: ${
+        get().language === 'vi' ? report.summary_vi : report.summary_en
+      }`,
+    );
+  },
+
+  setUiKit: (kitId) => {
+    const validKit = normalizeKitId(kitId);
+    const current = get().customTokens;
+    const preservedWallpaper: Partial<ThemeTokens> = current.wallpaperUrl
+      ? {
+          wallpaperUrl: current.wallpaperUrl,
+          wallpaperOpacity: current.wallpaperOpacity,
+        }
+      : {};
+    applyThemeToDocument(validKit, preservedWallpaper);
+    set({ activeKit: validKit, customTokens: preservedWallpaper });
+    get().updateSettings({
+      active_ui_kit: validKit,
+      custom_theme_tokens: preservedWallpaper,
+    });
+  },
+
+  setCustomTokens: (tokens) => {
+    const merged: Partial<ThemeTokens> = { ...get().customTokens, ...tokens };
+    applyThemeToDocument(get().activeKit, merged);
+    set({ customTokens: merged });
+    get().updateSettings({ custom_theme_tokens: merged });
+  },
+
+  resetThemeTokens: () => {
+    applyThemeToDocument(get().activeKit, {});
+    set({ customTokens: {} });
+    get().updateSettings({ custom_theme_tokens: {} });
+  },
+
+  importThemeJson: (raw) => {
+    const parsed = parseAetheriumThemeJson(raw);
+    applyThemeToDocument(parsed.base_kit, parsed.tokens);
+    set({ activeKit: parsed.base_kit, customTokens: parsed.tokens });
+    get().updateSettings({
+      active_ui_kit: parsed.base_kit,
+      custom_theme_tokens: parsed.tokens,
+    });
+    return parsed;
+  },
+}));

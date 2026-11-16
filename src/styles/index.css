@@ -1,0 +1,56 @@
+@import './system.css';
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background-color: var(--ui-bg-canvas);
+    color: var(--ui-text-primary);
+    font-family: var(--ui-font-body);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  * {
+    box-sizing: border-box;
+    scrollbar-width: thin;
+    scrollbar-color: var(--ui-border-color) transparent;
+  }
+
+  *::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+
+  *::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  *::-webkit-scrollbar-thumb {
+    background: var(--ui-border-color);
+    border-radius: var(--ui-radius-pill);
+  }
+
+  *::-webkit-scrollbar-thumb:hover {
+    background: var(--ui-accent);
+  }
+}
+
+.ui-wallpaper-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image: var(--ui-wallpaper-url);
+  background-size: cover;
+  background-position: center;
+  opacity: var(--ui-wallpaper-opacity);
+  z-index: 0;
+}
