@@ -21,4 +21,16 @@ export default defineConfig(async () => ({
       ignored: ["**/src-tauri/**"],
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "vendor-react": ["react", "react-dom", "zustand", "clsx"],
+          "vendor-three": ["three"],
+          "vendor-skinview": ["skinview3d"],
+          "vendor-icons": ["lucide-react"],
+        },
+      },
+    },
+  },
 }));

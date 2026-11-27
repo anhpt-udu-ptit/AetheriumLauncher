@@ -4,6 +4,7 @@ use rsa::{Pkcs1v15Sign, RsaPrivateKey, RsaPublicKey};
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
 use std::collections::HashMap;
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tiny_http::{Header, Method, Response, Server, StatusCode};
@@ -65,15 +66,39 @@ struct SkinServerContext {
     public_key_pem: String,
 }
 
-fn cors_headers(content_type: Option<&str>) -> Vec<Header> {
+fn is_allowed_cors_origin(origin: &str) -> bool {
+    let trimmed = origin.trim().to_ascii_lowercase();
+    trimmed.starts_with("http://localhost:")
+        || trimmed == "http://localhost"
+        || trimmed.starts_with("http://127.0.0.1:")
+        || trimmed == "http://127.0.0.1"
+        || trimmed == "tauri://localhost"
+        || trimmed == "https://tauri.localhost"
+        || trimmed == "http://tauri.localhost"
+}
+
+fn request_origin(request: &tiny_http::Request) -> Option<String> {
+    request
+        .headers()
+        .iter()
+        .find(|h| h.field.equiv("Origin"))
+        .map(|h| h.value.as_str().to_string())
+}
+
+fn cors_headers(content_type: Option<&str>, origin: Option<&str>) -> Vec<Header> {
     let mut headers = Vec::new();
     if let Some(ct) = content_type {
         if let Ok(h) = Header::from_bytes(&b"Content-Type"[..], ct.as_bytes()) {
             headers.push(h);
         }
     }
-    if let Ok(h) = Header::from_bytes(&b"Access-Control-Allow-Origin"[..], &b"*"[..]) {
-        headers.push(h);
+    if let Some(orig) = origin.filter(|o| is_allowed_cors_origin(o)) {
+        if let Ok(h) = Header::from_bytes(&b"Access-Control-Allow-Origin"[..], orig.trim().as_bytes()) {
+            headers.push(h);
+        }
+        if let Ok(h) = Header::from_bytes(&b"Vary"[..], &b"Origin"[..]) {
+            headers.push(h);
+        }
     }
     if let Ok(h) = Header::from_bytes(
         &b"Access-Control-Allow-Methods"[..],
@@ -90,17 +115,24 @@ fn cors_headers(content_type: Option<&str>) -> Vec<Header> {
     headers
 }
 
-fn respond_bytes(request: tiny_http::Request, status: u16, content_type: &str, body: Vec<u8>) {
+fn respond_bytes(
+    request: tiny_http::Request,
+    status: u16,
+    content_type: &str,
+    body: Vec<u8>,
+) {
+    let orig = request_origin(&request);
     let mut resp = Response::from_data(body).with_status_code(StatusCode(status));
-    for h in cors_headers(Some(content_type)) {
+    for h in cors_headers(Some(content_type), orig.as_deref()) {
         resp.add_header(h);
     }
     let _ = request.respond(resp);
 }
 
 fn respond_empty(request: tiny_http::Request, status: u16) {
+    let orig = request_origin(&request);
     let mut resp = Response::empty(StatusCode(status));
-    for h in cors_headers(None) {
+    for h in cors_headers(None, orig.as_deref()) {
         resp.add_header(h);
     }
     let _ = request.respond(resp);
@@ -577,11 +609,16 @@ fn resolve_texture_bytes(data_root: &Path, texture_id: &str) -> Vec<u8> {
                         return bytes;
                     }
                 } else {
+                    let sdir = skins_dir(data_root);
                     let as_path = PathBuf::from(&src);
-                    if as_path.is_file() {
-                        if let Ok(bytes) = std::fs::read(&as_path) {
-                            if bytes.starts_with(&PNG_MAGIC) {
-                                return bytes;
+                    if let (Ok(canon_dir), Ok(canon_file)) =
+                        (std::fs::canonicalize(&sdir), std::fs::canonicalize(&as_path))
+                    {
+                        if canon_file.starts_with(&canon_dir) && canon_file.is_file() {
+                            if let Ok(bytes) = std::fs::read(&canon_file) {
+                                if bytes.starts_with(&PNG_MAGIC) {
+                                    return bytes;
+                                }
                             }
                         }
                     }
@@ -629,7 +666,7 @@ fn handle_request(ctx: &SkinServerContext, mut request: tiny_http::Request) {
     // 2. POST /sessionserver/session/minecraft/join -> 204 No Content
     if *request.method() == Method::Post && path == "/sessionserver/session/minecraft/join" {
         let mut sink = Vec::new();
-        let _ = request.as_reader().read_to_end(&mut sink);
+        let _ = request.as_reader().take(64 * 1024).read_to_end(&mut sink);
         respond_empty(request, 204);
         return;
     }
@@ -637,9 +674,16 @@ fn handle_request(ctx: &SkinServerContext, mut request: tiny_http::Request) {
     // 3. GET /sessionserver/session/minecraft/hasJoined
     if *request.method() == Method::Get && path == "/sessionserver/session/minecraft/hasJoined" {
         let params = parse_query_params(query);
-        let username = params
+        let username: String = params
             .get("username")
-            .cloned()
+            .map(|u| {
+                u.trim()
+                    .chars()
+                    .filter(|c| !c.is_control())
+                    .take(64)
+                    .collect::<String>()
+            })
+            .filter(|u| !u.is_empty())
             .unwrap_or_else(|| "Player".to_string());
 
         let account = find_account_by_username(&ctx.data_root, &username);
@@ -768,11 +812,16 @@ pub fn save_custom_skin_base64(
         png_base64
     };
     let compact_b64: String = cleaned_b64.chars().filter(|c| !c.is_whitespace()).collect();
+    if compact_b64.len() > 8 * 1024 * 1024 {
+        return Err(AppError::from("Uploaded skin/cape exceeds 6 MB PNG safety limit"));
+    }
     let bytes = STANDARD
         .decode(&compact_b64)
         .map_err(|e| AppError::from(format!("Invalid base64 PNG data: {}", e)))?;
 
-    if !bytes.starts_with(&PNG_MAGIC) {
+    if !bytes.starts_with(&PNG_MAGIC)
+        || image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).is_err()
+    {
         return Err(AppError::from(
             "Uploaded skin/cape file is not a valid PNG image",
         ));
@@ -794,6 +843,20 @@ pub fn save_custom_skin_base64(
     Ok(format!("data:image/png;base64,{}", compact_b64))
 }
 
+fn validate_mojang_texture_url(raw: &str) -> Option<String> {
+    let parsed = reqwest::Url::parse(raw.trim()).ok()?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    if !matches!(parsed.scheme(), "https" | "http") {
+        return None;
+    }
+    if host != "textures.minecraft.net" && !host.ends_with(".minecraft.net") {
+        return None;
+    }
+    let mut secure = parsed;
+    let _ = secure.set_scheme("https");
+    Some(secure.to_string())
+}
+
 /// Fetches a premium Mojang player's skin, cape, and arm variant by username, caches the PNGs
 /// under `data_root/shared/skins/`, and returns `(skin_url, cape_url, skin_variant)`.
 pub async fn clone_skin_from_mojang_username(
@@ -801,12 +864,19 @@ pub async fn clone_skin_from_mojang_username(
     target_username: &str,
 ) -> AppResult<(Option<String>, Option<String>, SkinVariant)> {
     let clean_name = target_username.trim();
-    if clean_name.is_empty() {
-        return Err(AppError::from("Target Mojang username cannot be empty"));
+    if clean_name.is_empty()
+        || clean_name.len() > 24
+        || !clean_name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+    {
+        return Err(AppError::from(
+            "Mojang username must contain 1-24 letters, digits, or underscores",
+        ));
     }
 
     let client = reqwest::Client::builder()
-        .user_agent("MC-Launcher/0.1.0")
+        .user_agent(concat!("MC-Launcher/", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(20))
         .build()?;
 
@@ -852,7 +922,7 @@ pub async fn clone_skin_from_mojang_username(
     let raw_skin_url = skin_obj
         .and_then(|s| s.get("url"))
         .and_then(|u| u.as_str())
-        .map(|s| s.replacen("http://", "https://", 1));
+        .and_then(validate_mojang_texture_url);
 
     let is_slim = skin_obj
         .and_then(|s| s.get("metadata"))
@@ -870,7 +940,7 @@ pub async fn clone_skin_from_mojang_username(
         .and_then(|t| t.get("CAPE"))
         .and_then(|c| c.get("url"))
         .and_then(|u| u.as_str())
-        .map(|s| s.replacen("http://", "https://", 1));
+        .and_then(validate_mojang_texture_url);
 
     let dir = skins_dir(data_root);
     std::fs::create_dir_all(&dir)?;
@@ -878,6 +948,9 @@ pub async fn clone_skin_from_mojang_username(
     let skin_out = match raw_skin_url {
         Some(url) => {
             let bytes = client.get(&url).send().await?.error_for_status()?.bytes().await?;
+            if bytes.len() > 4 * 1024 * 1024 || !bytes.starts_with(&PNG_MAGIC) {
+                return Err(AppError::from("Downloaded Mojang skin PNG is invalid or too large"));
+            }
             let cache_path = dir.join(format!("mojang_{}.png", normalize_uuid(&lookup.id)));
             std::fs::write(&cache_path, &bytes)?;
             Some(format!("data:image/png;base64,{}", STANDARD.encode(&bytes)))
@@ -890,10 +963,14 @@ pub async fn clone_skin_from_mojang_username(
             if let Ok(resp) = client.get(&url).send().await {
                 if let Ok(ok_resp) = resp.error_for_status() {
                     if let Ok(bytes) = ok_resp.bytes().await {
-                        let cache_path =
-                            dir.join(format!("mojang_{}_cape.png", normalize_uuid(&lookup.id)));
-                        let _ = std::fs::write(&cache_path, &bytes);
-                        Some(format!("data:image/png;base64,{}", STANDARD.encode(&bytes)))
+                        if bytes.len() <= 4 * 1024 * 1024 && bytes.starts_with(&PNG_MAGIC) {
+                            let cache_path =
+                                dir.join(format!("mojang_{}_cape.png", normalize_uuid(&lookup.id)));
+                            let _ = std::fs::write(&cache_path, &bytes);
+                            Some(format!("data:image/png;base64,{}", STANDARD.encode(&bytes)))
+                        } else {
+                            None
+                        }
                     } else {
                         None
                     }
@@ -1110,5 +1187,53 @@ mod tests {
         assert!(png_bytes.starts_with(&PNG_MAGIC));
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    #[test]
+    fn test_skin_server_security_guards() {
+        assert!(is_allowed_cors_origin("http://localhost:1420"));
+        assert!(is_allowed_cors_origin("https://tauri.localhost"));
+        assert!(!is_allowed_cors_origin("https://evil.example.com"));
+
+        assert!(validate_mojang_texture_url("http://textures.minecraft.net/texture/abc").is_some());
+        assert!(validate_mojang_texture_url("https://evil.example.com/texture/abc").is_none());
+
+        let temp_dir = std::env::temp_dir().join(format!("mc_skin_sec_{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(skins_dir(&temp_dir)).unwrap();
+        let outside_file = temp_dir.join("secret.png");
+        let fallback = generate_fallback_skin_png();
+        std::fs::write(&outside_file, &fallback).unwrap();
+        let secret_marker = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0xDE, 0xAD, 0xBE, 0xEF];
+        std::fs::write(&outside_file, &secret_marker).unwrap();
+
+        let acc = AccountProfile {
+            id: "1".into(),
+            username: "Test".into(),
+            uuid: "8667ba71b85a4004af54457a9734eed7".into(),
+            account_type: crate::models::account::AccountType::Offline,
+            access_token: "tok".into(),
+            refresh_token: None,
+            expires_at: None,
+            skin_url: Some(outside_file.to_string_lossy().to_string()),
+            cape_url: None,
+            skin_variant: SkinVariant::Classic,
+            yggdrasil_auth_url: None,
+            local_skin_enabled: true,
+        };
+        save_test_accounts_json(&temp_dir, &acc);
+        let resolved = resolve_texture_bytes(&temp_dir, "8667ba71b85a4004af54457a9734eed7");
+        assert_ne!(resolved, secret_marker, "outside path must not be served");
+
+        assert!(save_custom_skin_base64(&temp_dir, "8667ba71b85a4004af54457a9734eed7", "not-base64-png", false).is_err());
+
+        let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    fn save_test_accounts_json(root: &Path, acc: &AccountProfile) {
+        let payload = serde_json::json!({
+            "active_account_id": acc.id,
+            "accounts": [acc],
+        });
+        std::fs::write(root.join("accounts.json"), serde_json::to_string(&payload).unwrap()).unwrap();
     }
 }

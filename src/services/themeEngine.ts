@@ -455,6 +455,157 @@ export function getRadiusPresetTokens(
   }
 }
 
+const CSS_COLOR_REGEX =
+  /^(#[0-9a-fA-F]{3,8}|(rgb|rgba|hsl|hsla|oklch|oklab)\([0-9.,%\s/+-]+\)|color-mix\([0-9a-zA-Z#.,%\s()-]+\)|var\(--ui-[a-z0-9-]+\)|transparent|currentColor|inherit|[a-zA-Z]{3,24})$/;
+const FONT_STACK_REGEX = /^[a-zA-Z0-9\s,'"_.-]{1,160}$/;
+const RASTER_DATA_URL_REGEX =
+  /^data:image\/(png|jpeg|jpg|webp|gif|avif|bmp);base64,[A-Za-z0-9+/=]{1,8388608}$/i;
+
+function hasUnsafeCssTokens(val: string): boolean {
+  return (
+    /[\u0000-\u001f\u007f{}<>\\;]/.test(val) ||
+    /\/\*|\*\//.test(val) ||
+    /expression\s*\(|javascript:|vbscript:|data:text\/|image\/svg\+xml|url\s*\(/i.test(val)
+  );
+}
+
+export function sanitizeCssColor(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 96 || hasUnsafeCssTokens(trimmed)) {
+    return undefined;
+  }
+  return CSS_COLOR_REGEX.test(trimmed) ? trimmed : undefined;
+}
+
+export function sanitizeFontStack(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || hasUnsafeCssTokens(trimmed)) {
+    return undefined;
+  }
+  return FONT_STACK_REGEX.test(trimmed) ? trimmed : undefined;
+}
+
+export function sanitizeWallpaperUrl(raw: unknown): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  if (/[\u0000-\u001f\u007f"'\\()<>\s{}]/.test(trimmed)) {
+    return undefined;
+  }
+  if (RASTER_DATA_URL_REGEX.test(trimmed)) {
+    return trimmed;
+  }
+  if (trimmed.length > 2048 || trimmed.includes(';')) {
+    return undefined;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    const isAllowed =
+      parsed.protocol === 'https:' ||
+      parsed.protocol === 'asset:' ||
+      parsed.protocol === 'tauri:' ||
+      (parsed.protocol === 'http:' &&
+        (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost'));
+    return isAllowed ? parsed.toString() : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function clampFiniteNumber(raw: unknown, min: number, max: number): number | undefined {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
+  return Math.max(min, Math.min(max, raw));
+}
+
+export function sanitizeThemeTokens(raw: unknown): Partial<ThemeTokens> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {};
+  }
+  const obj = raw as Record<string, unknown>;
+  const out: Partial<ThemeTokens> = {};
+
+  const colorKeys = [
+    'bgCanvas',
+    'bgSurface',
+    'bgElevated',
+    'bgGlass',
+    'textPrimary',
+    'textSecondary',
+    'textMuted',
+    'accent',
+    'accentHover',
+    'accentSecondary',
+    'accentContrast',
+    'danger',
+    'borderColor',
+    'borderStrong',
+    'shadowColor',
+  ] as const;
+
+  for (const key of colorKeys) {
+    const safeColor = sanitizeCssColor(obj[key]);
+    if (safeColor !== undefined) {
+      out[key] = safeColor;
+    }
+  }
+
+  const bw = clampFiniteNumber(obj.borderWidth, 0, 8);
+  if (bw !== undefined) out.borderWidth = bw;
+
+  const rc = clampFiniteNumber(obj.radiusCard, 0, 48);
+  if (rc !== undefined) out.radiusCard = rc;
+
+  const rctrl = clampFiniteNumber(obj.radiusControl, 0, 32);
+  if (rctrl !== undefined) out.radiusControl = rctrl;
+
+  const rp = clampFiniteNumber(obj.radiusPill, 0, 9999);
+  if (rp !== undefined) out.radiusPill = rp;
+
+  if (
+    typeof obj.shadowStyle === 'string' &&
+    ['pixel-offset', 'frosted-bevel', 'prismatic-glow', 'flat'].includes(obj.shadowStyle)
+  ) {
+    out.shadowStyle = obj.shadowStyle as ThemeShadowStyle;
+  }
+
+  if (typeof obj.backdropBlurEnabled === 'boolean') {
+    out.backdropBlurEnabled = obj.backdropBlurEnabled;
+  }
+
+  const blur = clampFiniteNumber(obj.backdropBlurAmount, 0, 40);
+  if (blur !== undefined) out.backdropBlurAmount = blur;
+
+  if (
+    typeof obj.fontPairing === 'string' &&
+    Object.prototype.hasOwnProperty.call(FONT_PAIRINGS, obj.fontPairing)
+  ) {
+    out.fontPairing = obj.fontPairing as ThemeFontPairing;
+  }
+
+  const fd = sanitizeFontStack(obj.fontDisplay);
+  if (fd !== undefined) out.fontDisplay = fd;
+
+  const fb = sanitizeFontStack(obj.fontBody);
+  if (fb !== undefined) out.fontBody = fb;
+
+  const fm = sanitizeFontStack(obj.fontMono);
+  if (fm !== undefined) out.fontMono = fm;
+
+  if (obj.wallpaperUrl !== undefined) {
+    const safeWallpaper = sanitizeWallpaperUrl(obj.wallpaperUrl);
+    if (safeWallpaper !== undefined) {
+      out.wallpaperUrl = safeWallpaper;
+    }
+  }
+
+  const op = clampFiniteNumber(obj.wallpaperOpacity, 0, 1);
+  if (op !== undefined) out.wallpaperOpacity = op;
+
+  return out;
+}
+
 export function applyThemeToDocument(
   kitId: UiverseKitId,
   customOverrides?: Partial<ThemeTokens>,
@@ -469,16 +620,17 @@ export function applyThemeToDocument(
     root.style.removeProperty(cssVar);
   }
 
-  if (!customOverrides || Object.keys(customOverrides).length === 0) {
+  const safeOverrides = sanitizeThemeTokens(customOverrides);
+  if (Object.keys(safeOverrides).length === 0) {
     return;
   }
 
   const base = UIVERSE_KIT_PRESETS[validKit].defaultTokens;
-  const merged: ThemeTokens = { ...base, ...customOverrides };
+  const merged: ThemeTokens = { ...base, ...safeOverrides };
 
   const setIfDefined = (key: keyof ThemeTokens, cssVar: string, val?: string) => {
-    if (customOverrides[key] !== undefined) {
-      root.style.setProperty(cssVar, val ?? String(customOverrides[key]));
+    if (safeOverrides[key] !== undefined) {
+      root.style.setProperty(cssVar, val ?? String(safeOverrides[key]));
     }
   };
 
@@ -497,22 +649,22 @@ export function applyThemeToDocument(
   setIfDefined('borderColor', '--ui-border-color');
   setIfDefined('borderStrong', '--ui-border-strong');
 
-  if (customOverrides.borderWidth !== undefined) {
-    root.style.setProperty('--ui-border-width', `${customOverrides.borderWidth}px`);
+  if (safeOverrides.borderWidth !== undefined) {
+    root.style.setProperty('--ui-border-width', `${safeOverrides.borderWidth}px`);
   }
-  if (customOverrides.radiusCard !== undefined) {
-    root.style.setProperty('--ui-radius-card', `${customOverrides.radiusCard}px`);
+  if (safeOverrides.radiusCard !== undefined) {
+    root.style.setProperty('--ui-radius-card', `${safeOverrides.radiusCard}px`);
   }
-  if (customOverrides.radiusControl !== undefined) {
-    root.style.setProperty('--ui-radius-control', `${customOverrides.radiusControl}px`);
+  if (safeOverrides.radiusControl !== undefined) {
+    root.style.setProperty('--ui-radius-control', `${safeOverrides.radiusControl}px`);
   }
-  if (customOverrides.radiusPill !== undefined) {
-    root.style.setProperty('--ui-radius-pill', `${customOverrides.radiusPill}px`);
+  if (safeOverrides.radiusPill !== undefined) {
+    root.style.setProperty('--ui-radius-pill', `${safeOverrides.radiusPill}px`);
   }
 
   if (
-    customOverrides.shadowStyle !== undefined ||
-    customOverrides.shadowColor !== undefined
+    safeOverrides.shadowStyle !== undefined ||
+    safeOverrides.shadowColor !== undefined
   ) {
     const shadows = computeShadowTokens(
       merged.shadowStyle,
@@ -527,8 +679,8 @@ export function applyThemeToDocument(
   }
 
   if (
-    customOverrides.backdropBlurEnabled !== undefined ||
-    customOverrides.backdropBlurAmount !== undefined
+    safeOverrides.backdropBlurEnabled !== undefined ||
+    safeOverrides.backdropBlurAmount !== undefined
   ) {
     const blur =
       merged.backdropBlurEnabled && merged.backdropBlurAmount > 0
@@ -537,46 +689,44 @@ export function applyThemeToDocument(
     root.style.setProperty('--ui-backdrop-blur', blur);
   }
 
-  if (customOverrides.fontPairing !== undefined) {
-    const pairing = FONT_PAIRINGS[customOverrides.fontPairing];
+  if (safeOverrides.fontPairing !== undefined) {
+    const pairing = FONT_PAIRINGS[safeOverrides.fontPairing];
     if (pairing) {
       root.style.setProperty('--ui-font-display', pairing.display);
       root.style.setProperty('--ui-font-body', pairing.body);
       root.style.setProperty('--ui-font-mono', pairing.mono);
     }
   }
-  if (customOverrides.fontDisplay !== undefined) {
-    const legacyBitmap = /Press Start 2P|Silkscreen/i.test(customOverrides.fontDisplay);
+  if (safeOverrides.fontDisplay !== undefined) {
+    const legacyBitmap = /Press Start 2P|Silkscreen/i.test(safeOverrides.fontDisplay);
     root.style.setProperty(
       '--ui-font-display',
-      legacyBitmap ? FONT_PAIRINGS.pixel.display : customOverrides.fontDisplay,
+      legacyBitmap ? FONT_PAIRINGS.pixel.display : safeOverrides.fontDisplay,
     );
   }
-  if (customOverrides.fontBody !== undefined) {
-    root.style.setProperty('--ui-font-body', customOverrides.fontBody);
+  if (safeOverrides.fontBody !== undefined) {
+    root.style.setProperty('--ui-font-body', safeOverrides.fontBody);
   }
-  if (customOverrides.fontMono !== undefined) {
-    const legacyMono = /VT323/i.test(customOverrides.fontMono);
+  if (safeOverrides.fontMono !== undefined) {
+    const legacyMono = /VT323/i.test(safeOverrides.fontMono);
     root.style.setProperty(
       '--ui-font-mono',
-      legacyMono ? FONT_PAIRINGS.pixel.mono : customOverrides.fontMono,
+      legacyMono ? FONT_PAIRINGS.pixel.mono : safeOverrides.fontMono,
     );
   }
 
-  if (customOverrides.wallpaperUrl !== undefined) {
-    const trimmed = customOverrides.wallpaperUrl.trim();
-    if (trimmed) {
-      const safeUrl = trimmed.replace(/["\\<>]/g, '');
-      root.style.setProperty('--ui-wallpaper-url', `url("${safeUrl}")`);
+  if (safeOverrides.wallpaperUrl !== undefined) {
+    if (safeOverrides.wallpaperUrl) {
+      root.style.setProperty('--ui-wallpaper-url', `url("${safeOverrides.wallpaperUrl}")`);
     } else {
       root.style.setProperty('--ui-wallpaper-url', 'none');
     }
   }
 
-  if (customOverrides.wallpaperOpacity !== undefined) {
+  if (safeOverrides.wallpaperOpacity !== undefined) {
     root.style.setProperty(
       '--ui-wallpaper-opacity',
-      String(Math.max(0, Math.min(1, customOverrides.wallpaperOpacity))),
+      String(Math.max(0, Math.min(1, safeOverrides.wallpaperOpacity))),
     );
   }
 }
@@ -593,7 +743,7 @@ export function exportAetheriumThemeJson(
     author: author.trim() || 'Player',
     created_at: new Date().toISOString(),
     base_kit: normalizeKitId(kitId),
-    tokens,
+    tokens: sanitizeThemeTokens(tokens),
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -611,7 +761,7 @@ export function parseAetheriumThemeJson(jsonStr: string): CustomThemeFile {
     );
   }
 
-  if (!parsed || typeof parsed !== 'object') {
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
     throw new Error('Theme file must be a JSON object.');
   }
 
@@ -620,16 +770,23 @@ export function parseAetheriumThemeJson(jsonStr: string): CustomThemeFile {
     typeof obj.base_kit === 'string' ? obj.base_kit : 'overworld-rpg',
   );
 
-  const tokens =
-    obj.tokens && typeof obj.tokens === 'object'
-      ? (obj.tokens as Partial<ThemeTokens>)
-      : {};
+  const tokens = sanitizeThemeTokens(obj.tokens);
+  const safeName =
+    typeof obj.name === 'string' && obj.name.trim()
+      ? obj.name.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 80) || 'Imported Theme'
+      : 'Imported Theme';
+  const safeAuthor =
+    typeof obj.author === 'string' && obj.author.trim()
+      ? obj.author.replace(/[\u0000-\u001f\u007f]/g, '').trim().slice(0, 60) || 'Community'
+      : 'Community';
 
   return {
     schema_version:
-      typeof obj.schema_version === 'number' ? obj.schema_version : 1,
-    name: typeof obj.name === 'string' && obj.name.trim() ? obj.name : 'Imported Theme',
-    author: typeof obj.author === 'string' && obj.author.trim() ? obj.author : 'Community',
+      typeof obj.schema_version === 'number' && Number.isFinite(obj.schema_version)
+        ? obj.schema_version
+        : 1,
+    name: safeName,
+    author: safeAuthor,
     created_at:
       typeof obj.created_at === 'string' ? obj.created_at : new Date().toISOString(),
     base_kit: baseKit,

@@ -3,11 +3,13 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Instant;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio::process::Command;
 use tokio::sync::Mutex;
@@ -15,18 +17,30 @@ use tokio::sync::Mutex;
 use crate::error::{AppError, AppResult};
 use crate::models::account::{AccountProfile, AccountType};
 use crate::models::instance::{InstanceConfig, ModLoaderType};
+use crate::models::performance::{
+    HibernationMode, JavaVendorSource, LaunchSessionMetrics, OsBoostConfig,
+};
 use crate::services::auth::ensure_authlib_injector;
 use crate::services::auth::yggdrasil::{ELY_BY_AUTH_URL, LITTLESKIN_AUTH_URL};
-use crate::services::java::{download_adoptium_jre, required_java_major, scan_all_java};
+use crate::services::java::{download_jre_for_vendor, required_java_major, scan_all_java};
 use crate::services::minecraft::crash_analyzer::analyze_crash_log;
 use crate::services::minecraft::fabric_quilt::{fetch_loader_versions, install_fabric_or_quilt};
 use crate::services::minecraft::forge_neoforge::{
     fetch_forge_neoforge_versions, install_forge_or_neoforge,
 };
-use crate::services::minecraft::jvm_optimizer::build_jvm_flags;
+use crate::services::minecraft::jvm_optimizer::{
+    build_safe_fallback_flags, validate_and_merge_jvm_flags,
+};
+use crate::services::minecraft::perf_metrics::{parse_gc_log_stats, record_session_metrics};
+use crate::services::minecraft::telemetry::{get_launcher_memory_mb, get_process_telemetry};
 use crate::services::minecraft::vanilla::{
     ensure_vanilla_installed, maven_coord_to_path, rules_allow_windows,
 };
+use crate::services::system::os_boost::{
+    activate_high_perf_power_plan, apply_gpu_preference_for_java,
+    apply_process_priority_and_affinity, restore_power_plan, trim_launcher_working_set,
+};
+use crate::state::AppState;
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -35,6 +49,25 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 pub struct QuickPlayTarget {
     pub mode: String,
     pub identifier: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct LaunchRuntimeOptions {
+    pub os_boost: OsBoostConfig,
+    pub hibernation_mode: HibernationMode,
+    pub preferred_java_vendor: JavaVendorSource,
+    pub p_core_mask: Option<u64>,
+}
+
+impl Default for LaunchRuntimeOptions {
+    fn default() -> Self {
+        Self {
+            os_boost: OsBoostConfig::default(),
+            hibernation_mode: HibernationMode::MinimizeToTray,
+            preferred_java_vendor: JavaVendorSource::Adoptium,
+            p_core_mask: None,
+        }
+    }
 }
 
 fn resolve_console_java(java_path: &Path) -> PathBuf {
@@ -56,24 +89,23 @@ fn resolve_console_java(java_path: &Path) -> PathBuf {
 async fn resolve_java_runtime(
     data_root: &Path,
     instance: &InstanceConfig,
-) -> AppResult<(PathBuf, u32)> {
+    preferred_vendor: JavaVendorSource,
+) -> AppResult<(PathBuf, u32, bool)> {
     let required_major = required_java_major(&instance.mc_version);
     let installed = scan_all_java(data_root);
 
     if let Some(ref custom_path) = instance.java_path {
         let p = PathBuf::from(custom_path.trim());
         if p.is_file() {
-            let major = installed
-                .iter()
-                .find(|j| {
-                    Path::new(&j.path)
-                        .parent()
-                        .zip(p.parent())
-                        .is_some_and(|(a, b)| a == b)
-                })
-                .map(|j| j.major_version)
-                .unwrap_or(required_major);
-            return Ok((resolve_console_java(&p), major));
+            let matched = installed.iter().find(|j| {
+                Path::new(&j.path)
+                    .parent()
+                    .zip(p.parent())
+                    .is_some_and(|(a, b)| a == b)
+            });
+            let major = matched.map(|j| j.major_version).unwrap_or(required_major);
+            let shen = matched.map(|j| j.supports_shenandoah).unwrap_or(false);
+            return Ok((resolve_console_java(&p), major, shen));
         }
     }
 
@@ -81,6 +113,7 @@ async fn resolve_java_runtime(
         return Ok((
             resolve_console_java(Path::new(&exact.path)),
             exact.major_version,
+            exact.supports_shenandoah,
         ));
     }
 
@@ -89,14 +122,16 @@ async fn resolve_java_runtime(
             return Ok((
                 resolve_console_java(Path::new(&newer.path)),
                 newer.major_version,
+                newer.supports_shenandoah,
             ));
         }
     }
 
-    let downloaded = download_adoptium_jre(data_root, required_major).await?;
+    let downloaded = download_jre_for_vendor(data_root, required_major, preferred_vendor).await?;
     Ok((
         resolve_console_java(Path::new(&downloaded.path)),
         downloaded.major_version,
+        downloaded.supports_shenandoah,
     ))
 }
 
@@ -392,6 +427,7 @@ fn supports_modern_quick_play(mc_version: &str) -> bool {
 
 /// Prepares all Minecraft/loader assets, resolves Java & authlib-injector, builds JVM & game arguments,
 /// spawns the Minecraft process, and streams `game-log` / `game-exit` events to Tauri.
+#[allow(clippy::too_many_arguments)]
 pub async fn prepare_and_launch_instance(
     app: Option<&tauri::AppHandle>,
     data_root: &Path,
@@ -400,7 +436,12 @@ pub async fn prepare_and_launch_instance(
     local_skin_port: u16,
     quick_play: Option<QuickPlayTarget>,
     concurrency: usize,
+    runtime_opts: LaunchRuntimeOptions,
 ) -> AppResult<u32> {
+    let prepare_start = Instant::now();
+    let launcher_ram_before_mb = get_launcher_memory_mb();
+    let safe_fallback = instance.perf_config.safe_fallback_pending;
+
     let emit_log = |msg: &str| {
         if let Some(handle) = app {
             let _ = handle.emit("game-log", msg.to_string());
@@ -411,9 +452,15 @@ pub async fn prepare_and_launch_instance(
         "[MC-Launcher] Preparing instance '{}' ({} / {:?})...",
         instance.name, instance.mc_version, instance.loader
     ));
+    if safe_fallback {
+        emit_log(
+            "[FPS Booster] Safe Fallback Mode active due to previous JVM/early crash — using standard G1GC and skipping OS overrides.",
+        );
+    }
 
     // 1. Resolve Java runtime
-    let (java_exe, java_major) = resolve_java_runtime(data_root, instance).await?;
+    let (java_exe, java_major, supports_shenandoah) =
+        resolve_java_runtime(data_root, instance, runtime_opts.preferred_java_vendor).await?;
     let java_bin_str = java_exe.to_string_lossy().to_string();
     emit_log(&format!(
         "[MC-Launcher] Using Java {} at {}",
@@ -561,12 +608,81 @@ pub async fn prepare_and_launch_instance(
         }
     }
 
-    jvm_args.extend(build_jvm_flags(
-        &instance.jvm_preset,
-        instance.ram_mb,
-        java_major,
-        &instance.custom_jvm_args,
-    ));
+    let gc_log_path = if runtime_opts.os_boost.enable_gc_diagnostics && !safe_fallback {
+        let p = instance_dir.join("gc_diagnostics.log");
+        let _ = std::fs::remove_file(&p);
+        Some(p)
+    } else {
+        None
+    };
+
+    if safe_fallback {
+        jvm_args.extend(build_safe_fallback_flags(instance.ram_mb));
+    } else {
+        let validation = validate_and_merge_jvm_flags(
+            &instance.jvm_preset,
+            instance.ram_mb,
+            java_major,
+            &instance.custom_jvm_args,
+            supports_shenandoah,
+        );
+        for w in &validation.warnings {
+            emit_log(&format!("[JVM Validator/WARN] {}", w));
+        }
+        for c in &validation.conflicts_resolved {
+            emit_log(&format!("[JVM Validator] {}", c));
+        }
+        jvm_args.extend(validation.flags);
+
+        if let Some(ref gcp) = gc_log_path {
+            if java_major >= 17 {
+                jvm_args.push(format!("-Xlog:gc*:file={}:time,uptime,level,tags", gcp.display()));
+            } else {
+                jvm_args.push(format!("-Xloggc:{}", gcp.display()));
+                jvm_args.push("-XX:+PrintGCDetails".to_string());
+            }
+        }
+    }
+
+    // Optional pre-launch options.txt tuning if locked on launch
+    if !safe_fallback && instance.perf_config.auto_tune_options_on_launch {
+        if let Some(preset) = instance.perf_config.perf_preset {
+            if crate::services::instance_io::options::apply_options_fps_preset(
+                &instance_dir,
+                &instance.mc_version,
+                preset,
+            )
+            .is_ok()
+            {
+                emit_log(&format!(
+                    "[FPS Booster] Applied pre-launch options.txt preset ({:?}) with auto-backup.",
+                    preset
+                ));
+            }
+        }
+    }
+
+    // Pre-spawn OS/GPU Boost (Windows HKCU GPU preference & High Perf power plan)
+    if !safe_fallback {
+        if runtime_opts.os_boost.prefer_discrete_gpu {
+            if let Ok(count) = apply_gpu_preference_for_java(data_root, &java_exe) {
+                if count > 0 {
+                    emit_log(&format!(
+                        "[OS Boost] Enforced High Performance GPU preference (HKCU) for {} Java binary(ies).",
+                        count
+                    ));
+                }
+            }
+        }
+        if runtime_opts.os_boost.high_performance_power_plan {
+            if let Some(plan_guid) = activate_high_perf_power_plan(data_root) {
+                emit_log(&format!(
+                    "[OS Boost] Activated High Performance Power Plan ({}) — will auto-restore on exit.",
+                    plan_guid
+                ));
+            }
+        }
+    }
 
     let uuid_nodash = account.uuid.replace('-', "");
     let access_token = if account.access_token.trim().is_empty() {
@@ -591,7 +707,7 @@ pub async fn prepare_and_launch_instance(
     vars.insert("version_type", "MC-Launcher".to_string());
     vars.insert("natives_directory", natives_dir.to_string_lossy().to_string());
     vars.insert("launcher_name", "MC-Launcher".to_string());
-    vars.insert("launcher_version", "0.1.0".to_string());
+    vars.insert("launcher_version", env!("CARGO_PKG_VERSION").to_string());
     vars.insert("classpath", classpath_str.clone());
     vars.insert(
         "library_directory",
@@ -696,25 +812,108 @@ pub async fn prepare_and_launch_instance(
         .map_err(|e| AppError::from(format!("Failed to launch Java process: {}", e)))?;
 
     let pid = child.id().unwrap_or(0);
+    let prepare_ms = prepare_start.elapsed().as_millis() as u64;
+    let launch_instant = Instant::now();
     emit_log(&format!(
-        "[MC-Launcher] Launched Minecraft PID {} (version={}, player={})",
-        pid, version_id, account.username
+        "[MC-Launcher] Launched Minecraft PID {} in {} ms (version={}, player={})",
+        pid, prepare_ms, version_id, account.username
     ));
+
+    // Post-spawn OS Boost: Process Priority & Safe P-Core Affinity
+    if !safe_fallback && pid > 0 {
+        let mask = if runtime_opts.os_boost.pin_p_cores {
+            runtime_opts.p_core_mask
+        } else {
+            None
+        };
+        for note in apply_process_priority_and_affinity(pid, runtime_opts.os_boost.process_priority, mask) {
+            emit_log(&format!("[OS Boost] {}", note));
+        }
+    }
+
+    // Launcher Hibernation: shed WebView2/GPU/RAM while Minecraft runs
+    let hib_mode = runtime_opts.hibernation_mode;
+    if let Some(handle) = app {
+        match hib_mode {
+            HibernationMode::None => {}
+            HibernationMode::LightHibernate => {
+                let _ = handle.emit("launcher-hibernate-state", true);
+                trim_launcher_working_set();
+            }
+            HibernationMode::MinimizeToTray | HibernationMode::CloseLauncher => {
+                let _ = handle.emit("launcher-hibernate-state", true);
+                if let Some(win) = handle.get_webview_window("main") {
+                    if hib_mode == HibernationMode::MinimizeToTray {
+                        if win.hide().is_err() {
+                            let _ = win.minimize();
+                        }
+                    } else {
+                        let _ = win.hide();
+                    }
+                }
+                trim_launcher_working_set();
+            }
+        }
+    }
 
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let app_cloned = app.cloned();
     let inst_dir_cloned = instance_dir.clone();
+    let data_root_cloned = data_root.to_path_buf();
+    let instance_id_cloned = instance.id.clone();
+    let preset_used_str = instance
+        .perf_config
+        .perf_preset
+        .map(|p| format!("{:?}", p))
+        .unwrap_or_else(|| "Custom".to_string());
+    let jvm_preset_str = format!("{:?}", instance.jvm_preset);
+    let ram_allocated_mb = instance.ram_mb;
 
     tokio::spawn(async move {
         let log_buffer = Arc::new(Mutex::new(Vec::<String>::new()));
+        let time_to_window_ms = Arc::new(AtomicU64::new(0));
+        let peak_game_ram = Arc::new(AtomicU64::new(0));
+        let hibernated_launcher_ram = Arc::new(AtomicU64::new(0));
+        let monitor_stop = Arc::new(AtomicBool::new(false));
+
+        let peak_clone = peak_game_ram.clone();
+        let hib_ram_clone = hibernated_launcher_ram.clone();
+        let stop_clone = monitor_stop.clone();
+        let telemetry_task = tokio::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+            if hib_mode != HibernationMode::None {
+                trim_launcher_working_set();
+                hib_ram_clone.store(get_launcher_memory_mb(), Ordering::Relaxed);
+            }
+            while !stop_clone.load(Ordering::Relaxed) {
+                let tel = get_process_telemetry(pid);
+                if tel.running {
+                    let prev = peak_clone.load(Ordering::Relaxed);
+                    if tel.memory_mb > prev {
+                        peak_clone.store(tel.memory_mb, Ordering::Relaxed);
+                    }
+                } else {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            }
+        });
 
         let buf_out = log_buffer.clone();
         let app_out = app_cloned.clone();
+        let ttw_out = time_to_window_ms.clone();
         let stdout_task = tokio::spawn(async move {
             if let Some(out) = stdout {
                 let mut reader = BufReader::new(out).lines();
                 while let Ok(Some(line)) = reader.next_line().await {
+                    if ttw_out.load(Ordering::Relaxed) == 0
+                        && (line.contains("LWJGL")
+                            || line.contains("OpenGL")
+                            || line.contains("Setting user:"))
+                    {
+                        ttw_out.store(launch_instant.elapsed().as_millis() as u64, Ordering::Relaxed);
+                    }
                     if let Some(ref handle) = app_out {
                         let _ = handle.emit("game-log", line.clone());
                     }
@@ -749,11 +948,86 @@ pub async fn prepare_and_launch_instance(
             Ok(status) => status.code().unwrap_or(-1),
             Err(_) => -1,
         };
+        let runtime_secs = launch_instant.elapsed().as_secs();
+        monitor_stop.store(true, Ordering::Relaxed);
 
         let _ = tokio::join!(stdout_task, stderr_task);
+        telemetry_task.abort();
+
+        // Restore OS Power Plan if it was switched
+        let _ = restore_power_plan(&data_root_cloned);
+
+        // Wake Launcher UI from Hibernation
+        if let Some(ref handle) = app_cloned {
+            let _ = handle.emit("launcher-hibernate-state", false);
+            if hib_mode != HibernationMode::None {
+                if let Some(win) = handle.get_webview_window("main") {
+                    let _ = win.show();
+                    let _ = win.unminimize();
+                    let _ = win.set_focus();
+                }
+            }
+        }
 
         let lines = log_buffer.lock().await.clone();
-        let report = analyze_crash_log(exit_code, &lines, &inst_dir_cloned);
+        let mut report = analyze_crash_log(exit_code, &lines, &inst_dir_cloned);
+        if exit_code != 0 && !safe_fallback && (report.is_jvm_or_early_crash || runtime_secs < 10) {
+            report.is_jvm_or_early_crash = true;
+            if let Some(ref handle) = app_cloned {
+                if let Some(app_state) = handle.try_state::<AppState>() {
+                    let mut instances = app_state.instances.lock().unwrap();
+                    if let Some(inst) = instances.iter_mut().find(|i| i.id == instance_id_cloned) {
+                        inst.perf_config.safe_fallback_pending = true;
+                        inst.perf_config.last_fallback_reason = Some(report.category.clone());
+                    }
+                    drop(instances);
+                    let _ = app_state.save_all();
+                }
+            }
+        } else if safe_fallback && (exit_code == 0 || runtime_secs >= 30) {
+            if let Some(ref handle) = app_cloned {
+                if let Some(app_state) = handle.try_state::<AppState>() {
+                    let mut instances = app_state.instances.lock().unwrap();
+                    if let Some(inst) = instances.iter_mut().find(|i| i.id == instance_id_cloned) {
+                        inst.perf_config.safe_fallback_pending = false;
+                        inst.perf_config.last_fallback_reason = None;
+                    }
+                    drop(instances);
+                    let _ = app_state.save_all();
+                }
+            }
+        }
+
+        // Parse optional GC diagnostics & record session benchmark metrics
+        let (gc_pause_count, gc_max_pause_ms) = gc_log_path
+            .as_deref()
+            .map(parse_gc_log_stats)
+            .unwrap_or((0, None));
+        let ttw_val = time_to_window_ms.load(Ordering::Relaxed);
+        let hib_ram_val = hibernated_launcher_ram.load(Ordering::Relaxed);
+        let metrics = LaunchSessionMetrics {
+            session_id: uuid::Uuid::new_v4().to_string(),
+            timestamp: chrono::Utc::now().to_rfc3339(),
+            instance_id: instance_id_cloned,
+            preset_used: preset_used_str,
+            jvm_preset: jvm_preset_str,
+            ram_allocated_mb,
+            safe_fallback_active: safe_fallback,
+            prepare_ms,
+            time_to_window_ms: if ttw_val > 0 { Some(ttw_val) } else { None },
+            launcher_ram_before_mb,
+            launcher_ram_hibernated_mb: if hib_ram_val > 0 {
+                Some(hib_ram_val)
+            } else {
+                None
+            },
+            game_ram_peak_mb: peak_game_ram.load(Ordering::Relaxed),
+            gc_pause_count,
+            gc_max_pause_ms,
+            exit_code,
+        };
+        let _ = record_session_metrics(&inst_dir_cloned, metrics);
+
         if let Some(ref handle) = app_cloned {
             let _ = handle.emit("game-exit", report);
         }

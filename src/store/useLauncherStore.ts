@@ -2,18 +2,25 @@ import { create } from 'zustand';
 import type {
   AccountProfile,
   AccountType,
+  ContentItem,
   CrashAnalysisReport,
   CustomThemeFile,
   DeviceCodeResponse,
   DownloadTaskProgress,
+  HardwareProfile,
   InstanceConfig,
   JavaInstallation,
   LauncherSettings,
+  ModLoaderType,
   NavTabId,
+  PerfPresetId,
   QuickPlayTarget,
   SkinVariant,
   ThemeTokens,
   UiverseKitId,
+  UpdateAssetInfo,
+  UpdateCheckResult,
+  UpdaterProgressPayload,
 } from '../types';
 import {
   applyThemeToDocument,
@@ -23,6 +30,7 @@ import {
 import {
   tauriClient,
   type CreateInstanceInput,
+  type UpdateInstanceInput,
 } from '../services/tauriClient';
 
 export interface LauncherState {
@@ -39,8 +47,12 @@ export interface LauncherState {
   selectedInstanceId: string | null;
   isLaunching: boolean;
   runningPid: number | null;
+  liveMemoryMb: number;
+  runningStartedAt: number | null;
 
   javaList: JavaInstallation[];
+  hardwareProfile: HardwareProfile | null;
+  isHibernating: boolean;
   downloads: DownloadTaskProgress[];
   logs: string[];
   latestCrash: CrashAnalysisReport | null;
@@ -48,7 +60,18 @@ export interface LauncherState {
   activeKit: UiverseKitId;
   customTokens: Partial<ThemeTokens>;
 
+  updateInfo: UpdateCheckResult | null;
+  checkingUpdate: boolean;
+  installingUpdate: boolean;
+  updateProgress: UpdaterProgressPayload | null;
+  updateModalOpen: boolean;
+  setUpdateModalOpen: (open: boolean) => void;
+  checkForUpdate: (showModalIfNoUpdate?: boolean) => Promise<UpdateCheckResult | null>;
+  installAvailableUpdate: (asset?: UpdateAssetInfo) => Promise<void>;
+
   initialize: () => Promise<void>;
+  mobileNavOpen: boolean;
+  setMobileNavOpen: (open: boolean) => void;
   setActiveTab: (tab: NavTabId) => void;
   setLanguage: (lang: 'vi' | 'en') => void;
   setGlobalSearchQuery: (query: string) => void;
@@ -81,18 +104,36 @@ export interface LauncherState {
   ) => Promise<AccountProfile>;
 
   selectInstance: (id: string | null) => void;
+  refreshInstances: () => Promise<void>;
   createInstance: (input: CreateInstanceInput) => Promise<InstanceConfig>;
+  installModpackAsInstance: (
+    item: ContentItem,
+    targetInstanceId?: string | null,
+    preferredMcVersion?: string | null,
+    preferredLoader?: ModLoaderType | null,
+  ) => Promise<InstanceConfig>;
+  updateInstance: (input: UpdateInstanceInput) => Promise<InstanceConfig>;
+  duplicateInstance: (id: string, newName?: string) => Promise<InstanceConfig>;
   deleteInstance: (id: string) => Promise<void>;
   launchInstance: (id: string, quickPlay?: QuickPlayTarget) => Promise<void>;
+  stopRunningInstance: () => Promise<void>;
+  pollRunningTelemetry: () => Promise<void>;
 
   scanJava: () => Promise<void>;
   installJava: (major: number) => Promise<JavaInstallation>;
+  scanHardwareProfile: (forceRefresh?: boolean) => Promise<HardwareProfile | null>;
+  applyPerfPreset: (
+    instanceId: string,
+    preset: PerfPresetId,
+    applyOptionsTxt?: boolean,
+  ) => Promise<InstanceConfig>;
+  clearSafeFallback: (instanceId: string) => Promise<void>;
 
   upsertDownload: (task: DownloadTaskProgress) => void;
   appendLog: (line: string) => void;
   clearLogs: () => void;
   simulateCrashTest: (
-    type: 'java' | 'oom' | 'mixin' | 'dependency',
+    type: 'java' | 'oom' | 'mixin' | 'dependency' | 'jvm',
   ) => void;
 
   setUiKit: (kitId: UiverseKitId) => void;
@@ -113,13 +154,19 @@ const DEFAULT_SETTINGS: LauncherSettings = {
   curseforge_api_key: null,
   close_launcher_on_play: false,
   local_skin_server_port: 25585,
+  auto_check_updates: true,
+  preferred_installer_type: 'msi',
+  update_repo: 'anhpt-udu-ptit/AetheriumLauncher',
 };
 
 let eventsBound = false;
+let logBatchBuffer: string[] = [];
+let logFlushTimer: ReturnType<typeof setTimeout> | null = null;
 
 export const useLauncherStore = create<LauncherState>((set, get) => ({
   initialized: false,
   activeTab: 'dashboard',
+  mobileNavOpen: false,
   language: 'vi',
   globalSearchQuery: '',
   settings: DEFAULT_SETTINGS,
@@ -131,8 +178,12 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   selectedInstanceId: null,
   isLaunching: false,
   runningPid: null,
+  liveMemoryMb: 0,
+  runningStartedAt: null,
 
   javaList: [],
+  hardwareProfile: null,
+  isHibernating: false,
   downloads: [],
   logs: [
     '[Aetherium] Aetherium Morphing Launcher initialized. Local Skin Server & Multi-Kit Engine ready.',
@@ -142,6 +193,13 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
   activeKit: 'overworld-rpg',
   customTokens: {},
+
+  updateInfo: null,
+  checkingUpdate: false,
+  installingUpdate: false,
+  updateProgress: null,
+  updateModalOpen: false,
+  setUpdateModalOpen: (open) => set({ updateModalOpen: open }),
 
   initialize: async () => {
     if (get().initialized) return;
@@ -184,9 +242,23 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
           .catch(() => {});
         tauriClient
           .listenGameExit((report) => {
+            const startedAt = get().runningStartedAt;
+            const instId = get().selectedInstanceId;
+            if (startedAt && instId) {
+              const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+              tauriClient.recordInstancePlaytime(instId, elapsedSec).then((total) => {
+                set((state) => ({
+                  instances: state.instances.map((i) =>
+                    i.id === instId ? { ...i, play_time_seconds: total } : i,
+                  ),
+                }));
+              }).catch(() => {});
+            }
             set({
               isLaunching: false,
               runningPid: null,
+              liveMemoryMb: 0,
+              runningStartedAt: null,
               latestCrash: report.error_code !== 0 ? report : null,
             });
             get().appendLog(
@@ -197,6 +269,33 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
         tauriClient
           .listenDownloadProgress((progress) => get().upsertDownload(progress))
           .catch(() => {});
+        tauriClient
+          .listenUpdaterProgress((progress) => set({ updateProgress: progress }))
+          .catch(() => {});
+        tauriClient
+          .listenLauncherHibernate((hibernating) => {
+            set({ isHibernating: hibernating });
+            if (typeof document !== 'undefined') {
+              if (hibernating) {
+                document.documentElement.setAttribute('data-hibernating', 'true');
+              } else {
+                document.documentElement.removeAttribute('data-hibernating');
+              }
+            }
+          })
+          .catch(() => {});
+      }
+
+      // Background hardware profile scan (non-blocking)
+      tauriClient
+        .getHardwareProfile(false)
+        .then((hw) => set({ hardwareProfile: hw }))
+        .catch(() => {});
+
+      if (settings.auto_check_updates !== false) {
+        setTimeout(() => {
+          get().checkForUpdate(false).catch(() => {});
+        }, 1500);
       }
     } catch (err) {
       applyThemeToDocument(get().activeKit, get().customTokens);
@@ -207,7 +306,8 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     }
   },
 
-  setActiveTab: (tab) => set({ activeTab: tab }),
+  setActiveTab: (tab) => set({ activeTab: tab, mobileNavOpen: false }),
+  setMobileNavOpen: (open) => set({ mobileNavOpen: open }),
 
   setLanguage: (lang) => {
     const updated: LauncherSettings = { ...get().settings, language: lang };
@@ -218,7 +318,9 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   setGlobalSearchQuery: (query) => set({ globalSearchQuery: query }),
 
   updateSettings: async (partial) => {
-    const merged: LauncherSettings = { ...get().settings, ...partial };
+    const prevSettings = get().settings;
+    const prevLanguage = get().language;
+    const merged: LauncherSettings = { ...prevSettings, ...partial };
     set({ settings: merged });
     if (partial.language) {
       set({ language: partial.language === 'en' ? 'en' : 'vi' });
@@ -226,8 +328,9 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     try {
       const saved = await tauriClient.updateSettings(merged);
       set({ settings: saved });
-    } catch {
-      // Keep optimistic state if backend persistence unavailable
+    } catch (err) {
+      set({ settings: prevSettings, language: prevLanguage });
+      throw err;
     }
   },
 
@@ -320,6 +423,17 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
   selectInstance: (id) => set({ selectedInstanceId: id }),
 
+  refreshInstances: async () => {
+    const list = await tauriClient.listInstances();
+    set((state) => ({
+      instances: list,
+      selectedInstanceId:
+        state.selectedInstanceId && list.some((i) => i.id === state.selectedInstanceId)
+          ? state.selectedInstanceId
+          : (list[0]?.id ?? null),
+    }));
+  },
+
   createInstance: async (input) => {
     const created = await tauriClient.createInstance(input);
     set((state) => ({
@@ -327,6 +441,48 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       selectedInstanceId: created.id,
     }));
     return created;
+  },
+
+  installModpackAsInstance: async (
+    item,
+    targetInstanceId,
+    preferredMcVersion,
+    preferredLoader,
+  ) => {
+    const resultInst = await tauriClient.installModpackAsInstance(
+      item,
+      targetInstanceId,
+      preferredMcVersion,
+      preferredLoader,
+    );
+    const list = await tauriClient.listInstances();
+    set({
+      instances: list.length > 0 ? list : [resultInst],
+      selectedInstanceId: resultInst.id,
+    });
+    get().appendLog(
+      `[Modpack] Đã cài đặt Modpack "${item.title}" -> Instance "${resultInst.name}" (${resultInst.mc_version} / ${resultInst.loader}).`,
+    );
+    return resultInst;
+  },
+
+  updateInstance: async (input) => {
+    const updated = await tauriClient.updateInstanceConfig(input);
+    set((state) => ({
+      instances: state.instances.map((i) =>
+        i.id === updated.id ? updated : i,
+      ),
+    }));
+    return updated;
+  },
+
+  duplicateInstance: async (id, newName) => {
+    const cloned = await tauriClient.duplicateInstance(id, newName);
+    set((state) => ({
+      instances: [cloned, ...state.instances],
+      selectedInstanceId: cloned.id,
+    }));
+    return cloned;
   },
 
   deleteInstance: async (id) => {
@@ -373,7 +529,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
     try {
       const pid = await tauriClient.launchInstance(id, quickPlay);
-      set({ runningPid: pid });
+      set({ runningPid: pid, runningStartedAt: Date.now() });
       get().appendLog(
         `[Launcher] Game process started (PID ${pid}). Streaming console output...`,
       );
@@ -412,16 +568,73 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
         }, 1200);
       }
     } catch (err) {
-      set({ isLaunching: false, runningPid: null });
+      set({ isLaunching: false, runningPid: null, liveMemoryMb: 0, runningStartedAt: null });
       get().appendLog(
         `[Launcher/ERROR] Launch failed: ${err instanceof Error ? err.message : String(err)}`,
       );
     }
   },
 
+  stopRunningInstance: async () => {
+    const pid = get().runningPid;
+    if (!pid) return;
+    await tauriClient.stopRunningInstance(pid);
+    set({ runningPid: null, isLaunching: false, liveMemoryMb: 0, runningStartedAt: null });
+    get().appendLog(`[Launcher] Stopped Minecraft process (PID ${pid}).`);
+  },
+
+  pollRunningTelemetry: async () => {
+    const pid = get().runningPid;
+    if (!pid) return;
+    try {
+      const tel = await tauriClient.getProcessTelemetry(pid);
+      if (tel.running) {
+        set({ liveMemoryMb: tel.memory_mb });
+      } else {
+        set({ runningPid: null, liveMemoryMb: 0, runningStartedAt: null });
+      }
+    } catch {
+      // ignore transient telemetry errors
+    }
+  },
+
   scanJava: async () => {
     const list = await tauriClient.scanJavaInstallations();
     set({ javaList: list });
+  },
+
+  scanHardwareProfile: async (forceRefresh = false) => {
+    try {
+      const profile = await tauriClient.getHardwareProfile(forceRefresh);
+      set({ hardwareProfile: profile });
+      return profile;
+    } catch {
+      return null;
+    }
+  },
+
+  applyPerfPreset: async (instanceId, preset, applyOptionsTxt = true) => {
+    const updated = await tauriClient.applyPerfPresetToInstance(
+      instanceId,
+      preset,
+      applyOptionsTxt,
+    );
+    const refreshedSettings = await tauriClient.getSettings().catch(() => get().settings);
+    set((state) => ({
+      settings: refreshedSettings,
+      instances: state.instances.map((i) => (i.id === updated.id ? updated : i)),
+    }));
+    get().appendLog(
+      `[FPS Booster] Applied preset "${preset}" to "${updated.name}" (${updated.ram_mb} MB / ${updated.jvm_preset}).`,
+    );
+    return updated;
+  },
+
+  clearSafeFallback: async (instanceId) => {
+    const updated = await tauriClient.clearSafeFallback(instanceId);
+    set((state) => ({
+      instances: state.instances.map((i) => (i.id === updated.id ? updated : i)),
+    }));
   },
 
   installJava: async (major) => {
@@ -469,9 +682,18 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   },
 
   appendLog: (line) => {
-    set((state) => ({
-      logs: [...state.logs.slice(-499), line],
-    }));
+    logBatchBuffer.push(line);
+    if (!logFlushTimer) {
+      logFlushTimer = setTimeout(() => {
+        const batch = logBatchBuffer;
+        logBatchBuffer = [];
+        logFlushTimer = null;
+        if (batch.length === 0) return;
+        set((state) => ({
+          logs: [...state.logs, ...batch].slice(-2500),
+        }));
+      }, 80);
+    }
   },
 
   clearLogs: () => set({ logs: [], latestCrash: null }),
@@ -526,5 +748,58 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       custom_theme_tokens: parsed.tokens,
     });
     return parsed;
+  },
+
+  checkForUpdate: async (showModalIfNoUpdate = false) => {
+    set({ checkingUpdate: true });
+    try {
+      const settings = get().settings;
+      const res = await tauriClient.checkLauncherUpdate(
+        settings.update_repo,
+        settings.preferred_installer_type,
+      );
+      set({
+        updateInfo: res,
+        checkingUpdate: false,
+        updateModalOpen: res.update_available || showModalIfNoUpdate,
+      });
+      if (res.update_available) {
+        get().appendLog(`[Updater] Phát hiện bản cập nhật mới: v${res.latest_version}`);
+      } else {
+        get().appendLog(`[Updater] Đang sử dụng phiên bản mới nhất: v${res.current_version}`);
+      }
+      return res;
+    } catch (err) {
+      set({ checkingUpdate: false });
+      const errorMsg = err instanceof Error ? err.message : String(err);
+      get().appendLog(`[Updater/ERROR] Không thể kiểm tra cập nhật: ${errorMsg}`);
+      return null;
+    }
+  },
+
+  installAvailableUpdate: async (overrideAsset?: UpdateAssetInfo) => {
+    const info = get().updateInfo;
+    const asset = overrideAsset || info?.selected_asset;
+    if (!asset) {
+      throw new Error('Không tìm thấy tệp cài đặt phù hợp.');
+    }
+
+    set({ installingUpdate: true });
+    get().appendLog(`[Updater] Bắt đầu tải bản cập nhật: ${asset.name} (${asset.kind})...`);
+
+    try {
+      const msg = await tauriClient.installLauncherUpdate(
+        asset.download_url,
+        asset.name,
+        asset.kind,
+        true,
+      );
+      get().appendLog(`[Updater] ${msg}`);
+    } catch (err) {
+      set({ installingUpdate: false });
+      const errorMsg = err instanceof Error ? err.message : String(err);
+      get().appendLog(`[Updater/ERROR] Lỗi khi cập nhật: ${errorMsg}`);
+      throw err;
+    }
   },
 }));

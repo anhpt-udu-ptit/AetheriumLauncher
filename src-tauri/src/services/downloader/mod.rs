@@ -1,20 +1,47 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use futures::future::join_all;
+use futures::{FutureExt, StreamExt};
 use sha1::{Digest as Sha1Digest, Sha1};
 use sha2::Sha256;
 use tauri::Emitter;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::Semaphore;
 
 use crate::error::{AppError, AppResult};
 use crate::models::manifest::DownloadTaskProgress;
 
+static SHARED_HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+
+/// Returns a process-wide pooled HTTP client (`OnceLock`) for fast connection reuse.
+/// Note: No whole-request timeout is set here so large modpacks/mods (100MB-500MB+)
+/// never abort while bytes are actively streaming; per-chunk read timeouts are enforced instead.
+pub fn shared_http_client() -> &'static reqwest::Client {
+    SHARED_HTTP_CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent("MC-Launcher/0.2.0 (Uiverse-Edition)")
+            .pool_max_idle_per_host(16)
+            .tcp_nodelay(true)
+            .connect_timeout(Duration::from_secs(20))
+            .build()
+            .unwrap_or_else(|_| reqwest::Client::new())
+    })
+}
+
 #[derive(Debug, Clone)]
 pub struct DownloadItem {
     pub url: String,
+    pub dest: PathBuf,
+    pub sha1: Option<String>,
+    pub size: Option<u64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MirroredDownloadItem {
+    pub urls: Vec<String>,
     pub dest: PathBuf,
     pub sha1: Option<String>,
     pub size: Option<u64>,
@@ -33,19 +60,39 @@ pub fn compute_sha256(data: &[u8]) -> String {
 }
 
 pub async fn verify_file_sha1(path: &Path, expected: &str) -> AppResult<bool> {
-    if !path.exists() {
+    if !path.is_file() {
         return Ok(false);
     }
-    let bytes = tokio::fs::read(path).await?;
-    Ok(compute_sha1(&bytes).eq_ignore_ascii_case(expected))
+    let mut file = tokio::fs::File::open(path).await?;
+    let mut hasher = Sha1::new();
+    let mut buf = vec![0u8; 32_768];
+    loop {
+        let n = file.read(&mut buf).await?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let actual = hex::encode(hasher.finalize());
+    Ok(actual.eq_ignore_ascii_case(expected))
 }
 
 pub async fn verify_file_sha256(path: &Path, expected: &str) -> AppResult<bool> {
-    if !path.exists() {
+    if !path.is_file() {
         return Ok(false);
     }
-    let bytes = tokio::fs::read(path).await?;
-    Ok(compute_sha256(&bytes).eq_ignore_ascii_case(expected))
+    let mut file = tokio::fs::File::open(path).await?;
+    let mut hasher = Sha256::new();
+    let mut buf = vec![0u8; 32_768];
+    loop {
+        let n = file.read(&mut buf).await?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    let actual = hex::encode(hasher.finalize());
+    Ok(actual.eq_ignore_ascii_case(expected))
 }
 
 #[derive(Clone)]
@@ -56,15 +103,8 @@ pub struct DownloadEngine {
 
 impl DownloadEngine {
     pub fn new(concurrency: usize) -> Self {
-        let client = reqwest::Client::builder()
-            .user_agent("MC-Launcher/0.1.0 (Uiverse-Edition)")
-            .connect_timeout(Duration::from_secs(20))
-            .timeout(Duration::from_secs(120))
-            .build()
-            .unwrap_or_else(|_| reqwest::Client::new());
-
         Self {
-            client,
+            client: shared_http_client().clone(),
             concurrency: concurrency.clamp(1, 64),
         }
     }
@@ -80,6 +120,25 @@ impl DownloadEngine {
         expected_sha1: Option<&str>,
         expected_sha256: Option<&str>,
     ) -> AppResult<u64> {
+        let urls = [url.to_string()];
+        self.download_file_with_mirrors(&urls, dest, expected_sha1, expected_sha256)
+            .await
+    }
+
+    pub async fn download_file_with_mirrors(
+        &self,
+        urls: &[String],
+        dest: &Path,
+        expected_sha1: Option<&str>,
+        expected_sha256: Option<&str>,
+    ) -> AppResult<u64> {
+        if urls.is_empty() {
+            return Err(AppError::Message(format!(
+                "No download URLs provided for {}",
+                dest.display()
+            )));
+        }
+
         if dest.exists() {
             if let Some(sha1) = expected_sha1 {
                 if verify_file_sha1(dest, sha1).await.unwrap_or(false) {
@@ -99,22 +158,31 @@ impl DownloadEngine {
         }
 
         let mut last_err: Option<AppError> = None;
-        for attempt in 0..3 {
-            match self
-                .fetch_and_verify(url, dest, expected_sha1, expected_sha256)
-                .await
-            {
-                Ok(len) => return Ok(len),
-                Err(err) => {
-                    last_err = Some(err);
-                    if attempt < 2 {
-                        tokio::time::sleep(Duration::from_millis(300 * (attempt + 1) as u64)).await;
+        for url in urls {
+            let trimmed = url.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            for attempt in 0..3 {
+                match self
+                    .fetch_and_verify(trimmed, dest, expected_sha1, expected_sha256)
+                    .await
+                {
+                    Ok(len) => return Ok(len),
+                    Err(err) => {
+                        last_err = Some(err);
+                        if attempt < 2 {
+                            tokio::time::sleep(Duration::from_millis(300 * (attempt + 1) as u64))
+                                .await;
+                        }
                     }
                 }
             }
         }
 
-        Err(last_err.unwrap_or_else(|| AppError::Message(format!("Failed to download {}", url))))
+        Err(last_err.unwrap_or_else(|| {
+            AppError::Message(format!("Failed to download {}", urls[0]))
+        }))
     }
 
     async fn fetch_and_verify(
@@ -124,7 +192,10 @@ impl DownloadEngine {
         expected_sha1: Option<&str>,
         expected_sha256: Option<&str>,
     ) -> AppResult<u64> {
-        let resp = self.client.get(url).send().await?;
+        let resp = tokio::time::timeout(Duration::from_secs(30), self.client.get(url).send())
+            .await
+            .map_err(|_| AppError::Message(format!("Connection timed out for {}", url)))??;
+
         if !resp.status().is_success() {
             return Err(AppError::Message(format!(
                 "HTTP {} downloading {}",
@@ -132,11 +203,63 @@ impl DownloadEngine {
                 url
             )));
         }
-        let bytes = resp.bytes().await?;
 
-        if let Some(expected) = expected_sha1 {
-            let actual = compute_sha1(&bytes);
+        let base_name = dest
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("download");
+        let tmp_path = dest.with_file_name(format!(
+            "{}.{}.tmp_part",
+            base_name,
+            uuid::Uuid::new_v4().simple()
+        ));
+
+        let mut file = tokio::fs::File::create(&tmp_path).await?;
+        let mut sha1_hasher = expected_sha1.map(|_| Sha1::new());
+        let mut sha256_hasher = expected_sha256.map(|_| Sha256::new());
+        let mut total_written: u64 = 0;
+
+        let mut stream = resp.bytes_stream();
+        while let Some(chunk_step) = tokio::time::timeout(Duration::from_secs(45), stream.next())
+            .await
+            .map_err(|_| {
+                let _ = std::fs::remove_file(&tmp_path);
+                AppError::Message(format!("Stream read timed out while downloading {}", url))
+            })?
+        {
+            let chunk = match chunk_step {
+                Ok(c) => c,
+                Err(e) => {
+                    drop(file);
+                    let _ = tokio::fs::remove_file(&tmp_path).await;
+                    return Err(AppError::Message(format!(
+                        "Stream error downloading {}: {}",
+                        url, e
+                    )));
+                }
+            };
+
+            if let Err(e) = file.write_all(&chunk).await {
+                drop(file);
+                let _ = tokio::fs::remove_file(&tmp_path).await;
+                return Err(AppError::from(e));
+            }
+            if let Some(ref mut h) = sha1_hasher {
+                h.update(&chunk);
+            }
+            if let Some(ref mut h) = sha256_hasher {
+                h.update(&chunk);
+            }
+            total_written += chunk.len() as u64;
+        }
+
+        file.flush().await?;
+        drop(file);
+
+        if let (Some(expected), Some(hasher)) = (expected_sha1, sha1_hasher) {
+            let actual = hex::encode(hasher.finalize());
             if !actual.eq_ignore_ascii_case(expected) {
+                let _ = tokio::fs::remove_file(&tmp_path).await;
                 return Err(AppError::Message(format!(
                     "SHA-1 mismatch for {}: expected {}, got {}",
                     url, expected, actual
@@ -144,9 +267,10 @@ impl DownloadEngine {
             }
         }
 
-        if let Some(expected) = expected_sha256 {
-            let actual = compute_sha256(&bytes);
+        if let (Some(expected), Some(hasher)) = (expected_sha256, sha256_hasher) {
+            let actual = hex::encode(hasher.finalize());
             if !actual.eq_ignore_ascii_case(expected) {
+                let _ = tokio::fs::remove_file(&tmp_path).await;
                 return Err(AppError::Message(format!(
                     "SHA-256 mismatch for {}: expected {}, got {}",
                     url, expected, actual
@@ -154,19 +278,40 @@ impl DownloadEngine {
             }
         }
 
-        let tmp_path = dest.with_extension("tmp_part");
-        tokio::fs::write(&tmp_path, &bytes).await?;
-        if let Err(_) = tokio::fs::rename(&tmp_path, dest).await {
-            tokio::fs::write(dest, &bytes).await?;
+        if tokio::fs::rename(&tmp_path, dest).await.is_err() {
+            if let Err(copy_err) = tokio::fs::copy(&tmp_path, dest).await {
+                let _ = tokio::fs::remove_file(&tmp_path).await;
+                return Err(AppError::from(copy_err));
+            }
             let _ = tokio::fs::remove_file(&tmp_path).await;
         }
 
-        Ok(bytes.len() as u64)
+        Ok(total_written)
     }
 
     pub async fn download_all(
         &self,
         items: Vec<DownloadItem>,
+        app: Option<&tauri::AppHandle>,
+        task_id: &str,
+        title: &str,
+    ) -> AppResult<()> {
+        let mirrored: Vec<MirroredDownloadItem> = items
+            .into_iter()
+            .map(|item| MirroredDownloadItem {
+                urls: vec![item.url],
+                dest: item.dest,
+                sha1: item.sha1,
+                size: item.size,
+            })
+            .collect();
+        self.download_all_mirrored(mirrored, app, task_id, title)
+            .await
+    }
+
+    pub async fn download_all_mirrored(
+        &self,
+        items: Vec<MirroredDownloadItem>,
         app: Option<&tauri::AppHandle>,
         task_id: &str,
         title: &str,
@@ -253,7 +398,7 @@ impl DownloadEngine {
                         .unwrap_or(item.size.unwrap_or(0))
                 } else {
                     engine
-                        .download_file(&item.url, &item.dest, item.sha1.as_deref(), None)
+                        .download_file_with_mirrors(&item.urls, &item.dest, item.sha1.as_deref(), None)
                         .await?
                 };
 
@@ -288,6 +433,7 @@ impl DownloadEngine {
 
                 Ok::<(), AppError>(())
             }
+            .boxed()
         });
 
         let results = join_all(futures).await;

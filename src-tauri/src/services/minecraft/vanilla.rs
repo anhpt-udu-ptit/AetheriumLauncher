@@ -5,7 +5,8 @@ use serde_json::Value;
 
 use crate::error::{AppError, AppResult};
 use crate::models::manifest::McVersionEntry;
-use crate::services::downloader::{DownloadEngine, DownloadItem};
+use crate::services::cache;
+use crate::services::downloader::{shared_http_client, DownloadEngine, DownloadItem};
 
 const MOJANG_MANIFEST_V2_URL: &str =
     "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json";
@@ -26,16 +27,55 @@ struct MojangVersionRaw {
     release_time: String,
 }
 
-fn build_client() -> AppResult<reqwest::Client> {
-    Ok(reqwest::Client::builder()
-        .user_agent("MC-Launcher/0.1.0")
-        .timeout(std::time::Duration::from_secs(30))
-        .build()?)
+/// Fetches Minecraft version manifest v2 from Mojang Piston Meta with RAM/disk caching.
+pub async fn fetch_vanilla_versions_cached(
+    data_root: &Path,
+    include_snapshots: bool,
+) -> AppResult<Vec<McVersionEntry>> {
+    let cache_key = "mojang_version_manifest_v2";
+    if let Some(cached) = cache::read_cached_json::<Vec<McVersionEntry>>(data_root, cache_key, 1800, false) {
+        return Ok(cached
+            .into_iter()
+            .filter(|v| include_snapshots || v.version_type == "release")
+            .collect());
+    }
+
+    let client = shared_http_client();
+    let resp = client.get(MOJANG_MANIFEST_V2_URL).send().await;
+    match resp {
+        Ok(r) => {
+            let manifest: MojangManifestV2 = r.error_for_status()?.json().await?;
+            let all: Vec<McVersionEntry> = manifest
+                .versions
+                .into_iter()
+                .map(|v| McVersionEntry {
+                    id: v.id,
+                    version_type: v.version_type,
+                    url: v.url,
+                    release_time: v.release_time,
+                })
+                .collect();
+            cache::write_cached_json(data_root, cache_key, &all);
+            Ok(all
+                .into_iter()
+                .filter(|v| include_snapshots || v.version_type == "release")
+                .collect())
+        }
+        Err(e) => {
+            if let Some(stale) = cache::read_cached_json::<Vec<McVersionEntry>>(data_root, cache_key, 1800, true) {
+                return Ok(stale
+                    .into_iter()
+                    .filter(|v| include_snapshots || v.version_type == "release")
+                    .collect());
+            }
+            Err(AppError::from(e))
+        }
+    }
 }
 
 /// Fetches Minecraft version manifest v2 from Mojang Piston Meta.
 pub async fn fetch_vanilla_versions(include_snapshots: bool) -> AppResult<Vec<McVersionEntry>> {
-    let client = build_client()?;
+    let client = shared_http_client();
     let manifest: MojangManifestV2 = client
         .get(MOJANG_MANIFEST_V2_URL)
         .send()
@@ -240,7 +280,7 @@ pub async fn ensure_vanilla_installed(
     let shared_dir = data_root.join("shared");
     let version_dir = shared_dir.join("versions").join(mc_version);
     let version_json_path = version_dir.join(format!("{}.json", mc_version));
-    let client = build_client()?;
+    let client = shared_http_client();
 
     let version_json: Value = if version_json_path.is_file() {
         let raw = tokio::fs::read_to_string(&version_json_path).await?;

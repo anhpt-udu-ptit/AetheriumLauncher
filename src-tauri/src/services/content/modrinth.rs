@@ -2,12 +2,17 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use serde::Deserialize;
+use tauri::Emitter;
 
 use crate::error::{AppError, AppResult};
 use crate::models::instance::{InstanceConfig, ModLoaderType};
+use crate::models::manifest::DownloadTaskProgress;
 use crate::services::content::modpack::list_installed_mods;
-use crate::services::content::{ContentItem, InstalledModFile};
-use crate::services::downloader::{compute_sha1, DownloadEngine, DownloadItem};
+use crate::services::content::{
+    ContentItem, ContentProjectDetails, ContentProjectVersion, InstalledModFile,
+    ProjectGalleryImage, ProjectVersionDependency, ProjectVersionFile,
+};
+use crate::services::downloader::{compute_sha1, shared_http_client, DownloadEngine, DownloadItem};
 
 const MODRINTH_API_BASE: &str = "https://api.modrinth.com/v2";
 
@@ -56,12 +61,21 @@ struct ModrinthVersion {
     project_id: Option<String>,
     #[allow(dead_code)]
     version_number: Option<String>,
+    #[serde(default)]
+    version_type: Option<String>,
+    #[serde(default)]
+    game_versions: Vec<String>,
+    #[serde(default)]
+    loaders: Vec<String>,
+    #[serde(default)]
     files: Vec<ModrinthFile>,
+    #[serde(default)]
     dependencies: Option<Vec<ModrinthDependency>>,
 }
 
 #[derive(Deserialize, Debug, Clone)]
 struct ModrinthFile {
+    #[serde(default)]
     hashes: ModrinthFileHashes,
     url: String,
     filename: String,
@@ -69,7 +83,7 @@ struct ModrinthFile {
     size: Option<u64>,
 }
 
-#[derive(Deserialize, Debug, Clone)]
+#[derive(Deserialize, Debug, Clone, Default)]
 struct ModrinthFileHashes {
     sha1: Option<String>,
 }
@@ -78,7 +92,8 @@ struct ModrinthFileHashes {
 struct ModrinthDependency {
     version_id: Option<String>,
     project_id: Option<String>,
-    dependency_type: String,
+    #[serde(default)]
+    dependency_type: Option<String>,
 }
 
 fn loader_slug(loader: &ModLoaderType) -> Option<&'static str> {
@@ -91,11 +106,8 @@ fn loader_slug(loader: &ModLoaderType) -> Option<&'static str> {
     }
 }
 
-fn build_client() -> AppResult<reqwest::Client> {
-    Ok(reqwest::Client::builder()
-        .user_agent("MC-Launcher/0.1.0 (https://github.com/mc-launcher)")
-        .timeout(std::time::Duration::from_secs(30))
-        .build()?)
+fn api_client() -> reqwest::Client {
+    shared_http_client().clone()
 }
 
 fn target_subdir_for_project_type(project_type: &str) -> &'static str {
@@ -116,7 +128,12 @@ fn normalize_project_type(project_type: &str) -> &'static str {
 }
 
 fn normalize_sort_index(sort_by: Option<&str>) -> &'static str {
-    match sort_by.map(str::trim).unwrap_or("relevance").to_ascii_lowercase().as_str() {
+    match sort_by
+        .map(str::trim)
+        .unwrap_or("relevance")
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "downloads" => "downloads",
         "follows" => "follows",
         "newest" => "newest",
@@ -210,24 +227,28 @@ pub fn build_modrinth_facets(params: &ModrinthSearchParams) -> Vec<Vec<String>> 
 
 /// Searches Modrinth API v2 (`/v2/search`) with full faceted filters, sorting, and pagination.
 pub async fn search_modrinth(params: &ModrinthSearchParams) -> AppResult<Vec<ContentItem>> {
-    let client = build_client()?;
+    let client = api_client();
     let facets = build_modrinth_facets(params);
     let facets_json = serde_json::to_string(&facets)?;
     let clamped_limit = params.limit.clamp(1, 100).to_string();
     let offset_str = params.offset.to_string();
     let sort_index = normalize_sort_index(params.sort_by.as_deref());
 
-    let resp = client
-        .get(format!("{}/search", MODRINTH_API_BASE))
-        .query(&[
-            ("query", params.query.trim()),
-            ("index", sort_index),
-            ("offset", offset_str.as_str()),
-            ("limit", clamped_limit.as_str()),
-            ("facets", facets_json.as_str()),
-        ])
-        .send()
-        .await?;
+    let resp = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        client
+            .get(format!("{}/search", MODRINTH_API_BASE))
+            .query(&[
+                ("query", params.query.trim()),
+                ("index", sort_index),
+                ("offset", offset_str.as_str()),
+                ("limit", clamped_limit.as_str()),
+                ("facets", facets_json.as_str()),
+            ])
+            .send(),
+    )
+    .await
+    .map_err(|_| AppError::from("Modrinth search request timed out"))??;
 
     if !resp.status().is_success() {
         let err = resp.text().await.unwrap_or_default();
@@ -277,9 +298,303 @@ pub async fn search_modrinth(params: &ModrinthSearchParams) -> AppResult<Vec<Con
                 categories,
                 game_versions: h.versions.unwrap_or_default(),
                 loaders,
+                selected_version_id: None,
             }
         })
         .collect())
+}
+
+#[derive(Deserialize, Debug)]
+struct ModrinthProjectResponse {
+    id: String,
+    slug: String,
+    title: String,
+    description: String,
+    #[serde(default)]
+    body: String,
+    project_type: String,
+    #[serde(default)]
+    downloads: u64,
+    #[serde(default)]
+    followers: u64,
+    #[serde(default)]
+    categories: Vec<String>,
+    #[serde(default)]
+    additional_categories: Vec<String>,
+    #[serde(default)]
+    loaders: Vec<String>,
+    #[serde(default)]
+    game_versions: Vec<String>,
+    client_side: Option<String>,
+    server_side: Option<String>,
+    icon_url: Option<String>,
+    published: Option<String>,
+    updated: Option<String>,
+    license: Option<ModrinthLicenseResponse>,
+    source_url: Option<String>,
+    issues_url: Option<String>,
+    wiki_url: Option<String>,
+    discord_url: Option<String>,
+    #[serde(default)]
+    gallery: Vec<ProjectGalleryImage>,
+}
+
+#[derive(Deserialize, Debug)]
+struct ModrinthLicenseResponse {
+    id: Option<String>,
+    name: Option<String>,
+}
+
+#[derive(Deserialize, Debug)]
+struct ModrinthVersionDetailResponse {
+    id: String,
+    #[serde(default)]
+    project_id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    version_number: String,
+    #[serde(default)]
+    changelog: Option<String>,
+    #[serde(default)]
+    version_type: String,
+    #[serde(default)]
+    game_versions: Vec<String>,
+    #[serde(default)]
+    loaders: Vec<String>,
+    #[serde(default)]
+    date_published: String,
+    #[serde(default)]
+    downloads: u64,
+    #[serde(default)]
+    featured: bool,
+    #[serde(default)]
+    files: Vec<ModrinthFile>,
+    #[serde(default)]
+    dependencies: Vec<ModrinthDependency>,
+}
+
+fn validate_modrinth_id(raw: &str) -> AppResult<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 128
+        || !trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+        || trimmed == "."
+        || trimmed == ".."
+        || trimmed.contains("..")
+    {
+        return Err(AppError::from("Invalid Modrinth project or version ID"));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Fetches detailed Modrinth project metadata (`/v2/project/{id_or_slug}`) including full Markdown body and gallery.
+pub async fn get_project_details(project_id_or_slug: &str) -> AppResult<ContentProjectDetails> {
+    let safe_id = validate_modrinth_id(project_id_or_slug)?;
+    let client = api_client();
+    let url = format!("{}/project/{}", MODRINTH_API_BASE, safe_id);
+    let resp = tokio::time::timeout(std::time::Duration::from_secs(20), client.get(&url).send())
+        .await
+        .map_err(|_| AppError::from("Modrinth project request timed out"))??;
+
+    if !resp.status().is_success() {
+        let err = resp.text().await.unwrap_or_default();
+        return Err(AppError::from(format!(
+            "Failed to fetch Modrinth project details: {}",
+            err
+        )));
+    }
+
+    let p: ModrinthProjectResponse = resp.json().await?;
+    Ok(ContentProjectDetails {
+        id: p.id,
+        slug: p.slug,
+        title: p.title,
+        description: p.description,
+        body: p.body,
+        project_type: p.project_type,
+        downloads: p.downloads,
+        followers: p.followers,
+        categories: p.categories,
+        additional_categories: p.additional_categories,
+        loaders: p.loaders,
+        game_versions: p.game_versions,
+        client_side: p.client_side,
+        server_side: p.server_side,
+        icon_url: p.icon_url,
+        published: p.published,
+        updated: p.updated,
+        license_id: p.license.as_ref().and_then(|l| l.id.clone()),
+        license_name: p.license.and_then(|l| l.name),
+        source_url: p.source_url,
+        issues_url: p.issues_url,
+        wiki_url: p.wiki_url,
+        discord_url: p.discord_url,
+        gallery: p.gallery,
+    })
+}
+
+/// Lists all published versions for a Modrinth project (`/v2/project/{id_or_slug}/version`).
+pub async fn list_project_versions(
+    project_id_or_slug: &str,
+) -> AppResult<Vec<ContentProjectVersion>> {
+    let safe_id = validate_modrinth_id(project_id_or_slug)?;
+    let client = api_client();
+    let url = format!("{}/project/{}/version", MODRINTH_API_BASE, safe_id);
+    let resp = tokio::time::timeout(std::time::Duration::from_secs(25), client.get(&url).send())
+        .await
+        .map_err(|_| AppError::from("Modrinth versions request timed out"))??;
+
+    if !resp.status().is_success() {
+        let err = resp.text().await.unwrap_or_default();
+        return Err(AppError::from(format!(
+            "Failed to fetch Modrinth versions: {}",
+            err
+        )));
+    }
+
+    let raw_versions: Vec<ModrinthVersionDetailResponse> = resp.json().await?;
+    Ok(raw_versions
+        .into_iter()
+        .map(|v| ContentProjectVersion {
+            id: v.id,
+            project_id: v.project_id,
+            name: if v.name.trim().is_empty() {
+                v.version_number.clone()
+            } else {
+                v.name
+            },
+            version_number: v.version_number,
+            changelog: v.changelog,
+            version_type: if v.version_type.trim().is_empty() {
+                "release".to_string()
+            } else {
+                v.version_type
+            },
+            game_versions: v.game_versions,
+            loaders: v.loaders,
+            date_published: v.date_published,
+            downloads: v.downloads,
+            featured: v.featured,
+            files: v
+                .files
+                .into_iter()
+                .map(|f| ProjectVersionFile {
+                    url: f.url,
+                    filename: f.filename,
+                    primary: f.primary.unwrap_or(false),
+                    size: f.size.unwrap_or(0),
+                })
+                .collect(),
+            dependencies: v
+                .dependencies
+                .into_iter()
+                .map(|d| ProjectVersionDependency {
+                    version_id: d.version_id,
+                    project_id: d.project_id,
+                    dependency_type: d.dependency_type.unwrap_or_else(|| "required".to_string()),
+                })
+                .collect(),
+        })
+        .collect())
+}
+
+fn pick_primary_file(version: &ModrinthVersion, is_modpack: bool) -> Option<&ModrinthFile> {
+    if is_modpack {
+        if let Some(mrpack) = version
+            .files
+            .iter()
+            .find(|f| f.filename.to_ascii_lowercase().ends_with(".mrpack") && f.primary == Some(true))
+            .or_else(|| {
+                version
+                    .files
+                    .iter()
+                    .find(|f| f.filename.to_ascii_lowercase().ends_with(".mrpack"))
+            })
+        {
+            return Some(mrpack);
+        }
+    }
+
+    version
+        .files
+        .iter()
+        .find(|f| f.primary == Some(true))
+        .or_else(|| version.files.first())
+}
+
+fn is_standard_release_mc_version(ver: &str) -> bool {
+    let trimmed = ver.trim();
+    trimmed.starts_with("1.") && !trimmed.contains('-') && !trimmed.contains('w')
+}
+
+fn select_best_version(
+    versions: Vec<ModrinthVersion>,
+    preferred_loader: Option<&str>,
+    strict_mc_version: bool,
+    is_modpack: bool,
+) -> Option<ModrinthVersion> {
+    let candidates: Vec<ModrinthVersion> = versions
+        .into_iter()
+        .filter(|v| {
+            if is_modpack {
+                v.files
+                    .iter()
+                    .any(|f| f.filename.to_ascii_lowercase().ends_with(".mrpack"))
+            } else {
+                !v.files.is_empty()
+            }
+        })
+        .collect();
+
+    if candidates.is_empty() {
+        return None;
+    }
+
+    candidates.into_iter().max_by_key(|v| {
+        let mut score: i32 = 0;
+
+        if let Some(loader) = preferred_loader {
+            let l_lower = loader.to_ascii_lowercase();
+            let has_loader = v.loaders.iter().any(|x| x.eq_ignore_ascii_case(&l_lower));
+            if has_loader {
+                score += 100;
+            }
+            if let Some(primary) = pick_primary_file(v, is_modpack) {
+                let fname = primary.filename.to_ascii_lowercase();
+                if fname.contains(&l_lower) {
+                    score += 40;
+                }
+                // Guard against projects that tag both "fabric" and "neoforge" on a single file
+                let conflicting = ["neoforge", "forge", "quilt", "fabric"]
+                    .iter()
+                    .any(|other| *other != l_lower && fname.contains(other));
+                if conflicting && !fname.contains(&l_lower) {
+                    score -= 60;
+                }
+            }
+        }
+
+        if v.version_type.as_deref() == Some("release") {
+            score += 30;
+        } else if v.version_type.as_deref() == Some("beta") {
+            score += 10;
+        }
+
+        // When no specific MC version was matched/requested, prefer stable 1.x releases over April Fools snapshots like 26.3
+        if !strict_mc_version {
+            if v.game_versions
+                .iter()
+                .any(|gv| is_standard_release_mc_version(gv))
+            {
+                score += 50;
+            }
+        }
+
+        score
+    })
 }
 
 async fn fetch_compatible_version(
@@ -288,105 +603,201 @@ async fn fetch_compatible_version(
     mc_version: &str,
     loader: &ModLoaderType,
     is_mod_like: bool,
+    is_modpack: bool,
 ) -> AppResult<ModrinthVersion> {
     let url = format!("{}/project/{}/version", MODRINTH_API_BASE, project_id);
+    let clean_mc = mc_version.trim();
+    let loader_opt = if is_mod_like {
+        loader_slug(loader)
+    } else {
+        None
+    };
 
-    // First attempt with strict game_versions + loaders filter for mod/modpack
-    if is_mod_like {
-        if let Some(l) = loader_slug(loader) {
+    // 1. Strict query: both game_versions + loaders when both are specified
+    if !clean_mc.is_empty() {
+        if let Some(l) = loader_opt {
             let loaders_param = serde_json::to_string(&[l])?;
-            let gv_param = serde_json::to_string(&[mc_version])?;
-            let resp = client
+            let gv_param = serde_json::to_string(&[clean_mc])?;
+            if let Ok(resp) = tokio::time::timeout(
+                std::time::Duration::from_secs(20),
+                client
+                    .get(&url)
+                    .query(&[
+                        ("loaders", loaders_param.as_str()),
+                        ("game_versions", gv_param.as_str()),
+                    ])
+                    .send(),
+            )
+            .await
+            {
+                if let Ok(r) = resp {
+                    if r.status().is_success() {
+                        if let Ok(versions) = r.json::<Vec<ModrinthVersion>>().await {
+                            if let Some(best) =
+                                select_best_version(versions, Some(l), true, is_modpack)
+                            {
+                                return Ok(best);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 2. Filter only by game_versions
+        let gv_param = serde_json::to_string(&[clean_mc])?;
+        if let Ok(resp) = tokio::time::timeout(
+            std::time::Duration::from_secs(20),
+            client
                 .get(&url)
-                .query(&[
-                    ("loaders", loaders_param.as_str()),
-                    ("game_versions", gv_param.as_str()),
-                ])
-                .send()
-                .await?;
-            if resp.status().is_success() {
-                if let Ok(versions) = resp.json::<Vec<ModrinthVersion>>().await {
-                    if let Some(v) = versions.into_iter().find(|v| !v.files.is_empty()) {
-                        return Ok(v);
+                .query(&[("game_versions", gv_param.as_str())])
+                .send(),
+        )
+        .await
+        {
+            if let Ok(r) = resp {
+                if r.status().is_success() {
+                    if let Ok(versions) = r.json::<Vec<ModrinthVersion>>().await {
+                        if let Some(best) =
+                            select_best_version(versions, loader_opt, true, is_modpack)
+                        {
+                            return Ok(best);
+                        }
                     }
                 }
             }
         }
     }
 
-    // Second attempt filtered only by game_versions
-    let gv_param = serde_json::to_string(&[mc_version])?;
-    let resp = client
-        .get(&url)
-        .query(&[("game_versions", gv_param.as_str())])
-        .send()
-        .await?;
-    if resp.status().is_success() {
-        if let Ok(versions) = resp.json::<Vec<ModrinthVersion>>().await {
-            if let Some(v) = versions.into_iter().find(|v| !v.files.is_empty()) {
-                return Ok(v);
+    // 3. Filter only by loaders (important when browsing modpacks across any MC version)
+    if let Some(l) = loader_opt {
+        let loaders_param = serde_json::to_string(&[l])?;
+        if let Ok(resp) = tokio::time::timeout(
+            std::time::Duration::from_secs(25),
+            client
+                .get(&url)
+                .query(&[("loaders", loaders_param.as_str())])
+                .send(),
+        )
+        .await
+        {
+            if let Ok(r) = resp {
+                if r.status().is_success() {
+                    if let Ok(versions) = r.json::<Vec<ModrinthVersion>>().await {
+                        if let Some(best) =
+                            select_best_version(versions, Some(l), false, is_modpack)
+                        {
+                            return Ok(best);
+                        }
+                    }
+                }
             }
         }
     }
 
-    // Fallback: latest available version
-    let all_versions: Vec<ModrinthVersion> = client
-        .get(&url)
-        .send()
-        .await?
-        .error_for_status()?
-        .json()
-        .await?;
+    // 4. Fallback: fetch project versions without filter and pick the best release
+    let resp = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        client.get(&url).send(),
+    )
+    .await
+    .map_err(|_| AppError::from("Timed out fetching Modrinth project versions"))??
+    .error_for_status()?;
 
-    all_versions
-        .into_iter()
-        .find(|v| !v.files.is_empty())
-        .ok_or_else(|| {
-            AppError::from(format!(
-                "No downloadable Modrinth version found for project '{}'",
-                project_id
-            ))
-        })
+    let all_versions: Vec<ModrinthVersion> = resp.json().await?;
+
+    select_best_version(all_versions, loader_opt, false, is_modpack).ok_or_else(|| {
+        AppError::from(format!(
+            "No downloadable Modrinth version found for project '{}'",
+            project_id
+        ))
+    })
 }
 
 async fn fetch_version_by_id(client: &reqwest::Client, version_id: &str) -> AppResult<ModrinthVersion> {
-    let url = format!("{}/version/{}", MODRINTH_API_BASE, version_id);
-    let version = client
-        .get(&url)
-        .send()
-        .await?
-        .error_for_status()?
-        .json::<ModrinthVersion>()
-        .await?;
+    let safe_vid = validate_modrinth_id(version_id)?;
+    let url = format!("{}/version/{}", MODRINTH_API_BASE, safe_vid);
+    let resp = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        client.get(&url).send(),
+    )
+    .await
+    .map_err(|_| AppError::from("Timed out fetching Modrinth version details"))??
+    .error_for_status()?;
+
+    let version = resp.json::<ModrinthVersion>().await?;
     Ok(version)
 }
 
-fn pick_primary_file(version: &ModrinthVersion) -> Option<&ModrinthFile> {
-    version
-        .files
-        .iter()
-        .find(|f| f.primary == Some(true))
-        .or_else(|| version.files.first())
+fn sanitize_mod_filename(raw: &str, fallback: &str) -> AppResult<String> {
+    let trimmed_raw = raw.trim();
+    if trimmed_raw.contains("..")
+        || trimmed_raw.contains('/')
+        || trimmed_raw.contains('\\')
+        || trimmed_raw.contains(':')
+        || trimmed_raw.chars().any(|c| c.is_control())
+    {
+        return Err(AppError::from(format!("Unsafe Modrinth filename '{}'", raw)));
+    }
+    let chosen = if trimmed_raw.is_empty() {
+        fallback.trim()
+    } else {
+        trimmed_raw
+    };
+    if chosen.is_empty()
+        || chosen == "."
+        || chosen == ".."
+        || chosen.contains('/')
+        || chosen.contains('\\')
+        || chosen.contains(':')
+        || chosen.chars().any(|c| c.is_control())
+    {
+        return Err(AppError::from(format!("Unsafe Modrinth filename '{}'", raw)));
+    }
+    Ok(chosen.to_string())
+}
+
+fn validate_modrinth_download_url(raw: &str) -> AppResult<String> {
+    let trimmed = raw.trim();
+    let parsed = reqwest::Url::parse(trimmed)
+        .map_err(|e| AppError::from(format!("Invalid Modrinth download URL: {}", e)))?;
+    if !matches!(parsed.scheme(), "https" | "http") || parsed.host_str().is_none() {
+        return Err(AppError::from("Modrinth download URL must use HTTP/HTTPS"));
+    }
+    Ok(trimmed.to_string())
 }
 
 /// Downloads a Modrinth item (mod, resourcepack, shader, or modpack) and required dependencies
-/// into the target instance directory.
+/// into the target instance directory. When installing a `.mrpack` modpack, `instance` is mutated
+/// with the exact `mc_version`, `loader`, and `loader_version` declared by `modrinth.index.json`.
 pub async fn install_modrinth_item(
+    app: Option<&tauri::AppHandle>,
     data_root: &Path,
-    instance: &InstanceConfig,
+    instance: &mut InstanceConfig,
     item: &ContentItem,
     concurrency: usize,
 ) -> AppResult<InstalledModFile> {
-    let client = build_client()?;
-    let project_type_lower = item.project_type.trim().to_ascii_lowercase();
+    Box::pin(async move {
+        let client = api_client();
+        let project_type_lower = item.project_type.trim().to_ascii_lowercase();
+    let is_modpack = project_type_lower == "modpack";
     let is_mod_like = matches!(project_type_lower.as_str(), "mod" | "modpack");
 
-    let primary_version = if let Ok(v) = fetch_compatible_version(
+    let explicit_vid = item
+        .selected_version_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+
+    let primary_version = if let Some(vid) = explicit_vid {
+        fetch_version_by_id(&client, vid).await?
+    } else if let Ok(v) = fetch_compatible_version(
         &client,
         &item.id,
         &instance.mc_version,
         &instance.loader,
         is_mod_like,
+        is_modpack,
     )
     .await
     {
@@ -400,46 +811,87 @@ pub async fn install_modrinth_item(
         )));
     };
 
-    let primary_file = pick_primary_file(&primary_version)
+    let primary_file = pick_primary_file(&primary_version, is_modpack)
         .ok_or_else(|| AppError::from("Selected Modrinth version has no files"))?
         .clone();
 
     let instance_dir = data_root.join("instances").join(&instance.id);
     let mc_dir = instance_dir.join(".minecraft");
 
-    // If installing a modpack (.mrpack), download it to backups/downloads temp and import it.
-    if project_type_lower == "modpack" || primary_file.filename.ends_with(".mrpack") {
+    // If installing a modpack (.mrpack), download it via DownloadEngine and import it into `instance`.
+    if is_modpack || primary_file.filename.to_ascii_lowercase().ends_with(".mrpack") {
+        let safe_mrpack_name = sanitize_mod_filename(&primary_file.filename, "modpack.mrpack")?;
+        let mrpack_url = validate_modrinth_download_url(&primary_file.url)?;
         let tmp_dir = instance_dir.join("tmp");
         std::fs::create_dir_all(&tmp_dir)?;
-        let mrpack_dest = tmp_dir.join(&primary_file.filename);
+        let mrpack_dest = tmp_dir.join(&safe_mrpack_name);
+        let dl_size = primary_file.size.unwrap_or(0);
+        let task_id = format!("mrpack-dl-{}", item.slug);
+
+        if let Some(app_handle) = app {
+            let _ = app_handle.emit(
+                "download-progress",
+                DownloadTaskProgress {
+                    task_id: task_id.clone(),
+                    title: format!("Downloading Modpack archive: {}", item.title),
+                    completed_files: 0,
+                    total_files: 1,
+                    bytes_downloaded: 0,
+                    total_bytes: dl_size,
+                    speed_bps: 0,
+                    status: "downloading".to_string(),
+                },
+            );
+        }
+
         let engine = DownloadEngine::new(concurrency);
-        engine
+        let downloaded_len = engine
             .download_file(
-                &primary_file.url,
+                &mrpack_url,
                 &mrpack_dest,
                 primary_file.hashes.sha1.as_deref(),
                 None,
             )
             .await?;
 
-        let mut cloned_inst = instance.clone();
-        crate::services::content::modpack::import_mrpack(
+        if let Some(app_handle) = app {
+            let _ = app_handle.emit(
+                "download-progress",
+                DownloadTaskProgress {
+                    task_id,
+                    title: format!("Extracting Modpack: {}", item.title),
+                    completed_files: 1,
+                    total_files: 1,
+                    bytes_downloaded: downloaded_len,
+                    total_bytes: downloaded_len.max(dl_size),
+                    speed_bps: downloaded_len,
+                    status: "completed".to_string(),
+                },
+            );
+        }
+
+        let import_res = crate::services::content::modpack::import_mrpack(
+            app,
             data_root,
-            &mut cloned_inst,
+            instance,
             &mrpack_dest,
             concurrency,
         )
-        .await?;
-        let _ = std::fs::remove_file(&mrpack_dest);
+        .await;
+
+        let _ = std::fs::remove_dir_all(&tmp_dir);
+        import_res?;
 
         return Ok(InstalledModFile {
-            file_name: primary_file.filename,
+            file_name: safe_mrpack_name,
             enabled: true,
-            size_bytes: primary_file.size.unwrap_or(0),
+            size_bytes: primary_file.size.unwrap_or(downloaded_len),
             sha1: primary_file.hashes.sha1.unwrap_or_default(),
             update_available: false,
             latest_version_id: Some(primary_version.id),
-            latest_file_url: Some(primary_file.url),
+            latest_file_url: Some(mrpack_url),
+            display_name: Some(item.title.clone()),
+            ..Default::default()
         });
     }
 
@@ -450,9 +902,11 @@ pub async fn install_modrinth_item(
     let mut visited_projects: HashSet<String> = HashSet::new();
     visited_projects.insert(item.id.clone());
 
-    let primary_dest = dest_folder.join(&primary_file.filename);
+    let safe_primary_name = sanitize_mod_filename(&primary_file.filename, "mod.jar")?;
+    let primary_url = validate_modrinth_download_url(&primary_file.url)?;
+    let primary_dest = dest_folder.join(&safe_primary_name);
     download_items.push(DownloadItem {
-        url: primary_file.url.clone(),
+        url: primary_url.clone(),
         dest: primary_dest.clone(),
         sha1: primary_file.hashes.sha1.clone(),
         size: primary_file.size,
@@ -461,7 +915,7 @@ pub async fn install_modrinth_item(
     // Resolve required dependencies (1 hop deep, best effort)
     if let Some(deps) = &primary_version.dependencies {
         for dep in deps {
-            if dep.dependency_type != "required" {
+            if dep.dependency_type.as_deref() != Some("required") {
                 continue;
             }
             if let Some(ref pid) = dep.project_id {
@@ -473,23 +927,35 @@ pub async fn install_modrinth_item(
             let dep_ver = if let Some(ref vid) = dep.version_id {
                 fetch_version_by_id(&client, vid).await.ok()
             } else if let Some(ref pid) = dep.project_id {
-                fetch_compatible_version(&client, pid, &instance.mc_version, &instance.loader, true)
-                    .await
-                    .ok()
+                fetch_compatible_version(
+                    &client,
+                    pid,
+                    &instance.mc_version,
+                    &instance.loader,
+                    true,
+                    false,
+                )
+                .await
+                .ok()
             } else {
                 None
             };
 
             if let Some(dv) = dep_ver {
-                if let Some(df) = pick_primary_file(&dv) {
-                    let dep_dest = mc_dir.join("mods").join(&df.filename);
-                    if !dep_dest.exists() {
-                        download_items.push(DownloadItem {
-                            url: df.url.clone(),
-                            dest: dep_dest,
-                            sha1: df.hashes.sha1.clone(),
-                            size: df.size,
-                        });
+                if let Some(df) = pick_primary_file(&dv, false) {
+                    if let (Ok(safe_dep_name), Ok(dep_url)) = (
+                        sanitize_mod_filename(&df.filename, "dep.jar"),
+                        validate_modrinth_download_url(&df.url),
+                    ) {
+                        let dep_dest = mc_dir.join("mods").join(&safe_dep_name);
+                        if !dep_dest.exists() {
+                            download_items.push(DownloadItem {
+                                url: dep_url,
+                                dest: dep_dest,
+                                sha1: df.hashes.sha1.clone(),
+                                size: df.size,
+                            });
+                        }
                     }
                 }
             }
@@ -500,7 +966,7 @@ pub async fn install_modrinth_item(
     engine
         .download_all(
             download_items,
-            None,
+            app,
             &format!("modrinth-{}", item.slug),
             &format!("Installing {}", item.title),
         )
@@ -514,25 +980,29 @@ pub async fn install_modrinth_item(
     };
 
     Ok(InstalledModFile {
-        file_name: primary_file.filename,
+        file_name: safe_primary_name,
         enabled: true,
         size_bytes: bytes.len() as u64,
         sha1,
         update_available: false,
         latest_version_id: Some(primary_version.id),
-        latest_file_url: Some(primary_file.url),
+        latest_file_url: Some(primary_url),
+        display_name: Some(item.title.clone()),
+        ..Default::default()
     })
+    })
+    .await
 }
 
-/// Checks for Modrinth updates across all installed `.jar` / `.jar.disabled` mods via `/v2/version_files/update`.
-pub async fn check_modrinth_updates(
+async fn check_modrinth_updates_internal(
     instance_dir: &Path,
     mc_version: &str,
     loader: &ModLoaderType,
-) -> AppResult<Vec<InstalledModFile>> {
+) -> AppResult<(Vec<InstalledModFile>, HashMap<String, Option<String>>)> {
     let mut mods = list_installed_mods(instance_dir)?;
+    let mut expected_sha1_by_old_sha1: HashMap<String, Option<String>> = HashMap::new();
     if mods.is_empty() {
-        return Ok(mods);
+        return Ok((mods, expected_sha1_by_old_sha1));
     }
 
     let hashes: Vec<String> = mods
@@ -541,7 +1011,7 @@ pub async fn check_modrinth_updates(
         .filter(|h| !h.is_empty())
         .collect();
     if hashes.is_empty() {
-        return Ok(mods);
+        return Ok((mods, expected_sha1_by_old_sha1));
     }
 
     let loaders: Vec<&str> = match loader_slug(loader) {
@@ -556,12 +1026,16 @@ pub async fn check_modrinth_updates(
         "game_versions": [mc_version],
     });
 
-    let client = build_client()?;
-    let resp = client
-        .post(format!("{}/version_files/update", MODRINTH_API_BASE))
-        .json(&body)
-        .send()
-        .await?;
+    let client = api_client();
+    let resp = tokio::time::timeout(
+        std::time::Duration::from_secs(20),
+        client
+            .post(format!("{}/version_files/update", MODRINTH_API_BASE))
+            .json(&body)
+            .send(),
+    )
+    .await
+    .map_err(|_| AppError::from("Modrinth update check timed out"))??;
 
     if !resp.status().is_success() {
         let err_text = resp.text().await.unwrap_or_default();
@@ -575,18 +1049,185 @@ pub async fn check_modrinth_updates(
 
     for m in &mut mods {
         if let Some(latest_ver) = updates_map.get(&m.sha1) {
-            if let Some(primary) = pick_primary_file(latest_ver) {
+            if let Some(primary) = pick_primary_file(latest_ver, false) {
                 let latest_sha1 = primary.hashes.sha1.as_deref().unwrap_or("");
                 let has_newer = !latest_sha1.is_empty()
                     && !latest_sha1.eq_ignore_ascii_case(&m.sha1);
                 m.update_available = has_newer;
                 m.latest_version_id = Some(latest_ver.id.clone());
                 m.latest_file_url = Some(primary.url.clone());
+                if has_newer {
+                    expected_sha1_by_old_sha1.insert(m.sha1.clone(), primary.hashes.sha1.clone());
+                }
             }
         }
     }
 
+    Ok((mods, expected_sha1_by_old_sha1))
+}
+
+/// Checks for Modrinth updates across all installed `.jar` / `.jar.disabled` mods via `/v2/version_files/update`.
+pub async fn check_modrinth_updates(
+    instance_dir: &Path,
+    mc_version: &str,
+    loader: &ModLoaderType,
+) -> AppResult<Vec<InstalledModFile>> {
+    let (mods, _) = check_modrinth_updates_internal(instance_dir, mc_version, loader).await?;
     Ok(mods)
+}
+
+fn filename_from_url(url: &str, fallback: &str) -> String {
+    let raw = url
+        .rsplit('/')
+        .next()
+        .unwrap_or(fallback)
+        .split('?')
+        .next()
+        .unwrap_or(fallback);
+    let decoded = raw
+        .replace("%20", " ")
+        .replace("%2B", "+")
+        .replace("%2b", "+")
+        .replace("%5B", "[")
+        .replace("%5D", "]");
+    sanitize_mod_filename(&decoded, fallback).unwrap_or_else(|_| {
+        sanitize_mod_filename(fallback, "updated-mod.jar")
+            .unwrap_or_else(|_| "updated-mod.jar".to_string())
+    })
+}
+
+/// Checks and updates selected mods (or all outdated mods if `selected_files` is empty) on Modrinth.
+pub async fn update_selected_mods(
+    app: Option<&tauri::AppHandle>,
+    instance_dir: &Path,
+    mc_version: &str,
+    loader: &ModLoaderType,
+    selected_files: &[String],
+    concurrency: usize,
+) -> AppResult<Vec<InstalledModFile>> {
+    let (checked, expected_hashes) =
+        check_modrinth_updates_internal(instance_dir, mc_version, loader).await?;
+    let filter_set: HashSet<String> = selected_files.iter().cloned().collect();
+    let mods_folder = instance_dir.join(".minecraft").join("mods");
+    std::fs::create_dir_all(&mods_folder)?;
+
+    let mut download_items = Vec::new();
+    let mut old_files_to_remove = Vec::new();
+
+    for m in &checked {
+        if !m.update_available {
+            continue;
+        }
+        if !filter_set.is_empty() && !filter_set.contains(&m.file_name) {
+            continue;
+        }
+        let Some(ref url) = m.latest_file_url else {
+            continue;
+        };
+        let Ok(validated_url) = validate_modrinth_download_url(url) else {
+            continue;
+        };
+        let base_new_name = filename_from_url(&validated_url, &m.file_name);
+        let final_name = if !m.enabled && !base_new_name.to_ascii_lowercase().ends_with(".disabled") {
+            format!("{}.disabled", base_new_name)
+        } else {
+            base_new_name
+        };
+        let dest = mods_folder.join(&final_name);
+        let sha1 = expected_hashes.get(&m.sha1).cloned().flatten();
+        download_items.push(DownloadItem {
+            url: validated_url,
+            dest,
+            sha1,
+            size: None,
+        });
+        if final_name != m.file_name {
+            old_files_to_remove.push(mods_folder.join(&m.file_name));
+        }
+    }
+
+    if !download_items.is_empty() {
+        let engine = DownloadEngine::new(concurrency);
+        engine
+            .download_all(
+                download_items,
+                app,
+                "modrinth-batch-update",
+                &format!("Updating Mod(s) for {}", mc_version),
+            )
+            .await?;
+
+        for old_path in old_files_to_remove {
+            if old_path.is_file() {
+                let _ = std::fs::remove_file(old_path);
+            }
+        }
+    }
+
+    list_installed_mods(instance_dir)
+}
+
+/// 1-Click Performance & Shader Preset: installs compatible FPS optimization mods from Modrinth
+/// (Sodium/Embeddium, Lithium/Canary, Iris/Oculus, FerriteCore, EntityCulling, ImmediatelyFast).
+pub async fn install_performance_preset(
+    data_root: &Path,
+    instance: &InstanceConfig,
+    concurrency: usize,
+) -> AppResult<Vec<InstalledModFile>> {
+    let slugs: Vec<&str> = match instance.loader {
+        ModLoaderType::Fabric | ModLoaderType::Quilt => vec![
+            "fabric-api",
+            "sodium",
+            "lithium",
+            "iris",
+            "ferrite-core",
+            "entityculling",
+            "immediatelyfast",
+        ],
+        ModLoaderType::Forge | ModLoaderType::NeoForge => vec![
+            "embeddium",
+            "oculus",
+            "ferrite-core",
+            "entityculling",
+            "immediatelyfast",
+        ],
+        ModLoaderType::Vanilla => {
+            return Err(AppError::from(
+                "1-Click FPS Preset requires Fabric, Quilt, Forge, or NeoForge",
+            ));
+        }
+    };
+
+    let mut installed = Vec::new();
+    let mut inst_mut = instance.clone();
+    for slug in slugs {
+        let item = ContentItem {
+            id: slug.to_string(),
+            slug: slug.to_string(),
+            title: slug.to_string(),
+            description: String::new(),
+            author: String::new(),
+            downloads: 0,
+            follows: 0,
+            updated_at: None,
+            client_side: None,
+            server_side: None,
+            icon_url: None,
+            project_type: "mod".to_string(),
+            source: "Modrinth".to_string(),
+            latest_version_id: None,
+            categories: Vec::new(),
+            game_versions: vec![instance.mc_version.clone()],
+            loaders: Vec::new(),
+            selected_version_id: None,
+        };
+
+        if let Ok(res) = install_modrinth_item(None, data_root, &mut inst_mut, &item, concurrency).await {
+            installed.push(res);
+        }
+    }
+
+    Ok(installed)
 }
 
 #[cfg(test)]
@@ -599,7 +1240,11 @@ mod tests {
             query: "sodium".to_string(),
             project_type: "mod".to_string(),
             mc_versions: vec!["1.21.4".to_string(), "1.21.1".to_string()],
-            loaders: vec!["fabric".to_string(), "neoforge".to_string(), "vanilla".to_string()],
+            loaders: vec![
+                "fabric".to_string(),
+                "neoforge".to_string(),
+                "vanilla".to_string(),
+            ],
             categories: vec!["optimization".to_string(), "utility".to_string()],
             environment: Some("client".to_string()),
             sort_by: Some("downloads".to_string()),
@@ -613,7 +1258,10 @@ mod tests {
             vec![
                 vec!["project_type:mod".to_string()],
                 vec!["versions:1.21.4".to_string(), "versions:1.21.1".to_string()],
-                vec!["categories:fabric".to_string(), "categories:neoforge".to_string()],
+                vec![
+                    "categories:fabric".to_string(),
+                    "categories:neoforge".to_string()
+                ],
                 vec!["categories:optimization".to_string()],
                 vec!["categories:utility".to_string()],
                 vec![
@@ -644,7 +1292,10 @@ mod tests {
             facets,
             vec![
                 vec!["project_type:shader".to_string()],
-                vec!["categories:iris".to_string(), "categories:vanilla".to_string()],
+                vec![
+                    "categories:iris".to_string(),
+                    "categories:vanilla".to_string()
+                ],
                 vec!["categories:atmosphere".to_string()],
                 vec!["categories:low".to_string()],
                 vec![
@@ -658,5 +1309,69 @@ mod tests {
             ]
         );
         assert_eq!(normalize_sort_index(params.sort_by.as_deref()), "updated");
+    }
+
+    #[test]
+    fn test_select_best_version_prefers_mrpack_and_standard_release() {
+        let snapshot_26_3 = ModrinthVersion {
+            id: "v263".to_string(),
+            project_id: None,
+            version_number: Some("15.0.0-beta.4".to_string()),
+            version_type: Some("beta".to_string()),
+            game_versions: vec!["26.3".to_string()],
+            loaders: vec!["fabric".to_string()],
+            files: vec![ModrinthFile {
+                hashes: ModrinthFileHashes::default(),
+                url: "https://example.com/cosign.zip".to_string(),
+                filename: "cosign-bundle.zip".to_string(),
+                primary: Some(false),
+                size: Some(100),
+            }, ModrinthFile {
+                hashes: ModrinthFileHashes::default(),
+                url: "https://example.com/fo263.mrpack".to_string(),
+                filename: "FO-26.3.mrpack".to_string(),
+                primary: Some(true),
+                size: Some(1000),
+            }],
+            dependencies: None,
+        };
+        let release_1214 = ModrinthVersion {
+            id: "v1214".to_string(),
+            project_id: None,
+            version_number: Some("8.2.0".to_string()),
+            version_type: Some("release".to_string()),
+            game_versions: vec!["1.21.4".to_string()],
+            loaders: vec!["fabric".to_string()],
+            files: vec![ModrinthFile {
+                hashes: ModrinthFileHashes::default(),
+                url: "https://example.com/fo1214.mrpack".to_string(),
+                filename: "FO-1.21.4-fabric.mrpack".to_string(),
+                primary: Some(true),
+                size: Some(1000),
+            }],
+            dependencies: None,
+        };
+
+        let picked = select_best_version(
+            vec![snapshot_26_3, release_1214],
+            Some("fabric"),
+            false,
+            true,
+        )
+        .expect("should pick version");
+        assert_eq!(picked.id, "v1214");
+    }
+
+    #[test]
+    fn test_modrinth_filename_and_url_validation() {
+        assert!(sanitize_mod_filename("sodium-fabric-0.6.5.jar", "fallback.jar").is_ok());
+        assert!(sanitize_mod_filename("../../evil.jar", "fallback.jar").is_err());
+        assert!(sanitize_mod_filename("sub\\evil.jar", "fallback.jar").is_err());
+        assert!(validate_modrinth_download_url("https://cdn.modrinth.com/data/x/mod.jar").is_ok());
+        assert!(validate_modrinth_download_url("file:///C:/Windows/System32/calc.exe").is_err());
+        assert!(validate_modrinth_id("AANobbMI").is_ok());
+        assert!(validate_modrinth_id("fabulously-optimized").is_ok());
+        assert!(validate_modrinth_id("../etc/passwd").is_err());
+        assert!(validate_modrinth_id("foo?admin=1").is_err());
     }
 }

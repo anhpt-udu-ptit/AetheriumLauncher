@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -11,21 +10,24 @@ import {
   Layers,
   Monitor,
   Package,
+  Plus,
   RefreshCw,
   RotateCcw,
   Server,
-  Settings,
   Sparkles,
   X,
 } from 'lucide-react';
 import { translate } from '../i18n';
 import { tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
+import { ContentDetailView } from '../components/content/ContentDetailView';
 import type {
   ContentEnvironmentFilter,
   ContentItem,
+  ContentProjectVersion,
   InstalledModFile,
   McVersionEntry,
+  ModLoaderType,
   ModrinthSortIndex,
 } from '../types';
 import {
@@ -33,10 +35,10 @@ import {
   TactileButton,
   UiverseBadge,
   UiverseCard,
+  UiverseSelect,
   UiverseToggle,
 } from '../components/common/UiverseComponents';
 
-type ContentSource = 'Modrinth' | 'CurseForge';
 type ContentCategory = 'mod' | 'modpack' | 'resourcepack' | 'shader';
 
 interface FacetOption {
@@ -207,13 +209,14 @@ export const ContentBrowserPage: React.FC = () => {
   const language = useLauncherStore((s) => s.language);
   const instances = useLauncherStore((s) => s.instances);
   const selectedInstanceId = useLauncherStore((s) => s.selectedInstanceId);
-  const settings = useLauncherStore((s) => s.settings);
   const globalSearchQuery = useLauncherStore((s) => s.globalSearchQuery);
   const upsertDownload = useLauncherStore((s) => s.upsertDownload);
   const setActiveTab = useLauncherStore((s) => s.setActiveTab);
+  const selectInstance = useLauncherStore((s) => s.selectInstance);
+  const installModpackAsInstance = useLauncherStore((s) => s.installModpackAsInstance);
 
-  const [source, setSource] = useState<ContentSource>('Modrinth');
   const [category, setCategory] = useState<ContentCategory>('mod');
+  const [modpackMode, setModpackMode] = useState<'new' | 'existing'>('new');
   const [targetInstanceId, setTargetInstanceId] = useState<string>(
     selectedInstanceId ?? instances[0]?.id ?? '',
   );
@@ -240,16 +243,21 @@ export const ContentBrowserPage: React.FC = () => {
   const [searchError, setSearchError] = useState<string | null>(null);
 
   const [installedMods, setInstalledMods] = useState<InstalledModFile[]>([]);
+  const [selectedProject, setSelectedProject] = useState<ContentItem | null>(
+    null,
+  );
   const [installingId, setInstallingId] = useState<string | null>(null);
   const [batchChecking, setBatchChecking] = useState(false);
   const [batchUpdating, setBatchUpdating] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{
     type: 'ok' | 'info' | 'err';
     text: string;
+    instanceId?: string;
   } | null>(null);
 
   useEffect(() => {
     if (globalSearchQuery) {
+      setSelectedProject(null);
       setQuery(globalSearchQuery);
       setPageIndex(0);
     }
@@ -346,7 +354,7 @@ export const ContentBrowserPage: React.FC = () => {
       try {
         const items = await tauriClient.searchContent(
           searchText,
-          source,
+          'Modrinth',
           category,
           selectedVersions[0] ?? null,
           null,
@@ -369,7 +377,6 @@ export const ContentBrowserPage: React.FC = () => {
       }
     },
     [
-      source,
       category,
       selectedVersions,
       selectedLoaders,
@@ -392,7 +399,11 @@ export const ContentBrowserPage: React.FC = () => {
     if (nextType === category) return;
     setCategory(nextType);
     setSelectedCategories([]);
-    if (nextType === 'shader') {
+    if (nextType === 'modpack') {
+      setAutoFilterByInstance(false);
+      setSelectedVersions([]);
+      setSelectedLoaders([]);
+    } else if (nextType === 'shader') {
       setSelectedLoaders([]);
       setAutoFilterByInstance(false);
     } else if (nextType === 'resourcepack') {
@@ -456,41 +467,109 @@ export const ContentBrowserPage: React.FC = () => {
   };
 
   const isItemInstalled = (item: ContentItem): boolean => {
+    if (item.project_type === 'modpack') return false;
     const slugLower = item.slug.toLowerCase();
     return installedMods.some((m) =>
       m.file_name.toLowerCase().includes(slugLower),
     );
   };
 
-  const handleInstall = async (item: ContentItem) => {
-    if (!targetInstance) return;
-    setInstallingId(item.id);
+  const resolvePreferredLoader = (raw?: string): ModLoaderType | null => {
+    switch (raw?.toLowerCase()) {
+      case 'fabric':
+        return 'Fabric';
+      case 'neoforge':
+        return 'NeoForge';
+      case 'forge':
+        return 'Forge';
+      case 'quilt':
+        return 'Quilt';
+      default:
+        return null;
+    }
+  };
+
+  const handleInstall = async (
+    item: ContentItem,
+    version?: ContentProjectVersion,
+  ) => {
+    const isModpack = item.project_type.toLowerCase() === 'modpack';
+    if (!isModpack && !targetInstance) return;
+
+    const effectiveItem: ContentItem = version
+      ? {
+          ...item,
+          selected_version_id: version.id,
+          latest_version_id: version.version_number || item.latest_version_id,
+          game_versions:
+            version.game_versions.length > 0
+              ? version.game_versions
+              : item.game_versions,
+          loaders: version.loaders.length > 0 ? version.loaders : item.loaders,
+        }
+      : item;
+
+    const activeInstallKey = version?.id ?? item.id;
+    setInstallingId(activeInstallKey);
     setStatusBanner(null);
 
-    const taskId = `install-${item.id}-${Date.now()}`;
+    if (isModpack) {
+      try {
+        const useExisting = modpackMode === 'existing' && targetInstance;
+        const resultInst = await installModpackAsInstance(
+          effectiveItem,
+          useExisting ? targetInstance.id : null,
+          version?.game_versions?.[0] ?? selectedVersions[0] ?? null,
+          resolvePreferredLoader(
+            version?.loaders?.[0] ?? selectedLoaders[0] ?? item.loaders?.[0],
+          ),
+        );
+        setTargetInstanceId(resultInst.id);
+        await loadInstalled();
+        setStatusBanner({
+          type: 'ok',
+          instanceId: resultInst.id,
+          text:
+            language === 'vi'
+              ? `Đã tải & cài đặt Modpack "${item.title}"${version ? ` (${version.version_number})` : ''} thành công vào Instance "${resultInst.name}" (${resultInst.mc_version} • ${resultInst.loader})!`
+              : `Successfully installed Modpack "${item.title}"${version ? ` (${version.version_number})` : ''} into Instance "${resultInst.name}" (${resultInst.mc_version} • ${resultInst.loader})!`,
+        });
+      } catch (err) {
+        setStatusBanner({
+          type: 'err',
+          text: err instanceof Error ? err.message : String(err),
+        });
+      } finally {
+        setInstallingId(null);
+      }
+      return;
+    }
+
+    if (!targetInstance) return;
+    const taskId = `install-${activeInstallKey}-${Date.now()}`;
     upsertDownload({
       task_id: taskId,
-      title: `Install ${item.title} (+dependencies)`,
+      title: `Install ${item.title}${version ? ` ${version.version_number}` : ''}`,
       completed_files: 0,
-      total_files: 2,
-      bytes_downloaded: 450_000,
-      total_bytes: 1_250_000,
-      speed_bps: 8_500_000,
+      total_files: 1,
+      bytes_downloaded: 0,
+      total_bytes: 0,
+      speed_bps: 0,
       status: 'downloading',
     });
 
     try {
       const installed = await tauriClient.installContentItem(
         targetInstance.id,
-        item,
+        effectiveItem,
       );
       upsertDownload({
         task_id: taskId,
-        title: `Install ${item.title}`,
-        completed_files: 2,
-        total_files: 2,
-        bytes_downloaded: 1_250_000,
-        total_bytes: 1_250_000,
+        title: `Install ${item.title}${version ? ` ${version.version_number}` : ''}`,
+        completed_files: 1,
+        total_files: 1,
+        bytes_downloaded: installed.size_bytes || 1,
+        total_bytes: installed.size_bytes || 1,
         speed_bps: 0,
         status: 'completed',
       });
@@ -560,22 +639,10 @@ export const ContentBrowserPage: React.FC = () => {
     if (!targetInstance || outdatedMods.length === 0) return;
     setBatchUpdating(true);
     try {
-      for (const mod of outdatedMods) {
-        const cleanSlug = mod.file_name.replace(/[-_].*$/, '');
-        await tauriClient.installContentItem(targetInstance.id, {
-          id: cleanSlug,
-          slug: cleanSlug,
-          title: cleanSlug,
-          description: '',
-          author: '',
-          downloads: 0,
-          icon_url: null,
-          project_type: 'mod',
-          source: 'Modrinth',
-          latest_version_id: mod.latest_version_id ?? 'latest',
-          categories: [],
-        });
-      }
+      await tauriClient.updateInstanceMods(
+        targetInstance.id,
+        outdatedMods.map((m) => m.file_name),
+      );
       await loadInstalled();
       setStatusBanner({
         type: 'ok',
@@ -641,6 +708,31 @@ export const ContentBrowserPage: React.FC = () => {
     environment !== 'all' ||
     query.trim().length > 0;
 
+  if (selectedProject) {
+    return (
+      <ContentDetailView
+        item={selectedProject}
+        language={language}
+        instances={instances}
+        targetInstance={targetInstance}
+        onChangeTargetInstance={(id) => setTargetInstanceId(id)}
+        modpackMode={modpackMode}
+        onChangeModpackMode={setModpackMode}
+        installedMods={installedMods}
+        installingVersionId={installingId}
+        statusBanner={statusBanner}
+        onDismissBanner={() => setStatusBanner(null)}
+        onOpenInstance={(instId) => {
+          selectInstance(instId);
+          setActiveTab('instances');
+        }}
+        onBack={() => setSelectedProject(null)}
+        onInstallVersion={handleInstall}
+        categoryLabelMap={allCategoryLabelMap}
+      />
+    );
+  }
+
   return (
     <div className="flex flex-col gap-5">
       {/* Header */}
@@ -697,26 +789,48 @@ export const ContentBrowserPage: React.FC = () => {
             ))}
           </div>
 
-          {/* Target Instance + Auto-sync toggle + Source */}
+          {/* Target Instance + Auto-sync toggle + Modpack Mode */}
           <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2 min-w-[200px]">
-              <Layers
-                className="h-4 w-4 shrink-0"
-                style={{ color: 'var(--ui-accent)' }}
-              />
-              <select
-                value={targetInstance?.id ?? ''}
-                onChange={(e) => setTargetInstanceId(e.target.value)}
-                aria-label={translate(language, 'content.targetInstance')}
-                className="ui-input text-xs flex-1"
-              >
-                {instances.map((inst) => (
-                  <option key={inst.id} value={inst.id}>
-                    {inst.name} ({inst.mc_version})
-                  </option>
-                ))}
-              </select>
-            </div>
+            {category === 'modpack' && (
+              <div className="flex items-center gap-1.5">
+                <TactileButton
+                  variant={modpackMode === 'new' ? 'primary' : 'secondary'}
+                  size="sm"
+                  onClick={() => setModpackMode('new')}
+                  icon={<Plus className="h-3.5 w-3.5" />}
+                >
+                  {language === 'vi' ? 'Tạo Instance mới' : 'New Instance'}
+                </TactileButton>
+                <TactileButton
+                  variant={modpackMode === 'existing' ? 'primary' : 'secondary'}
+                  size="sm"
+                  disabled={instances.length === 0}
+                  onClick={() => setModpackMode('existing')}
+                >
+                  {language === 'vi' ? 'Cài vào Instance có sẵn' : 'Existing Instance'}
+                </TactileButton>
+              </div>
+            )}
+
+            {(category !== 'modpack' || modpackMode === 'existing') && (
+              <div className="flex items-center gap-2 min-w-[200px]">
+                <Layers
+                  className="h-4 w-4 shrink-0"
+                  style={{ color: 'var(--ui-accent)' }}
+                />
+                <UiverseSelect
+                  ariaLabel={translate(language, 'content.targetInstance')}
+                  value={targetInstance?.id ?? ''}
+                  onChange={(val) => setTargetInstanceId(val)}
+                  options={instances.map((inst) => ({
+                    value: inst.id,
+                    label: `${inst.name} (${inst.mc_version})`,
+                  }))}
+                  placeholder={language === 'vi' ? 'Chọn Instance...' : 'Select instance...'}
+                  className="flex-1 min-w-[180px]"
+                />
+              </div>
+            )}
 
             <UiverseToggle
               checked={autoFilterByInstance}
@@ -728,22 +842,7 @@ export const ContentBrowserPage: React.FC = () => {
               }
             />
 
-            <div className="grid grid-cols-2 gap-1.5">
-              {(['Modrinth', 'CurseForge'] as ContentSource[]).map((src) => (
-                <TactileButton
-                  key={src}
-                  variant={source === src ? 'primary' : 'secondary'}
-                  size="sm"
-                  fullWidth
-                  onClick={() => {
-                    setSource(src);
-                    setPageIndex(0);
-                  }}
-                >
-                  {src}
-                </TactileButton>
-              ))}
-            </div>
+            <UiverseBadge tone="accent">Modrinth API</UiverseBadge>
           </div>
         </div>
 
@@ -768,21 +867,19 @@ export const ContentBrowserPage: React.FC = () => {
             >
               {language === 'vi' ? 'Sắp xếp:' : 'Sort:'}
             </span>
-            <select
+            <UiverseSelect
+              ariaLabel="Sort results"
               value={sortBy}
-              onChange={(e) => {
-                setSortBy(e.target.value as ModrinthSortIndex);
+              onChange={(val) => {
+                setSortBy(val as ModrinthSortIndex);
                 setPageIndex(0);
               }}
-              aria-label="Sort results"
-              className="ui-input text-xs flex-1"
-            >
-              {SORT_OPTIONS.map((opt) => (
-                <option key={opt.id} value={opt.id}>
-                  {language === 'vi' ? opt.labelVi : opt.labelEn}
-                </option>
-              ))}
-            </select>
+              options={SORT_OPTIONS.map((opt) => ({
+                value: opt.id,
+                label: language === 'vi' ? opt.labelVi : opt.labelEn,
+              }))}
+              className="flex-1"
+            />
           </div>
 
           <div className="lg:col-span-2 flex items-center gap-2">
@@ -792,21 +889,19 @@ export const ContentBrowserPage: React.FC = () => {
             >
               {language === 'vi' ? 'Hiện:' : 'View:'}
             </span>
-            <select
-              value={pageSize}
-              onChange={(e) => {
-                setPageSize(Number(e.target.value));
+            <UiverseSelect
+              ariaLabel="Results per page"
+              value={String(pageSize)}
+              onChange={(val) => {
+                setPageSize(Number(val));
                 setPageIndex(0);
               }}
-              aria-label="Results per page"
-              className="ui-input text-xs font-mono-tech flex-1"
-            >
-              {[12, 24, 48].map((n) => (
-                <option key={n} value={n}>
-                  {n}
-                </option>
-              ))}
-            </select>
+              options={[12, 24, 48].map((n) => ({
+                value: String(n),
+                label: String(n),
+              }))}
+              className="flex-1"
+            />
           </div>
         </div>
 
@@ -901,38 +996,12 @@ export const ContentBrowserPage: React.FC = () => {
             </button>
           </div>
         )}
-
-        {source === 'CurseForge' && !settings.curseforge_api_key && (
-          <div
-            className="ui-panel p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-            style={{
-              borderRadius: 'var(--ui-radius-control)',
-              borderColor: 'var(--ui-warning)',
-            }}
-          >
-            <div className="flex items-center gap-2">
-              <AlertCircle
-                className="h-4 w-4 shrink-0"
-                style={{ color: 'var(--ui-warning)' }}
-              />
-              <span>{translate(language, 'content.curseforgeKeyHint')}</span>
-            </div>
-            <TactileButton
-              variant="secondary"
-              size="sm"
-              onClick={() => setActiveTab('settings')}
-              icon={<Settings className="h-3.5 w-3.5" />}
-            >
-              {translate(language, 'nav.settings')}
-            </TactileButton>
-          </div>
-        )}
       </UiverseCard>
 
       {statusBanner && (
         <UiverseCard
           padding="sm"
-          className="flex items-center justify-between gap-3"
+          className="flex flex-wrap items-center justify-between gap-3"
           style={{
             borderColor:
               statusBanner.type === 'err'
@@ -943,13 +1012,27 @@ export const ContentBrowserPage: React.FC = () => {
           }}
         >
           <span className="text-xs font-medium">{statusBanner.text}</span>
-          <button
-            type="button"
-            onClick={() => setStatusBanner(null)}
-            className="text-xs font-mono-tech underline"
-          >
-            OK
-          </button>
+          <div className="flex items-center gap-2">
+            {statusBanner.instanceId && (
+              <TactileButton
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  selectInstance(statusBanner.instanceId!);
+                  setActiveTab('instances');
+                }}
+              >
+                {language === 'vi' ? 'Mở Instance vừa cài →' : 'Open Instance →'}
+              </TactileButton>
+            )}
+            <button
+              type="button"
+              onClick={() => setStatusBanner(null)}
+              className="text-xs font-mono-tech underline"
+            >
+              OK
+            </button>
+          </div>
         </UiverseCard>
       )}
 
@@ -1020,12 +1103,15 @@ export const ContentBrowserPage: React.FC = () => {
             </div>
 
             <input
+              id="content-version-search"
+              name="versionSearch"
               type="text"
               value={versionSearch}
               onChange={(e) => setVersionSearch(e.target.value)}
               placeholder={
                 language === 'vi' ? 'Tìm bản (vd: 1.21.4)...' : 'Filter version...'
               }
+              aria-label={language === 'vi' ? 'Tìm bản' : 'Filter version'}
               className="ui-input text-xs font-mono-tech min-h-[34px] py-1"
             />
 
@@ -1047,6 +1133,8 @@ export const ContentBrowserPage: React.FC = () => {
                     }}
                   >
                     <input
+                      id={`facet-ver-${ver}`}
+                      name="facetVersions"
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggleVersionFacet(ver)}
@@ -1083,6 +1171,8 @@ export const ContentBrowserPage: React.FC = () => {
                       }}
                     >
                       <input
+                        id={`facet-ldr-${ldr.id}`}
+                        name="facetLoaders"
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleLoaderFacet(ldr.id)}
@@ -1121,6 +1211,8 @@ export const ContentBrowserPage: React.FC = () => {
                     }}
                   >
                     <input
+                      id={`facet-cat-${cat.id}`}
+                      name="facetCategories"
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggleCategoryFacet(cat.id)}
@@ -1238,67 +1330,78 @@ export const ContentBrowserPage: React.FC = () => {
                     interactive
                     padding="md"
                     className="flex flex-col justify-between gap-3"
+                    data-context-content-id={item.id}
+                    data-context-content-slug={item.slug}
+                    data-context-content-type={item.project_type}
+                    data-context-content-title={item.title}
                   >
                     <div className="flex flex-col gap-2.5">
-                      <div className="flex items-start gap-3">
-                        {item.icon_url ? (
-                          <img
-                            src={item.icon_url}
-                            alt={item.title}
-                            className="h-12 w-12 shrink-0 object-cover"
-                            style={{
-                              borderRadius: 'var(--ui-radius-control)',
-                              border: '1px solid var(--ui-border-color)',
-                              background: 'var(--ui-bg-elevated)',
-                            }}
-                          />
-                        ) : (
-                          <div
-                            className="flex h-12 w-12 shrink-0 items-center justify-center"
-                            style={{
-                              borderRadius: 'var(--ui-radius-control)',
-                              border: '1px solid var(--ui-border-color)',
-                              background: 'var(--ui-bg-elevated)',
-                              color: 'var(--ui-accent)',
-                            }}
-                          >
-                            <Sparkles className="h-5 w-5" />
-                          </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <h3 className="font-semibold text-sm truncate">
-                              {item.title}
-                            </h3>
-                            <UiverseBadge tone="secondary">
-                              {item.source}
-                            </UiverseBadge>
-                          </div>
-                          <div
-                            className="font-mono-tech text-[11px] flex flex-wrap items-center gap-2.5 mt-0.5"
-                            style={{ color: 'var(--ui-text-muted)' }}
-                          >
-                            <span className="truncate">by {item.author}</span>
-                            <span className="inline-flex items-center gap-1">
-                              <Download className="h-3 w-3" />
-                              {formatCompactCount(item.downloads)}
-                            </span>
-                            {(item.follows ?? 0) > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedProject(item)}
+                        className="flex flex-col gap-2.5 text-left w-full cursor-pointer group focus-visible:outline-none"
+                        aria-label={`${language === 'vi' ? 'Xem chi tiết' : 'View details'}: ${item.title}`}
+                      >
+                        <div className="flex items-start gap-3 w-full">
+                          {item.icon_url ? (
+                            <img
+                              src={item.icon_url}
+                              alt={item.title}
+                              className="h-12 w-12 shrink-0 object-cover"
+                              style={{
+                                borderRadius: 'var(--ui-radius-control)',
+                                border: '1px solid var(--ui-border-color)',
+                                background: 'var(--ui-bg-elevated)',
+                              }}
+                            />
+                          ) : (
+                            <div
+                              className="flex h-12 w-12 shrink-0 items-center justify-center"
+                              style={{
+                                borderRadius: 'var(--ui-radius-control)',
+                                border: '1px solid var(--ui-border-color)',
+                                background: 'var(--ui-bg-elevated)',
+                                color: 'var(--ui-accent)',
+                              }}
+                            >
+                              <Sparkles className="h-5 w-5" />
+                            </div>
+                          )}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <h3 className="font-semibold text-sm truncate group-hover:text-[var(--ui-accent)] transition-colors">
+                                {item.title}
+                              </h3>
+                              <UiverseBadge tone="secondary">
+                                {item.source}
+                              </UiverseBadge>
+                            </div>
+                            <div
+                              className="font-mono-tech text-[11px] flex flex-wrap items-center gap-2.5 mt-0.5"
+                              style={{ color: 'var(--ui-text-muted)' }}
+                            >
+                              <span className="truncate">by {item.author}</span>
                               <span className="inline-flex items-center gap-1">
-                                <Heart className="h-3 w-3" />
-                                {formatCompactCount(item.follows ?? 0)}
+                                <Download className="h-3 w-3" />
+                                {formatCompactCount(item.downloads)}
                               </span>
-                            )}
+                              {(item.follows ?? 0) > 0 && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Heart className="h-3 w-3" />
+                                  {formatCompactCount(item.follows ?? 0)}
+                                </span>
+                              )}
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      <p
-                        className="text-xs line-clamp-2 leading-relaxed"
-                        style={{ color: 'var(--ui-text-secondary)' }}
-                      >
-                        {item.description}
-                      </p>
+                        <p
+                          className="text-xs line-clamp-2 leading-relaxed"
+                          style={{ color: 'var(--ui-text-secondary)' }}
+                        >
+                          {item.description}
+                        </p>
+                      </button>
 
                       {/* Environment + Loaders + Clickable Category Tags */}
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -1364,6 +1467,24 @@ export const ContentBrowserPage: React.FC = () => {
                       </span>
 
                       <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedProject(item)}
+                          className="inline-flex h-9 w-9 items-center justify-center rounded opacity-75 hover:opacity-100 transition-opacity"
+                          title={
+                            language === 'vi'
+                              ? 'Thông tin & Chọn phiên bản'
+                              : 'Project Info & Versions'
+                          }
+                          aria-label={
+                            language === 'vi'
+                              ? `Xem thông tin và phiên bản ${item.title}`
+                              : `View info and versions for ${item.title}`
+                          }
+                        >
+                          <Layers className="h-3.5 w-3.5" />
+                        </button>
+
                         {item.source === 'Modrinth' && (
                           <button
                             type="button"
@@ -1392,12 +1513,30 @@ export const ContentBrowserPage: React.FC = () => {
                           <TactileButton
                             variant="primary"
                             size="sm"
-                            disabled={!targetInstance}
+                            disabled={
+                              item.project_type === 'modpack'
+                                ? modpackMode === 'existing' && !targetInstance
+                                : !targetInstance
+                            }
                             loading={installingId === item.id}
                             onClick={() => handleInstall(item)}
-                            icon={<Download className="h-3.5 w-3.5" />}
+                            icon={
+                              item.project_type === 'modpack' && modpackMode === 'new' ? (
+                                <Plus className="h-3.5 w-3.5" />
+                              ) : (
+                                <Download className="h-3.5 w-3.5" />
+                              )
+                            }
                           >
-                            {translate(language, 'content.install')}
+                            {item.project_type === 'modpack'
+                              ? modpackMode === 'new'
+                                ? language === 'vi'
+                                  ? 'Tạo Instance & Tải'
+                                  : 'Create & Install'
+                                : language === 'vi'
+                                  ? 'Cài Modpack'
+                                  : 'Install Modpack'
+                              : translate(language, 'content.install')}
                           </TactileButton>
                         )}
                       </div>

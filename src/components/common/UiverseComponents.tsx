@@ -1,8 +1,10 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import clsx from 'clsx';
 import {
   Anvil,
   Box,
+  Check,
+  ChevronDown,
   Compass,
   Feather,
   Flame,
@@ -125,10 +127,13 @@ export const QuestSearchInput = React.forwardRef<
       containerClassName,
       className,
       placeholder,
+      id,
+      name,
       ...rest
     },
     ref,
   ) => {
+    const generatedId = React.useId();
     return (
       <div className={clsx('ui-search-quest', containerClassName)}>
         <span
@@ -139,10 +144,13 @@ export const QuestSearchInput = React.forwardRef<
         </span>
         <input
           ref={ref}
+          id={id ?? generatedId}
+          name={name ?? 'search'}
           type="text"
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
+          aria-label={rest['aria-label'] ?? placeholder ?? 'Search'}
           className={clsx(
             'w-full bg-transparent border-0 outline-none text-sm placeholder:opacity-65',
             className,
@@ -474,5 +482,159 @@ export const LoaderBadge: React.FC<LoaderBadgeProps> = ({
       {loader}
       {version ? ` ${version}` : ''}
     </UiverseBadge>
+  );
+};
+
+export interface UiverseSelectOption {
+  value: string;
+  label: string;
+}
+
+export interface UiverseSelectProps {
+  value: string;
+  onChange: (value: string) => void;
+  options: UiverseSelectOption[];
+  placeholder?: string;
+  className?: string;
+  menuClassName?: string;
+  disabled?: boolean;
+  ariaLabel?: string;
+  size?: 'sm' | 'md';
+}
+
+export const UiverseSelect: React.FC<UiverseSelectProps> = ({
+  value,
+  onChange,
+  options,
+  placeholder = 'Select...',
+  className,
+  menuClassName,
+  disabled = false,
+  ariaLabel,
+  size = 'md',
+}) => {
+  const [open, setOpen] = useState(false);
+  const [openUp, setOpenUp] = useState(false);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [open]);
+
+  const handleToggle = () => {
+    if (disabled) return;
+    if (!open && rootRef.current) {
+      const rect = rootRef.current.getBoundingClientRect();
+      const spaceBelow = window.innerHeight - rect.bottom;
+      setOpenUp(spaceBelow < 240 && rect.top > spaceBelow);
+    }
+    setOpen((prev) => !prev);
+  };
+
+  const selectedOption = options.find((o) => o.value === value);
+
+  return (
+    <div ref={rootRef} className={clsx('relative inline-block min-w-0', className)}>
+      <button
+        type="button"
+        disabled={disabled}
+        aria-label={ariaLabel}
+        aria-expanded={open}
+        onClick={handleToggle}
+        className={clsx(
+          'ui-input flex items-center justify-between gap-2 text-left cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed',
+          size === 'sm' ? 'min-h-[34px] px-2.5 py-1 text-xs' : 'min-h-[40px] px-3 py-2 text-xs',
+        )}
+        style={{
+          borderColor: open ? 'var(--ui-accent)' : undefined,
+          boxShadow: open ? 'var(--ui-glow-accent)' : undefined,
+        }}
+      >
+        <span className="truncate font-medium">
+          {selectedOption ? selectedOption.label : placeholder}
+        </span>
+        <ChevronDown
+          className={clsx(
+            'h-3.5 w-3.5 shrink-0 transition-transform duration-150',
+            open && 'rotate-180',
+          )}
+          style={{ color: open ? 'var(--ui-accent)' : 'var(--ui-text-muted)' }}
+        />
+      </button>
+
+      {open && (
+        <div
+          role="listbox"
+          className={clsx(
+            'absolute left-0 z-50 min-w-full w-max max-w-[320px] max-h-60 overflow-y-auto p-1.5 flex flex-col gap-0.5',
+            openUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5',
+            menuClassName,
+          )}
+          style={{
+            background: 'var(--ui-bg-surface)',
+            backdropFilter: 'var(--ui-backdrop-blur)',
+            WebkitBackdropFilter: 'var(--ui-backdrop-blur)',
+            border: 'var(--ui-border-width) solid var(--ui-border-strong)',
+            borderRadius: 'var(--ui-radius-card)',
+            boxShadow: 'var(--ui-shadow-card), 0 12px 28px rgba(0, 0, 0, 0.35)',
+          }}
+        >
+          {options.map((opt) => {
+            const active = opt.value === value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="option"
+                aria-selected={active}
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                className="flex items-center justify-between gap-2.5 w-full px-2.5 py-1.5 text-xs text-left transition-colors"
+                style={{
+                  borderRadius: 'var(--ui-radius-control)',
+                  background: active ? 'var(--ui-bg-elevated)' : 'transparent',
+                  color: active ? 'var(--ui-accent)' : 'var(--ui-text-primary)',
+                  fontWeight: active ? 600 : 500,
+                }}
+                onMouseEnter={(e) => {
+                  if (!active) {
+                    e.currentTarget.style.background = 'var(--ui-bg-elevated)';
+                  }
+                }}
+                onMouseLeave={(e) => {
+                  if (!active) {
+                    e.currentTarget.style.background = 'transparent';
+                  }
+                }}
+              >
+                <span className="truncate">{opt.label}</span>
+                {active && <Check className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-accent)' }} />}
+              </button>
+            );
+          })}
+          {options.length === 0 && (
+            <div className="px-2.5 py-2 text-xs opacity-60">Empty</div>
+          )}
+        </div>
+      )}
+    </div>
   );
 };

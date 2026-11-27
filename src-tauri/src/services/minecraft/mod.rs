@@ -3,4 +3,7 @@ pub mod fabric_quilt;
 pub mod forge_neoforge;
 pub mod jvm_optimizer;
 pub mod launcher;
+pub mod mod_scanner;
+pub mod perf_metrics;
+pub mod telemetry;
 pub mod vanilla;

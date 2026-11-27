@@ -18,9 +18,25 @@ import type {
   ScreenshotInfo,
   ServerEntry,
   SkinVariant,
+  WorldBackupInfo,
   WorldInfo,
+  ModScanReport,
+  ProcessTelemetry,
+  MinecraftOptionsSummary,
   ContentItem,
+  ContentProjectDetails,
+  ContentProjectVersion,
   ContentSearchFilters,
+  UpdateAssetInfo,
+  UpdateCheckResult,
+  UpdaterProgressPayload,
+  HardwareProfile,
+  AutoTuneRecommendation,
+  PerfPresetId,
+  JvmFlagValidationResult,
+  OsBoostStatus,
+  PerfComparisonSummary,
+  JavaVendorSource,
 } from '../types';
 
 const MOCK_STORAGE_KEY = 'aethercraft_mock_state_v1';
@@ -143,6 +159,9 @@ function createInitialMockState(): MockState {
       curseforge_api_key: null,
       close_launcher_on_play: false,
       local_skin_server_port: 25585,
+      auto_check_updates: true,
+      preferred_installer_type: 'msi',
+      update_repo: 'anhpt-udu-ptit/AetheriumLauncher',
     },
     accounts: [
       {
@@ -502,7 +521,19 @@ export function buildJvmFlagsPreview(
   const ram = Math.max(512, ramMb);
   const flags: string[] = [];
 
-  if (preset === 'AikarG1GC') {
+  if (preset === 'PvpLowLatency') {
+    flags.push(
+      `-Xms${ram}M`,
+      `-Xmx${ram}M`,
+      '-XX:+UseG1GC',
+      '-XX:+UnlockExperimentalVMOptions',
+      '-XX:MaxGCPauseMillis=35',
+      '-XX:+ParallelRefProcEnabled',
+      '-XX:+DisableExplicitGC',
+      '-XX:ReservedCodeCacheSize=256M',
+      '-XX:+TieredCompilation',
+    );
+  } else if (preset === 'AikarG1GC') {
     const highMem = ram >= 12288;
     flags.push(
       `-Xms${ram}M`,
@@ -575,9 +606,28 @@ export function buildJvmFlagsPreview(
 }
 
 export function analyzeCrashSimulated(
-  type: 'java' | 'oom' | 'mixin' | 'dependency',
+  type: 'java' | 'oom' | 'mixin' | 'dependency' | 'jvm',
 ): CrashAnalysisReport {
   switch (type) {
+    case 'jvm':
+      return {
+        error_code: 1,
+        category: 'JVM_FLAG_ERROR',
+        summary_vi:
+          'Lỗi cờ JVM/GC hoặc cấu hình bộ nhớ không tương thích với phiên bản Java hiện tại. Chế độ An toàn (Safe Fallback) đã được kích hoạt.',
+        summary_en:
+          'Incompatible JVM/GC flag or heap configuration detected. Safe Fallback Mode has been armed.',
+        causes: [
+          "Unrecognized VM option 'ZGenerational' or conflicting GC flags",
+          'Could not create the Java Virtual Machine',
+        ],
+        recommendations: [
+          'Nhấn CHƠI lại để chạy ở Safe Fallback Mode hoặc đặt lại cờ JVM sang PvpLowLatency / Reset JVM flags to PvpLowLatency.',
+        ],
+        offending_mods: [],
+        raw_excerpt:
+          "Unrecognized VM option 'ZGenerational'\nError: Could not create the Java Virtual Machine.",
+      };
     case 'java':
       return {
         error_code: 1,
@@ -1112,7 +1162,7 @@ const MODRINTH_LOADER_TAGS = new Set([
 
 export async function searchContent(
   query: string,
-  source: 'Modrinth' | 'CurseForge',
+  source: 'Modrinth' | string,
   projectType: 'mod' | 'modpack' | 'resourcepack' | 'shader',
   mcVersion?: string | null,
   loader?: ModLoaderType | null,
@@ -1316,6 +1366,228 @@ export async function searchContent(
   return filtered.slice(offset, offset + limit);
 }
 
+export async function getContentProjectDetails(
+  projectIdOrSlug: string,
+  fallbackItem?: ContentItem,
+): Promise<ContentProjectDetails> {
+  if (isTauriRuntime()) {
+    return invoke<ContentProjectDetails>('get_content_project_details', {
+      projectId: projectIdOrSlug,
+    });
+  }
+
+  try {
+    const resp = await fetch(
+      `https://api.modrinth.com/v2/project/${encodeURIComponent(projectIdOrSlug)}`,
+    );
+    if (resp.ok) {
+      const p = (await resp.json()) as {
+        id: string;
+        slug: string;
+        title: string;
+        description: string;
+        body?: string;
+        project_type: string;
+        downloads?: number;
+        followers?: number;
+        categories?: string[];
+        additional_categories?: string[];
+        loaders?: string[];
+        game_versions?: string[];
+        client_side?: string;
+        server_side?: string;
+        icon_url?: string;
+        published?: string;
+        updated?: string;
+        license?: { id?: string; name?: string };
+        source_url?: string;
+        issues_url?: string;
+        wiki_url?: string;
+        discord_url?: string;
+        gallery?: Array<{
+          url: string;
+          title?: string;
+          description?: string;
+          featured?: boolean;
+          ordering?: number;
+        }>;
+      };
+      return {
+        id: p.id,
+        slug: p.slug,
+        title: p.title,
+        description: p.description,
+        body: p.body ?? p.description,
+        project_type: p.project_type,
+        downloads: p.downloads ?? 0,
+        followers: p.followers ?? 0,
+        categories: p.categories ?? [],
+        additional_categories: p.additional_categories ?? [],
+        loaders: p.loaders ?? [],
+        game_versions: p.game_versions ?? [],
+        client_side: p.client_side ?? null,
+        server_side: p.server_side ?? null,
+        icon_url: p.icon_url ?? null,
+        published: p.published ?? null,
+        updated: p.updated ?? null,
+        license_id: p.license?.id ?? null,
+        license_name: p.license?.name ?? null,
+        source_url: p.source_url ?? null,
+        issues_url: p.issues_url ?? null,
+        wiki_url: p.wiki_url ?? null,
+        discord_url: p.discord_url ?? null,
+        gallery: p.gallery ?? [],
+      };
+    }
+  } catch {
+    // Fallback below when offline
+  }
+
+  const base =
+    fallbackItem ??
+    CURATED_CONTENT_CATALOG.find(
+      (c) => c.id === projectIdOrSlug || c.slug === projectIdOrSlug,
+    );
+  if (!base) {
+    throw new Error(`Project '${projectIdOrSlug}' details unavailable offline.`);
+  }
+  return {
+    id: base.id,
+    slug: base.slug,
+    title: base.title,
+    description: base.description,
+    body: `# ${base.title}\n\n${base.description}\n\n- **Author**: ${base.author}\n- **Loaders**: ${(base.loaders ?? []).join(', ') || 'Vanilla'}\n- **Minecraft Versions**: ${(base.game_versions ?? []).join(', ') || '1.21.4'}`,
+    project_type: base.project_type,
+    downloads: base.downloads,
+    followers: base.follows ?? 0,
+    categories: base.categories,
+    additional_categories: [],
+    loaders: base.loaders ?? [],
+    game_versions: base.game_versions ?? [],
+    client_side: base.client_side ?? null,
+    server_side: base.server_side ?? null,
+    icon_url: base.icon_url ?? null,
+    published: base.updated_at ?? null,
+    updated: base.updated_at ?? null,
+    license_id: 'MIT',
+    license_name: 'MIT License',
+    source_url: null,
+    issues_url: null,
+    wiki_url: null,
+    discord_url: null,
+    gallery: [],
+  };
+}
+
+export async function listContentProjectVersions(
+  projectIdOrSlug: string,
+  fallbackItem?: ContentItem,
+): Promise<ContentProjectVersion[]> {
+  if (isTauriRuntime()) {
+    return invoke<ContentProjectVersion[]>('list_content_project_versions', {
+      projectId: projectIdOrSlug,
+    });
+  }
+
+  try {
+    const resp = await fetch(
+      `https://api.modrinth.com/v2/project/${encodeURIComponent(projectIdOrSlug)}/version`,
+    );
+    if (resp.ok) {
+      const list = (await resp.json()) as Array<{
+        id: string;
+        project_id: string;
+        name?: string;
+        version_number: string;
+        changelog?: string;
+        version_type?: string;
+        game_versions?: string[];
+        loaders?: string[];
+        date_published: string;
+        downloads?: number;
+        featured?: boolean;
+        files?: Array<{
+          url: string;
+          filename: string;
+          primary?: boolean;
+          size?: number;
+        }>;
+        dependencies?: Array<{
+          version_id?: string;
+          project_id?: string;
+          dependency_type?: string;
+        }>;
+      }>;
+      if (Array.isArray(list)) {
+        return list.map((v) => ({
+          id: v.id,
+          project_id: v.project_id,
+          name: v.name?.trim() ? v.name : v.version_number,
+          version_number: v.version_number,
+          changelog: v.changelog ?? null,
+          version_type: v.version_type ?? 'release',
+          game_versions: v.game_versions ?? [],
+          loaders: v.loaders ?? [],
+          date_published: v.date_published,
+          downloads: v.downloads ?? 0,
+          featured: Boolean(v.featured),
+          files: (v.files ?? []).map((f) => ({
+            url: f.url,
+            filename: f.filename,
+            primary: Boolean(f.primary),
+            size: f.size ?? 0,
+          })),
+          dependencies: (v.dependencies ?? []).map((d) => ({
+            version_id: d.version_id ?? null,
+            project_id: d.project_id ?? null,
+            dependency_type: d.dependency_type ?? 'required',
+          })),
+        }));
+      }
+    }
+  } catch {
+    // Fallback below when offline
+  }
+
+  const base =
+    fallbackItem ??
+    CURATED_CONTENT_CATALOG.find(
+      (c) => c.id === projectIdOrSlug || c.slug === projectIdOrSlug,
+    );
+  if (!base) return [];
+  const mcVersions =
+    base.game_versions && base.game_versions.length > 0
+      ? base.game_versions
+      : ['1.21.4', '1.21.1'];
+  const ext = base.project_type === 'modpack' ? 'mrpack' : base.project_type === 'mod' ? 'jar' : 'zip';
+  const latestNum = base.latest_version_id || '1.0.0';
+  return mcVersions.map((gv, idx) => ({
+    id: `${base.id}-v-${idx}`,
+    project_id: base.id,
+    name: `${base.title} ${idx === 0 ? latestNum : `${latestNum}-mc${gv}`}`,
+    version_number: idx === 0 ? latestNum : `${latestNum}-mc${gv}`,
+    changelog:
+      idx === 0
+        ? `Release build compatible with Minecraft ${gv}.`
+        : `Compatibility build for Minecraft ${gv}.`,
+    version_type: idx === 0 ? 'release' : 'beta',
+    game_versions: [gv],
+    loaders: base.loaders ?? [],
+    date_published: base.updated_at ?? new Date().toISOString(),
+    downloads: Math.max(1000, Math.floor(base.downloads / (idx + 2))),
+    featured: idx === 0,
+    files: [
+      {
+        url: `https://cdn.modrinth.com/data/${base.id}/versions/${base.slug}-${gv}.${ext}`,
+        filename: `${base.slug}-${idx === 0 ? latestNum : `${latestNum}-mc${gv}`}.${ext}`,
+        primary: true,
+        size: 1_048_576,
+      },
+    ],
+    dependencies: [],
+  }));
+}
+
 export async function installContentItem(
   instanceId: string,
   item: ContentItem,
@@ -1328,15 +1600,18 @@ export async function installContentItem(
   }
   const state = loadMockState();
   const list = state.modsByInstance[instanceId] ?? [];
-  const fileName = `${item.slug}-${item.latest_version_id ?? '1.0.0'}.jar`;
+  const chosenVer = item.selected_version_id || item.latest_version_id || '1.0.0';
+  const fileName = `${item.slug}-${chosenVer}.jar`;
   const installed: InstalledModFile = {
     file_name: fileName,
     enabled: true,
     size_bytes: 1_048_576,
-    sha1: `mock-${item.id}`,
+    sha1: `mock-${item.id}-${chosenVer}`,
     update_available: false,
-    latest_version_id: item.latest_version_id ?? '1.0.0',
+    latest_version_id: chosenVer,
     latest_file_url: null,
+    display_name: item.title,
+    version: chosenVer,
   };
   if (!list.some((m) => m.file_name === fileName)) {
     list.push(installed);
@@ -1381,6 +1656,101 @@ export async function checkInstanceUpdates(
     return invoke<InstalledModFile[]>('check_instance_updates', { instanceId });
   }
   return loadMockState().modsByInstance[instanceId] ?? [];
+}
+
+export async function installModpackAsInstance(
+  item: ContentItem,
+  targetInstanceId?: string | null,
+  preferredMcVersion?: string | null,
+  preferredLoader?: ModLoaderType | null,
+): Promise<InstanceConfig> {
+  if (isTauriRuntime()) {
+    return invoke<InstanceConfig>('install_modpack_as_instance', {
+      item,
+      targetInstanceId: targetInstanceId ?? null,
+      preferredMcVersion: preferredMcVersion ?? null,
+      preferredLoader: preferredLoader ?? null,
+    });
+  }
+  const state = loadMockState();
+  const created = await createInstance({
+    name: item.title,
+    mc_version: preferredMcVersion || item.game_versions?.[0] || '1.21.1',
+    loader: preferredLoader || 'Fabric',
+  });
+  state.instances = [created, ...state.instances.filter((i) => i.id !== created.id)];
+  saveMockState(state);
+  return created;
+}
+
+export async function setModFilesEnabled(
+  instanceId: string,
+  fileNames: string[],
+  enabled: boolean,
+): Promise<InstalledModFile[]> {
+  if (isTauriRuntime()) {
+    return invoke<InstalledModFile[]>('set_mod_files_enabled', {
+      instanceId,
+      fileNames,
+      enabled,
+    });
+  }
+  const state = loadMockState();
+  const list = state.modsByInstance[instanceId] ?? [];
+  const targetSet = new Set(fileNames);
+  for (const mod of list) {
+    if (targetSet.has(mod.file_name)) {
+      mod.enabled = enabled;
+    }
+  }
+  saveMockState(state);
+  return [...list];
+}
+
+export async function deleteModFilesBatch(
+  instanceId: string,
+  fileNames: string[],
+): Promise<InstalledModFile[]> {
+  if (isTauriRuntime()) {
+    return invoke<InstalledModFile[]>('delete_mod_files_batch', {
+      instanceId,
+      fileNames,
+    });
+  }
+  const state = loadMockState();
+  const targetSet = new Set(fileNames);
+  state.modsByInstance[instanceId] = (state.modsByInstance[instanceId] ?? []).filter(
+    (m) => !targetSet.has(m.file_name),
+  );
+  saveMockState(state);
+  return [...state.modsByInstance[instanceId]];
+}
+
+export async function updateInstanceMods(
+  instanceId: string,
+  fileNames: string[],
+): Promise<InstalledModFile[]> {
+  if (isTauriRuntime()) {
+    return invoke<InstalledModFile[]>('update_instance_mods', {
+      instanceId,
+      fileNames,
+    });
+  }
+  const state = loadMockState();
+  const list = state.modsByInstance[instanceId] ?? [];
+  const targetSet = new Set(fileNames);
+  for (const mod of list) {
+    if (targetSet.size === 0 || targetSet.has(mod.file_name)) {
+      if (mod.update_available) {
+        mod.update_available = false;
+        if (mod.latest_version_id) {
+          mod.version = mod.latest_version_id;
+        }
+      }
+    }
+  }
+  saveMockState(state);
+  return [...list];
 }
 
 export async function importMrpack(
@@ -1453,7 +1823,414 @@ export async function pingMcServer(address: string): Promise<ServerEntry> {
     players_max: 100,
     latency_ms: 28,
     motd: `Minecraft Server @ ${address}`,
+    version_name: '1.21.4',
+    favicon_base64: null,
   };
+}
+
+export async function pingServersBatch(addresses: string[]): Promise<ServerEntry[]> {
+  if (isTauriRuntime()) {
+    return invoke<ServerEntry[]>('ping_servers_batch', { addresses });
+  }
+  return addresses.map((address, idx) => ({
+    name: address,
+    address,
+    online: idx % 7 !== 6,
+    players_online: 45 + ((idx * 173) % 1200),
+    players_max: 2000,
+    latency_ms: 18 + ((idx * 19) % 140),
+    motd: `Online Community Server @ ${address}`,
+    version_name: '1.20.4 - 1.21.4',
+    favicon_base64: null,
+  }));
+}
+
+export async function saveInstanceServers(
+  instanceId: string,
+  servers: ServerEntry[],
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('save_instance_servers', { instanceId, servers });
+    return;
+  }
+  const state = loadMockState();
+  state.serversByInstance[instanceId] = servers;
+  saveMockState(state);
+}
+
+export async function listWorldBackups(
+  instanceId: string,
+  worldFolder?: string,
+): Promise<WorldBackupInfo[]> {
+  if (isTauriRuntime()) {
+    return invoke<WorldBackupInfo[]>('list_world_backups', {
+      instanceId,
+      worldFolder: worldFolder ?? null,
+    });
+  }
+  return [];
+}
+
+export async function restoreInstanceWorld(
+  instanceId: string,
+  backupFileName: string,
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('restore_instance_world', {
+      instanceId,
+      backupFileName,
+    });
+  }
+}
+
+export interface UpdateInstanceInput {
+  instanceId: string;
+  name?: string;
+  ramMb?: number;
+  jvmPreset?: JvmPreset;
+  javaPath?: string;
+  customJvmArgs?: string[];
+  resolutionWidth?: number;
+  resolutionHeight?: number;
+  autoTuneOptionsOnLaunch?: boolean;
+}
+
+export async function updateInstanceConfig(
+  input: UpdateInstanceInput,
+): Promise<InstanceConfig> {
+  if (isTauriRuntime()) {
+    return invoke<InstanceConfig>('update_instance', {
+      instanceId: input.instanceId,
+      name: input.name ?? null,
+      ramMb: input.ramMb ?? null,
+      jvmPreset: input.jvmPreset ?? null,
+      javaPath: input.javaPath ?? null,
+      customJvmArgs: input.customJvmArgs ?? null,
+      resolutionWidth: input.resolutionWidth ?? null,
+      resolutionHeight: input.resolutionHeight ?? null,
+      autoTuneOptionsOnLaunch: input.autoTuneOptionsOnLaunch ?? null,
+    });
+  }
+  const state = loadMockState();
+  const target = state.instances.find((i) => i.id === input.instanceId);
+  if (!target) throw new Error('Instance not found');
+  if (input.name) target.name = input.name;
+  if (input.ramMb) target.ram_mb = input.ramMb;
+  if (input.jvmPreset) target.jvm_preset = input.jvmPreset;
+  if (input.javaPath !== undefined) target.java_path = input.javaPath || null;
+  if (input.customJvmArgs) target.custom_jvm_args = input.customJvmArgs;
+  if (input.resolutionWidth) target.resolution_width = input.resolutionWidth;
+  if (input.resolutionHeight) target.resolution_height = input.resolutionHeight;
+  if (input.autoTuneOptionsOnLaunch !== undefined) {
+    target.perf_config = {
+      ...(target.perf_config ?? {
+        auto_tune_options_on_launch: false,
+        safe_fallback_pending: false,
+      }),
+      auto_tune_options_on_launch: input.autoTuneOptionsOnLaunch,
+    };
+  }
+  saveMockState(state);
+  return { ...target };
+}
+
+export async function duplicateInstance(
+  instanceId: string,
+  newName?: string,
+): Promise<InstanceConfig> {
+  if (isTauriRuntime()) {
+    return invoke<InstanceConfig>('duplicate_instance', {
+      instanceId,
+      newName: newName ?? null,
+    });
+  }
+  const state = loadMockState();
+  const src = state.instances.find((i) => i.id === instanceId);
+  if (!src) throw new Error('Instance not found');
+  const cloned: InstanceConfig = {
+    ...src,
+    id: `${src.id}-${Date.now().toString(36)}`,
+    name: newName?.trim() || `${src.name} (Copy)`,
+    created_at: new Date().toISOString(),
+    last_played: null,
+    play_time_seconds: 0,
+  };
+  state.instances.unshift(cloned);
+  saveMockState(state);
+  return cloned;
+}
+
+export async function exportInstanceMrpack(instanceId: string): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('export_instance_mrpack', { instanceId });
+  }
+  return `exports/${instanceId}.mrpack`;
+}
+
+export async function stopRunningInstance(pid: number): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('stop_running_instance', { pid });
+  }
+}
+
+export async function getProcessTelemetry(pid: number): Promise<ProcessTelemetry> {
+  if (isTauriRuntime()) {
+    return invoke<ProcessTelemetry>('get_process_telemetry', { pid });
+  }
+  return { pid, running: pid > 0, memory_mb: pid > 0 ? 1420 : 0 };
+}
+
+export async function recordInstancePlaytime(
+  instanceId: string,
+  elapsedSeconds: number,
+): Promise<number> {
+  if (isTauriRuntime()) {
+    return invoke<number>('record_instance_playtime', {
+      instanceId,
+      elapsedSeconds,
+    });
+  }
+  return elapsedSeconds;
+}
+
+export async function scanInstanceMods(instanceId: string): Promise<ModScanReport> {
+  if (isTauriRuntime()) {
+    return invoke<ModScanReport>('scan_instance_mods', { instanceId });
+  }
+  const mods = loadMockState().modsByInstance[instanceId] ?? [];
+  return {
+    total_mods: mods.length,
+    scanned_mods: mods.map((m) => ({
+      file_name: m.file_name,
+      mod_id: m.file_name.replace(/\.jar.*$/, ''),
+      name: m.file_name,
+      version: '1.0.0',
+      loader: 'Fabric',
+      depends: [],
+    })),
+    issues: [],
+  };
+}
+
+export async function installPerformancePreset(
+  instanceId: string,
+): Promise<InstalledModFile[]> {
+  if (isTauriRuntime()) {
+    return invoke<InstalledModFile[]>('install_performance_preset', { instanceId });
+  }
+  return [];
+}
+
+export async function listInstalledPacks(
+  instanceId: string,
+  packType: 'mods' | 'resourcepacks' | 'shaderpacks',
+): Promise<InstalledModFile[]> {
+  if (isTauriRuntime()) {
+    return invoke<InstalledModFile[]>('list_installed_packs', {
+      instanceId,
+      packType,
+    });
+  }
+  if (packType === 'mods') return loadMockState().modsByInstance[instanceId] ?? [];
+  return [];
+}
+
+export async function togglePackFile(
+  instanceId: string,
+  packType: 'mods' | 'resourcepacks' | 'shaderpacks',
+  fileName: string,
+): Promise<InstalledModFile> {
+  if (isTauriRuntime()) {
+    return invoke<InstalledModFile>('toggle_pack_file', {
+      instanceId,
+      packType,
+      fileName,
+    });
+  }
+  return toggleModFile(instanceId, fileName);
+}
+
+export async function deleteInstanceContentFile(
+  instanceId: string,
+  packType: 'mods' | 'resourcepacks' | 'shaderpacks',
+  fileName: string,
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('delete_instance_content_file', {
+      instanceId,
+      packType,
+      fileName,
+    });
+    return;
+  }
+  if (packType === 'mods') {
+    const state = loadMockState();
+    state.modsByInstance[instanceId] = (state.modsByInstance[instanceId] ?? []).filter(
+      (m) => m.file_name !== fileName,
+    );
+    saveMockState(state);
+  }
+}
+
+export async function openInstanceFolder(
+  instanceId: string,
+  subpath?: string,
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('open_instance_folder', {
+      instanceId,
+      subpath: subpath ?? null,
+    });
+  }
+}
+
+export async function readInstanceOptions(
+  instanceId: string,
+): Promise<MinecraftOptionsSummary> {
+  if (isTauriRuntime()) {
+    return invoke<MinecraftOptionsSummary>('read_instance_options', { instanceId });
+  }
+  return {
+    fov: 90,
+    gamma: 1.0,
+    render_distance: 12,
+    simulation_distance: 12,
+    max_fps: 165,
+    gui_scale: 0,
+    vsync: false,
+    master_volume: 0.85,
+    keybind_count: 28,
+    raw_entries: {},
+  };
+}
+
+export async function writeInstanceOptions(
+  instanceId: string,
+  opts: {
+    fov: number;
+    gamma: number;
+    render_distance: number;
+    simulation_distance: number;
+    max_fps: number;
+    gui_scale: number;
+    vsync: boolean;
+    master_volume: number;
+  },
+): Promise<MinecraftOptionsSummary> {
+  if (isTauriRuntime()) {
+    return invoke<MinecraftOptionsSummary>('write_instance_options', {
+      instanceId,
+      fov: opts.fov,
+      gamma: opts.gamma,
+      renderDistance: opts.render_distance,
+      simulationDistance: opts.simulation_distance,
+      maxFps: opts.max_fps,
+      guiScale: opts.gui_scale,
+      vsync: opts.vsync,
+      masterVolume: opts.master_volume,
+    });
+  }
+  return {
+    ...opts,
+    keybind_count: 28,
+    raw_entries: {},
+  };
+}
+
+export async function copyInstanceKeybinds(
+  sourceInstanceId: string,
+  targetInstanceId: string,
+): Promise<number> {
+  if (isTauriRuntime()) {
+    return invoke<number>('copy_instance_keybinds', {
+      sourceInstanceId,
+      targetInstanceId,
+    });
+  }
+  return 28;
+}
+
+export async function mcToolsGenerateAvatar(
+  skinBase64: string,
+  style: 'flat' | 'framed',
+  size = 128,
+): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('mc_tools_generate_avatar', {
+      skinBase64,
+      style,
+      size,
+    });
+  }
+  return `data:image/png;base64,${skinBase64}`;
+}
+
+export async function mcToolsBuildTotemPack(
+  skinBase64: string,
+  packName: string,
+  packFormat: number,
+  hd32: boolean,
+  targetInstanceId?: string,
+): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('mc_tools_build_totem_pack', {
+      skinBase64,
+      packName,
+      packFormat,
+      hd32,
+      targetInstanceId: targetInstanceId ?? null,
+    });
+  }
+  return `resourcepacks/${packName}_totem.zip`;
+}
+
+export async function mcToolsConvertPackFormat(
+  instanceId: string,
+  fileName: string,
+  targetPackFormat: number,
+): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('mc_tools_convert_pack_format', {
+      instanceId,
+      fileName,
+      targetPackFormat,
+    });
+  }
+  return `resourcepacks/${fileName}_fmt${targetPackFormat}.zip`;
+}
+
+export async function mcToolsMergePacks(
+  instanceId: string,
+  fileNames: string[],
+  outputName: string,
+  packFormat: number,
+): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('mc_tools_merge_packs', {
+      instanceId,
+      fileNames,
+      outputName,
+      packFormat,
+    });
+  }
+  return `resourcepacks/${outputName}.zip`;
+}
+
+export async function mcToolsBuildPaintingsPack(
+  paintings: Array<{ slot_name: string; image_base64: string }>,
+  packName: string,
+  packFormat: number,
+  targetInstanceId?: string,
+): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('mc_tools_build_paintings_pack', {
+      paintings,
+      packName,
+      packFormat,
+      targetInstanceId: targetInstanceId ?? null,
+    });
+  }
+  return `resourcepacks/${packName}_paintings.zip`;
 }
 
 export async function openExternalUrl(url: string): Promise<void> {
@@ -1532,6 +2309,279 @@ export async function listenDownloadProgress(
   );
 }
 
+export async function checkLauncherUpdate(
+  repo?: string,
+  preferredKind?: 'msi' | 'exe',
+): Promise<UpdateCheckResult> {
+  if (!isTauriRuntime()) {
+    return {
+      current_version: '0.2.0',
+      latest_version: '0.2.0',
+      update_available: false,
+      release_title: 'v0.2.0 (Bản mới nhất)',
+      release_notes: 'Bạn đang sử dụng phiên bản mới nhất của Aetherium Launcher.',
+      published_at: new Date().toISOString(),
+      assets: [
+        {
+          name: 'Aetherium-Launcher-v0.2.0-windows-x64.msi',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.2.0/Aetherium-Launcher-v0.2.0-windows-x64.msi',
+          size: 78500000,
+          kind: 'msi',
+        },
+        {
+          name: 'Aetherium-Launcher-v0.2.0-windows-x64-setup.exe',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.2.0/Aetherium-Launcher-v0.2.0-windows-x64-setup.exe',
+          size: 82300000,
+          kind: 'exe',
+        },
+      ],
+      selected_asset: {
+        name: 'Aetherium-Launcher-v0.2.0-windows-x64.msi',
+        download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.2.0/Aetherium-Launcher-v0.2.0-windows-x64.msi',
+        size: 78500000,
+        kind: 'msi',
+      },
+    };
+  }
+
+  return invoke<UpdateCheckResult>('check_launcher_update', {
+    repo: repo ?? null,
+    preferredKind: preferredKind ?? null,
+  });
+}
+
+export async function installLauncherUpdate(
+  downloadUrl: string,
+  fileName: string,
+  kind: string,
+  relaunch = true,
+): Promise<string> {
+  if (!isTauriRuntime()) {
+    return `[Mock] Bắt đầu tải và cài đặt ${fileName}`;
+  }
+
+  return invoke<string>('install_launcher_update', {
+    downloadUrl,
+    fileName,
+    kind,
+    relaunch,
+  });
+}
+
+export async function listenUpdaterProgress(
+  handler: (progress: UpdaterProgressPayload) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<UpdaterProgressPayload>('launcher-update-progress', (event) =>
+    handler(event.payload),
+  );
+}
+
+export async function getHardwareProfile(
+  forceRefresh = false,
+): Promise<HardwareProfile> {
+  if (isTauriRuntime()) {
+    return invoke<HardwareProfile>('get_hardware_profile', { forceRefresh });
+  }
+  return {
+    cpu: {
+      brand: 'Intel Core i5-13400F (Mock)',
+      physical_cores: 10,
+      logical_threads: 16,
+      is_hybrid: true,
+      p_core_threads: 12,
+      e_core_threads: 4,
+      p_core_mask: 0x0fff,
+    },
+    total_ram_mb: 16384,
+    available_ram_mb: 9800,
+    gpus: [
+      {
+        name: 'NVIDIA GeForce RTX 4060',
+        vendor: 'NVIDIA',
+        vendor_id: 0x10de,
+        vram_mb: 8192,
+        is_discrete: true,
+      },
+    ],
+    has_discrete_gpu: true,
+    os_name: 'windows',
+    os_arch: 'x86_64',
+    detected_at: new Date().toISOString(),
+  };
+}
+
+export async function computeAutoTune(
+  instanceId: string | null,
+  preset: PerfPresetId,
+): Promise<AutoTuneRecommendation> {
+  if (isTauriRuntime()) {
+    return invoke<AutoTuneRecommendation>('compute_auto_tune', {
+      instanceId,
+      preset,
+    });
+  }
+  const ram = preset === 'Potato' ? 2048 : preset === 'CompetitivePvp' ? 3072 : 4096;
+  const jvm: JvmPreset = preset === 'Potato' ? 'PvpLowLatency' : 'GenerationalZGC';
+  return {
+    preset,
+    recommended_ram_mb: ram,
+    recommended_jvm_preset: jvm,
+    recommended_priority: 'AboveNormal',
+    recommended_pin_p_cores: true,
+    recommended_prefer_dgpu: true,
+    recommended_render_distance: preset === 'Potato' ? 6 : preset === 'CompetitivePvp' ? 8 : 10,
+    recommended_simulation_distance: preset === 'Balanced' ? 8 : 5,
+    summary_vi: `Mock Auto-Tune (${preset}): ${ram} MB RAM, ${jvm}`,
+    summary_en: `Mock Auto-Tune (${preset}): ${ram} MB RAM, ${jvm}`,
+    notes: [],
+  };
+}
+
+export async function applyPerfPresetToInstance(
+  instanceId: string,
+  preset: PerfPresetId,
+  applyOptionsTxt = true,
+): Promise<InstanceConfig> {
+  if (isTauriRuntime()) {
+    return invoke<InstanceConfig>('apply_perf_preset_to_instance', {
+      instanceId,
+      preset,
+      applyOptionsTxt,
+    });
+  }
+  const rec = await computeAutoTune(instanceId, preset);
+  const state = loadMockState();
+  const target = state.instances.find((i) => i.id === instanceId) ?? state.instances[0];
+  target.ram_mb = rec.recommended_ram_mb;
+  target.jvm_preset = rec.recommended_jvm_preset;
+  target.perf_config = {
+    perf_preset: preset,
+    auto_tune_options_on_launch: false,
+    safe_fallback_pending: false,
+    last_fallback_reason: null,
+  };
+  saveMockState(state);
+  return target;
+}
+
+export async function previewJvmFlags(
+  preset: JvmPreset,
+  ramMb: number,
+  javaMajor: number,
+  customArgs: string[] = [],
+  supportsShenandoah = true,
+): Promise<JvmFlagValidationResult> {
+  if (isTauriRuntime()) {
+    return invoke<JvmFlagValidationResult>('preview_jvm_flags', {
+      preset,
+      ramMb,
+      javaMajor,
+      customArgs,
+      supportsShenandoah,
+    });
+  }
+  return {
+    flags: buildJvmFlagsPreview(preset, ramMb, javaMajor, customArgs),
+    warnings: [],
+    conflicts_resolved: [],
+  };
+}
+
+export async function installJavaRuntimeWithVendor(
+  majorVersion: number,
+  vendor: JavaVendorSource = 'Adoptium',
+): Promise<JavaInstallation> {
+  if (isTauriRuntime()) {
+    return invoke<JavaInstallation>('install_java_runtime', {
+      majorVersion,
+      vendor,
+    });
+  }
+  return installJavaRuntime(majorVersion);
+}
+
+export async function applyInstanceOptionsPreset(
+  instanceId: string,
+  preset: PerfPresetId,
+): Promise<MinecraftOptionsSummary> {
+  if (isTauriRuntime()) {
+    return invoke<MinecraftOptionsSummary>('apply_instance_options_preset', {
+      instanceId,
+      preset,
+    });
+  }
+  return readInstanceOptions(instanceId);
+}
+
+export async function restoreInstanceOptionsBackup(
+  instanceId: string,
+  target: 'original' | 'latest' = 'original',
+): Promise<MinecraftOptionsSummary> {
+  if (isTauriRuntime()) {
+    return invoke<MinecraftOptionsSummary>('restore_instance_options_backup', {
+      instanceId,
+      target,
+    });
+  }
+  return readInstanceOptions(instanceId);
+}
+
+export async function getOsBoostStatus(): Promise<OsBoostStatus> {
+  if (isTauriRuntime()) {
+    return invoke<OsBoostStatus>('get_os_boost_status');
+  }
+  return {
+    game_mode_enabled: true,
+    gpu_pref_entries_backed_up: 0,
+    active_power_plan_guid: null,
+    pending_power_plan_restore: false,
+  };
+}
+
+export async function restoreOsGpuPreferences(): Promise<number> {
+  if (isTauriRuntime()) {
+    return invoke<number>('restore_os_gpu_preferences');
+  }
+  return 0;
+}
+
+export async function getInstancePerfMetrics(
+  instanceId: string,
+): Promise<PerfComparisonSummary> {
+  if (isTauriRuntime()) {
+    return invoke<PerfComparisonSummary>('get_instance_perf_metrics', { instanceId });
+  }
+  return {
+    total_sessions: 0,
+    latest: null,
+    baseline: null,
+    launcher_ram_saved_mb: null,
+    prepare_ms_delta: null,
+  };
+}
+
+export async function clearSafeFallback(instanceId: string): Promise<InstanceConfig> {
+  if (isTauriRuntime()) {
+    return invoke<InstanceConfig>('clear_safe_fallback', { instanceId });
+  }
+  const state = loadMockState();
+  const target = state.instances.find((i) => i.id === instanceId) ?? state.instances[0];
+  if (target.perf_config) {
+    target.perf_config.safe_fallback_pending = false;
+    target.perf_config.last_fallback_reason = null;
+  }
+  saveMockState(state);
+  return target;
+}
+
+export async function listenLauncherHibernate(
+  handler: (hibernating: boolean) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<boolean>('launcher-hibernate-state', (event) => handler(event.payload));
+}
+
 export const tauriClient = {
   isTauriRuntime,
   getSettings,
@@ -1555,24 +2605,69 @@ export const tauriClient = {
   launchInstance,
   analyzeLatestCrash,
   searchContent,
+  getContentProjectDetails,
+  listContentProjectVersions,
   installContentItem,
+  installModpackAsInstance,
   listInstalledMods,
   toggleModFile,
+  setModFilesEnabled,
+  deleteModFilesBatch,
   checkInstanceUpdates,
+  updateInstanceMods,
   importMrpack,
   listInstanceWorlds,
   backupInstanceWorld,
   listInstanceScreenshots,
   listInstanceServers,
   pingMcServer,
+  pingServersBatch,
+  saveInstanceServers,
+  listWorldBackups,
+  restoreInstanceWorld,
+  updateInstanceConfig,
+  duplicateInstance,
+  exportInstanceMrpack,
+  stopRunningInstance,
+  getProcessTelemetry,
+  recordInstancePlaytime,
+  scanInstanceMods,
+  installPerformancePreset,
+  listInstalledPacks,
+  togglePackFile,
+  deleteInstanceContentFile,
+  openInstanceFolder,
+  readInstanceOptions,
+  writeInstanceOptions,
+  copyInstanceKeybinds,
+  mcToolsGenerateAvatar,
+  mcToolsBuildTotemPack,
+  mcToolsConvertPackFormat,
+  mcToolsMergePacks,
+  mcToolsBuildPaintingsPack,
   openExternalUrl,
   windowMinimize,
   windowToggleMaximize,
   windowIsMaximized,
   windowClose,
+  checkLauncherUpdate,
+  installLauncherUpdate,
+  listenUpdaterProgress,
   buildJvmFlagsPreview,
   analyzeCrashSimulated,
   listenGameLog,
   listenGameExit,
   listenDownloadProgress,
+  listenLauncherHibernate,
+  getHardwareProfile,
+  computeAutoTune,
+  applyPerfPresetToInstance,
+  previewJvmFlags,
+  installJavaRuntimeWithVendor,
+  applyInstanceOptionsPreset,
+  restoreInstanceOptionsBackup,
+  getOsBoostStatus,
+  restoreOsGpuPreferences,
+  getInstancePerfMetrics,
+  clearSafeFallback,
 };

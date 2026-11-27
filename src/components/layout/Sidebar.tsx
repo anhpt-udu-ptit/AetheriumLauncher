@@ -1,15 +1,19 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import clsx from 'clsx';
 import {
   Home,
   Layers,
   Package,
+  Palette,
+  Server,
   Settings,
   Shield,
   Terminal,
   UserCheck,
   Wifi,
   WifiOff,
+  Wrench,
+  X,
 } from 'lucide-react';
 import { translate } from '../../i18n';
 import { useLauncherStore } from '../../store/useLauncherStore';
@@ -24,38 +28,53 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: 'dashboard', labelKey: 'nav.dashboard', icon: Home },
   { id: 'instances', labelKey: 'nav.instances', icon: Layers },
+  { id: 'servers', labelKey: 'nav.servers', icon: Server },
+  { id: 'mc-tools', labelKey: 'nav.mcTools', icon: Wrench },
   { id: 'content', labelKey: 'nav.content', icon: Package },
   { id: 'accounts', labelKey: 'nav.accounts', icon: UserCheck },
   { id: 'console', labelKey: 'nav.console', icon: Terminal },
+  { id: 'theme-studio', labelKey: 'nav.themeStudio', icon: Palette },
   { id: 'settings', labelKey: 'nav.settings', icon: Settings },
 ];
 
 export const Sidebar: React.FC = () => {
   const activeTab = useLauncherStore((s) => s.activeTab);
   const setActiveTab = useLauncherStore((s) => s.setActiveTab);
+  const mobileNavOpen = useLauncherStore((s) => s.mobileNavOpen);
+  const setMobileNavOpen = useLauncherStore((s) => s.setMobileNavOpen);
   const language = useLauncherStore((s) => s.language);
   const activeKit = useLauncherStore((s) => s.activeKit);
   const accounts = useLauncherStore((s) => s.accounts);
   const activeAccountId = useLauncherStore((s) => s.activeAccountId);
   const latestCrash = useLauncherStore((s) => s.latestCrash);
 
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileNavOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [mobileNavOpen, setMobileNavOpen]);
+
   const activeAccount =
     accounts.find((a) => a.id === activeAccountId) ?? accounts[0] ?? null;
 
-  return (
-    <aside
-      className="relative z-10 flex h-full w-64 shrink-0 flex-col justify-between p-3.5 select-none"
-      style={{
-        background: 'var(--ui-bg-surface)',
-        backdropFilter: 'var(--ui-backdrop-blur)',
-        WebkitBackdropFilter: 'var(--ui-backdrop-blur)',
-        borderRight: 'var(--ui-border-width) solid var(--ui-border-color)',
-      }}
-    >
-      <div className="flex flex-col gap-4">
+  const asideStyle: React.CSSProperties = {
+    background: 'var(--ui-bg-surface)',
+    backdropFilter: 'var(--ui-backdrop-blur)',
+    WebkitBackdropFilter: 'var(--ui-backdrop-blur)',
+    borderRight: 'var(--ui-border-width) solid var(--ui-border-color)',
+  };
+
+  const renderSidebarInner = (isMobileDrawer: boolean) => (
+    <>
+      <div className="flex flex-col gap-4 min-h-0 overflow-y-auto">
         {/* Brand Header */}
         <div
-          className="px-2 py-2"
+          className="px-2 py-2 flex items-center justify-between gap-2"
           style={{
             borderBottom: '1px solid var(--ui-border-color)',
             paddingBottom: '0.85rem',
@@ -74,8 +93,18 @@ export const Sidebar: React.FC = () => {
                 ? 'Aetherium — Nhấn để mở Cài đặt & Giao diện'
                 : 'Aetherium — Click to open Settings & Themes'
             }
-            className="w-full"
+            className="flex-1 min-w-0"
           />
+          {isMobileDrawer && (
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(false)}
+              className="ui-btn ui-btn-ghost h-8 w-8 p-0 shrink-0"
+              aria-label="Close navigation menu"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         {/* Navigation Links */}
@@ -127,7 +156,7 @@ export const Sidebar: React.FC = () => {
       </div>
 
       {/* Bottom Controls: Active Account Pill */}
-      <div className="flex flex-col gap-2.5 pt-3">
+      <div className="flex flex-col gap-2.5 pt-3 shrink-0">
         <button
           type="button"
           onClick={() => setActiveTab('accounts')}
@@ -186,6 +215,32 @@ export const Sidebar: React.FC = () => {
           )}
         </button>
       </div>
-    </aside>
+    </>
+  );
+
+  return (
+    <>
+      <aside
+        className="relative z-10 hidden md:flex h-full w-64 shrink-0 flex-col justify-between p-3.5 select-none"
+        style={asideStyle}
+      >
+        {renderSidebarInner(false)}
+      </aside>
+
+      {mobileNavOpen && (
+        <div className="fixed inset-0 z-40 flex md:hidden" role="dialog" aria-modal="true" aria-label="Navigation Menu">
+          <div
+            className="fixed inset-0 bg-black/55 backdrop-blur-xs"
+            onClick={() => setMobileNavOpen(false)}
+          />
+          <aside
+            className="relative z-10 flex h-full w-64 max-w-[82vw] flex-col justify-between p-3.5 select-none shadow-2xl"
+            style={asideStyle}
+          >
+            {renderSidebarInner(true)}
+          </aside>
+        </div>
+      )}
+    </>
   );
 };

@@ -1,6 +1,10 @@
 pub mod auth;
+pub mod cache;
 pub mod content;
 pub mod downloader;
 pub mod instance_io;
 pub mod java;
+pub mod mc_tools;
 pub mod minecraft;
+pub mod system;
+pub mod updater;

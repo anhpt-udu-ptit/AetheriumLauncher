@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Archive,
   Camera,
   Check,
+  Copy,
+  Download,
   FolderOpen,
   Gamepad2,
   Globe,
@@ -10,15 +13,20 @@ import {
   Image as ImageIcon,
   Layers,
   Package,
+  Pencil,
   Play,
   Plus,
+  Power,
+  PowerOff,
   RefreshCw,
   RotateCcw,
   Server,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   Upload,
   X,
+  Zap,
 } from 'lucide-react';
 import { translate } from '../i18n';
 import { tauriClient } from '../services/tauriClient';
@@ -28,9 +36,13 @@ import type {
   JvmPreset,
   LoaderVersionEntry,
   McVersionEntry,
+  MinecraftOptionsSummary,
   ModLoaderType,
+  ModScanReport,
+  PerfPresetId,
   ScreenshotInfo,
   ServerEntry,
+  WorldBackupInfo,
   WorldInfo,
 } from '../types';
 import {
@@ -39,10 +51,13 @@ import {
   TactileButton,
   UiverseBadge,
   UiverseCard,
+  UiverseSelect,
   UiverseToggle,
 } from '../components/common/UiverseComponents';
+import { MinecraftText } from '../components/common/MinecraftText';
+import { CURATED_SERVERS } from './ServersPage';
 
-type InspectorTab = 'mods' | 'worlds' | 'packs' | 'screenshots' | 'servers';
+type InspectorTab = 'mods' | 'worlds' | 'packs' | 'screenshots' | 'servers' | 'options';
 
 const LOADERS: ModLoaderType[] = [
   'Vanilla',
@@ -53,6 +68,7 @@ const LOADERS: ModLoaderType[] = [
 ];
 
 const JVM_PRESETS: JvmPreset[] = [
+  'PvpLowLatency',
   'AikarG1GC',
   'GenerationalZGC',
   'Shenandoah',
@@ -74,6 +90,8 @@ export const InstancesPage: React.FC = () => {
   const selectedInstanceId = useLauncherStore((s) => s.selectedInstanceId);
   const selectInstance = useLauncherStore((s) => s.selectInstance);
   const createInstance = useLauncherStore((s) => s.createInstance);
+  const updateInstance = useLauncherStore((s) => s.updateInstance);
+  const duplicateInstance = useLauncherStore((s) => s.duplicateInstance);
   const deleteInstance = useLauncherStore((s) => s.deleteInstance);
   const launchInstance = useLauncherStore((s) => s.launchInstance);
   const isLaunching = useLauncherStore((s) => s.isLaunching);
@@ -108,7 +126,16 @@ export const InstancesPage: React.FC = () => {
 
   // Inspector data
   const [mods, setMods] = useState<InstalledModFile[]>([]);
+  const [selectedModFiles, setSelectedModFiles] = useState<string[]>([]);
+  const [modSearchQuery, setModSearchQuery] = useState('');
+  const [updatingMods, setUpdatingMods] = useState(false);
+  const [confirmBatchDelete, setConfirmBatchDelete] = useState(false);
+  const [resourcePacks, setResourcePacks] = useState<InstalledModFile[]>([]);
+  const [shaderPacks, setShaderPacks] = useState<InstalledModFile[]>([]);
+  const [modScanReport, setModScanReport] = useState<ModScanReport | null>(null);
+  const [installingPreset, setInstallingPreset] = useState(false);
   const [worlds, setWorlds] = useState<WorldInfo[]>([]);
+  const [worldBackups, setWorldBackups] = useState<WorldBackupInfo[]>([]);
   const [backupsList, setBackupsList] = useState<Record<string, string[]>>({});
   const [screenshots, setScreenshots] = useState<ScreenshotInfo[]>([]);
   const [previewShot, setPreviewShot] = useState<ScreenshotInfo | null>(null);
@@ -118,6 +145,16 @@ export const InstancesPage: React.FC = () => {
   const [pingingAddr, setPingingAddr] = useState<string | null>(null);
   const [checkingModUpdates, setCheckingModUpdates] = useState(false);
   const [copiedFolder, setCopiedFolder] = useState(false);
+
+  // Edit Instance Modal
+  const [editOpen, setEditOpen] = useState(false);
+  const [editName, setEditName] = useState('');
+  const [editRamMb, setEditRamMb] = useState(4096);
+  const [editJvmPreset, setEditJvmPreset] = useState<JvmPreset>('AikarG1GC');
+
+  // Options.txt Editor state
+  const [mcOptions, setMcOptions] = useState<MinecraftOptionsSummary | null>(null);
+  const [keybindSourceId, setKeybindSourceId] = useState('');
 
   const mrpackInputRef = useRef<HTMLInputElement | null>(null);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
@@ -186,16 +223,28 @@ export const InstancesPage: React.FC = () => {
   const loadInspectorData = useCallback(async () => {
     if (!selectedInstance) return;
     try {
-      const [modList, worldList, shotList, serverList] = await Promise.all([
-        tauriClient.listInstalledMods(selectedInstance.id),
-        tauriClient.listInstanceWorlds(selectedInstance.id),
-        tauriClient.listInstanceScreenshots(selectedInstance.id),
-        tauriClient.listInstanceServers(selectedInstance.id),
-      ]);
+      const [modList, rpList, spList, worldList, backupList, shotList, serverList, opts] =
+        await Promise.all([
+          tauriClient.listInstalledMods(selectedInstance.id),
+          tauriClient.listInstalledPacks(selectedInstance.id, 'resourcepacks'),
+          tauriClient.listInstalledPacks(selectedInstance.id, 'shaderpacks'),
+          tauriClient.listInstanceWorlds(selectedInstance.id),
+          tauriClient.listWorldBackups(selectedInstance.id),
+          tauriClient.listInstanceScreenshots(selectedInstance.id),
+          tauriClient.listInstanceServers(selectedInstance.id),
+          tauriClient.readInstanceOptions(selectedInstance.id),
+        ]);
       setMods(modList);
+      setSelectedModFiles([]);
+      setConfirmBatchDelete(false);
+      setResourcePacks(rpList);
+      setShaderPacks(spList);
       setWorlds(worldList);
+      setWorldBackups(backupList);
       setScreenshots(shotList);
       setServers(serverList);
+      setMcOptions(opts);
+      setModScanReport(null);
     } catch {
       // Keep graceful empty defaults
     }
@@ -256,6 +305,44 @@ export const InstancesPage: React.FC = () => {
     }
   };
 
+  const filteredMods = useMemo(() => {
+    const q = modSearchQuery.trim().toLowerCase();
+    if (!q) return mods;
+    return mods.filter(
+      (m) =>
+        m.file_name.toLowerCase().includes(q) ||
+        (m.display_name ?? '').toLowerCase().includes(q) ||
+        m.authors?.some((a) => a.toLowerCase().includes(q)),
+    );
+  }, [mods, modSearchQuery]);
+
+  const toggleModSelection = (fileName: string) => {
+    setConfirmBatchDelete(false);
+    setSelectedModFiles((prev) =>
+      prev.includes(fileName)
+        ? prev.filter((f) => f !== fileName)
+        : [...prev, fileName],
+    );
+  };
+
+  const allFilteredSelected =
+    filteredMods.length > 0 &&
+    filteredMods.every((m) => selectedModFiles.includes(m.file_name));
+
+  const handleToggleSelectAllMods = () => {
+    setConfirmBatchDelete(false);
+    if (allFilteredSelected) {
+      const visibleSet = new Set(filteredMods.map((m) => m.file_name));
+      setSelectedModFiles((prev) => prev.filter((f) => !visibleSet.has(f)));
+    } else {
+      const merged = new Set([
+        ...selectedModFiles,
+        ...filteredMods.map((m) => m.file_name),
+      ]);
+      setSelectedModFiles(Array.from(merged));
+    }
+  };
+
   const handleCheckModUpdates = async () => {
     if (!selectedInstance) return;
     setCheckingModUpdates(true);
@@ -263,13 +350,17 @@ export const InstancesPage: React.FC = () => {
     try {
       const updated = await tauriClient.checkInstanceUpdates(selectedInstance.id);
       setMods(updated);
-      const count = updated.filter((m) => m.update_available).length;
+      const targetSet =
+        selectedModFiles.length > 0 ? new Set(selectedModFiles) : null;
+      const count = updated.filter(
+        (m) => m.update_available && (!targetSet || targetSet.has(m.file_name)),
+      ).length;
       setActionMsg({
         type: 'ok',
         text:
           count > 0
             ? language === 'vi'
-              ? `Có ${count} mod có bản cập nhật mới.`
+              ? `Phát hiện ${count} mod có bản cập nhật mới.`
               : `${count} mod update(s) available.`
             : language === 'vi'
               ? 'Toàn bộ mod đang ở phiên bản mới nhất.'
@@ -282,6 +373,96 @@ export const InstancesPage: React.FC = () => {
       });
     } finally {
       setCheckingModUpdates(false);
+    }
+  };
+
+  const handleBulkUpdateMods = async () => {
+    if (!selectedInstance) return;
+    setUpdatingMods(true);
+    setActionMsg(null);
+    try {
+      const targetFiles =
+        selectedModFiles.length > 0
+          ? selectedModFiles
+          : filteredMods.filter((m) => m.update_available).map((m) => m.file_name);
+      const updated = await tauriClient.updateInstanceMods(
+        selectedInstance.id,
+        targetFiles,
+      );
+      setMods(updated);
+      setSelectedModFiles([]);
+      setActionMsg({
+        type: 'ok',
+        text:
+          language === 'vi'
+            ? 'Đã cập nhật các mod lên phiên bản mới nhất!'
+            : 'Updated selected mods to latest versions!',
+      });
+    } catch (err) {
+      setActionMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setUpdatingMods(false);
+    }
+  };
+
+  const handleBulkSetModsEnabled = async (enabled: boolean) => {
+    if (!selectedInstance) return;
+    const targets =
+      selectedModFiles.length > 0
+        ? selectedModFiles
+        : filteredMods.map((m) => m.file_name);
+    if (targets.length === 0) return;
+    setActionMsg(null);
+    try {
+      const updated = await tauriClient.setModFilesEnabled(
+        selectedInstance.id,
+        targets,
+        enabled,
+      );
+      setMods(updated);
+      setSelectedModFiles([]);
+      setActionMsg({
+        type: 'ok',
+        text:
+          language === 'vi'
+            ? `Đã ${enabled ? 'bật' : 'tắt'} ${targets.length} mod.`
+            : `${enabled ? 'Enabled' : 'Disabled'} ${targets.length} mod(s).`,
+      });
+    } catch (err) {
+      setActionMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
+  const handleBulkDeleteMods = async () => {
+    if (!selectedInstance || selectedModFiles.length === 0) return;
+    setActionMsg(null);
+    try {
+      const updated = await tauriClient.deleteModFilesBatch(
+        selectedInstance.id,
+        selectedModFiles,
+      );
+      const count = selectedModFiles.length;
+      setMods(updated);
+      setSelectedModFiles([]);
+      setConfirmBatchDelete(false);
+      setActionMsg({
+        type: 'ok',
+        text:
+          language === 'vi'
+            ? `Đã xóa ${count} mod khỏi Instance.`
+            : `Deleted ${count} mod(s) from Instance.`,
+      });
+    } catch (err) {
+      setActionMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : String(err),
+      });
     }
   };
 
@@ -347,17 +528,36 @@ export const InstancesPage: React.FC = () => {
     }
   };
 
-  const handleRestoreBackupZip = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleRestoreBackupZip = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file || !selectedInstance) return;
-    setActionMsg({
-      type: 'ok',
-      text:
-        language === 'vi'
-          ? `Đã chọn file khôi phục "${file.name}" cho ${selectedInstance.name}/saves.`
-          : `Selected backup archive "${file.name}" for restore into ${selectedInstance.name}/saves.`,
-    });
+    if (!worldBackups.some((b) => b.file_name === file.name)) {
+      setActionMsg({
+        type: 'err',
+        text:
+          language === 'vi'
+            ? `File "${file.name}" chưa nằm trong thư mục backups/ của "${selectedInstance.name}". Hãy chọn khôi phục từ danh sách bản sao lưu bên dưới.`
+            : `Archive "${file.name}" is not in "${selectedInstance.name}" backups/. Choose a backup from the list below to restore.`,
+      });
+      return;
+    }
+    try {
+      await tauriClient.restoreInstanceWorld(selectedInstance.id, file.name);
+      await loadInspectorData();
+      setActionMsg({
+        type: 'ok',
+        text:
+          language === 'vi'
+            ? `Đã khôi phục thế giới từ "${file.name}"!`
+            : `Restored world backup from "${file.name}"!`,
+      });
+    } catch (err) {
+      setActionMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : String(err),
+      });
+    }
   };
 
   const handlePingServer = async (address: string) => {
@@ -376,16 +576,19 @@ export const InstancesPage: React.FC = () => {
 
   const handleAddServer = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!selectedInstance) return;
     const addr = newServerAddress.trim();
     if (!addr) return;
     const label = newServerName.trim() || addr;
     setPingingAddr(addr);
     try {
       const pinged = await tauriClient.pingMcServer(addr);
-      setServers((prev) => [
+      const next = [
         { ...pinged, name: label, address: addr },
-        ...prev.filter((s) => s.address !== addr),
-      ]);
+        ...servers.filter((s) => s.address !== addr),
+      ];
+      setServers(next);
+      await tauriClient.saveInstanceServers(selectedInstance.id, next);
       setNewServerName('');
       setNewServerAddress('');
     } finally {
@@ -393,25 +596,49 @@ export const InstancesPage: React.FC = () => {
     }
   };
 
-  const modsFolderPath = selectedInstance
-    ? `${settings.data_root || 'mc-launcher'}\\instances\\${selectedInstance.id}\\.minecraft\\mods`
-    : '';
-
-  const handleCopyModsFolder = () => {
-    if (!modsFolderPath) return;
-    navigator.clipboard?.writeText(modsFolderPath).catch(() => {});
+  const handleCopyModsFolder = async () => {
+    if (!selectedInstance) return;
+    await tauriClient.openInstanceFolder(selectedInstance.id, 'mods');
     setCopiedFolder(true);
     setTimeout(() => setCopiedFolder(false), 1600);
   };
 
+  const handleScanMods = async () => {
+    if (!selectedInstance) return;
+    const report = await tauriClient.scanInstanceMods(selectedInstance.id);
+    setModScanReport(report);
+  };
+
+  const handleInstallFpsPreset = async () => {
+    if (!selectedInstance) return;
+    setInstallingPreset(true);
+    setActionMsg(null);
+    try {
+      const res = await tauriClient.installPerformancePreset(selectedInstance.id);
+      await loadInspectorData();
+      setActionMsg({
+        type: 'ok',
+        text:
+          language === 'vi'
+            ? `Đã cài ${res.length} mod tối ưu FPS cho "${selectedInstance.name}"!`
+            : `Installed ${res.length} FPS optimization mods for "${selectedInstance.name}"!`,
+      });
+    } catch (err) {
+      setActionMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setInstallingPreset(false);
+    }
+  };
+
   const resourceAndShaderItems = useMemo(
-    () =>
-      mods.filter((m) =>
-        /\.(zip)$/i.test(m.file_name) ||
-        m.file_name.toLowerCase().includes('shader') ||
-        m.file_name.toLowerCase().includes('faithful'),
-      ),
-    [mods],
+    () => [
+      ...resourcePacks.map((p) => ({ ...p, packType: 'resourcepacks' as const })),
+      ...shaderPacks.map((p) => ({ ...p, packType: 'shaderpacks' as const })),
+    ],
+    [resourcePacks, shaderPacks],
   );
 
   return (
@@ -488,6 +715,7 @@ export const InstancesPage: React.FC = () => {
                   interactive
                   padding="md"
                   onClick={() => selectInstance(inst.id)}
+                  data-context-instance-id={inst.id}
                   className="cursor-pointer flex flex-col gap-3"
                   style={{
                     borderColor: isSelected
@@ -592,7 +820,65 @@ export const InstancesPage: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  <TactileButton
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      setEditName(selectedInstance.name);
+                      setEditRamMb(selectedInstance.ram_mb);
+                      setEditJvmPreset(selectedInstance.jvm_preset);
+                      setEditOpen(true);
+                    }}
+                    icon={<Pencil className="h-3.5 w-3.5" />}
+                    title={language === 'vi' ? 'Chỉnh sửa Instance' : 'Edit Instance'}
+                  />
+                  <TactileButton
+                    variant="ghost"
+                    size="sm"
+                    onClick={async () => {
+                      try {
+                        const cloned = await duplicateInstance(selectedInstance.id);
+                        setActionMsg({
+                          type: 'ok',
+                          text:
+                            language === 'vi'
+                              ? `Đã nhân bản thành "${cloned.name}"!`
+                              : `Duplicated as "${cloned.name}"!`,
+                        });
+                      } catch (err) {
+                        setActionMsg({
+                          type: 'err',
+                          text: err instanceof Error ? err.message : String(err),
+                        });
+                      }
+                    }}
+                    icon={<Copy className="h-3.5 w-3.5" />}
+                    title={language === 'vi' ? 'Nhân bản Instance' : 'Duplicate Instance'}
+                  />
+                  <TactileButton
+                    variant="ghost"
+                    size="sm"
+                    onClick={async () => {
+                      try {
+                        const out = await tauriClient.exportInstanceMrpack(selectedInstance.id);
+                        setActionMsg({
+                          type: 'ok',
+                          text:
+                            language === 'vi'
+                              ? `Đã xuất gói .mrpack tại: ${out}`
+                              : `Exported .mrpack to: ${out}`,
+                        });
+                      } catch (err) {
+                        setActionMsg({
+                          type: 'err',
+                          text: err instanceof Error ? err.message : String(err),
+                        });
+                      }
+                    }}
+                    icon={<Download className="h-3.5 w-3.5" />}
+                    title={language === 'vi' ? 'Xuất .mrpack' : 'Export .mrpack'}
+                  />
                   <TactileButton
                     variant="secondary"
                     size="sm"
@@ -642,6 +928,11 @@ export const InstancesPage: React.FC = () => {
                       id: 'servers',
                       label: `${translate(language, 'instances.tabs.servers')} (${servers.length})`,
                       icon: Server,
+                    },
+                    {
+                      id: 'options',
+                      label: language === 'vi' ? 'Cài đặt Game (options.txt)' : 'Options.txt',
+                      icon: SlidersHorizontal,
                     },
                   ] as Array<{
                     id: InspectorTab;
@@ -696,6 +987,25 @@ export const InstancesPage: React.FC = () => {
                       </TactileButton>
 
                       <TactileButton
+                        variant="primary"
+                        size="sm"
+                        loading={installingPreset}
+                        onClick={handleInstallFpsPreset}
+                        icon={<Zap className="h-3.5 w-3.5" />}
+                      >
+                        {language === 'vi' ? '1-Click Tối ưu FPS' : '1-Click FPS Preset'}
+                      </TactileButton>
+
+                      <TactileButton
+                        variant="secondary"
+                        size="sm"
+                        onClick={handleScanMods}
+                        icon={<AlertTriangle className="h-3.5 w-3.5" />}
+                      >
+                        {language === 'vi' ? 'Quét Xung đột' : 'Scan Conflicts'}
+                      </TactileButton>
+
+                      <TactileButton
                         variant="ghost"
                         size="sm"
                         onClick={handleCopyModsFolder}
@@ -707,70 +1017,297 @@ export const InstancesPage: React.FC = () => {
                           )
                         }
                       >
-                        {copiedFolder
-                          ? language === 'vi'
-                            ? 'Đã chép đường dẫn'
-                            : 'Path Copied'
-                          : language === 'vi'
-                            ? 'Đường dẫn Mods'
-                            : 'Mods Folder Path'}
+                        {language === 'vi' ? 'Mở Thư mục Mods' : 'Open Mods Folder'}
                       </TactileButton>
                     </div>
                   </div>
 
-                  <div className="flex flex-col gap-2">
-                    {mods.map((mod) => (
-                      <div
-                        key={mod.file_name}
-                        className="ui-panel px-3.5 py-2.5 flex items-center justify-between gap-3"
-                        style={{ borderRadius: 'var(--ui-radius-control)' }}
-                      >
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span
-                              className="text-xs font-semibold truncate"
-                              style={{
-                                opacity: mod.enabled ? 1 : 0.55,
-                                textDecoration: mod.enabled
-                                  ? 'none'
-                                  : 'line-through',
-                              }}
-                            >
-                              {mod.file_name}
-                            </span>
-                            {mod.update_available && (
-                              <UiverseBadge tone="warning">
-                                Update: {mod.latest_version_id ?? 'New'}
-                              </UiverseBadge>
-                            )}
-                            {!mod.enabled && (
-                              <UiverseBadge tone="neutral">.disabled</UiverseBadge>
-                            )}
-                          </div>
-                          <div
-                            className="font-mono-tech text-[10px] mt-0.5"
-                            style={{ color: 'var(--ui-text-muted)' }}
-                          >
-                            {formatBytes(mod.size_bytes)} • SHA-1:{' '}
-                            {mod.sha1.slice(0, 10)}
-                          </div>
+                  {modScanReport && (
+                    <div
+                      className="ui-panel p-3 flex flex-col gap-2"
+                      style={{
+                        borderRadius: 'var(--ui-radius-control)',
+                        borderColor:
+                          modScanReport.issues.length > 0 ? 'var(--ui-warning)' : 'var(--ui-success)',
+                      }}
+                    >
+                      <div className="flex items-center justify-between text-xs font-bold">
+                        <span>
+                          {language === 'vi'
+                            ? `Đã quét ${modScanReport.total_mods} mod — Phát hiện ${modScanReport.issues.length} vấn đề`
+                            : `Scanned ${modScanReport.total_mods} mods — ${modScanReport.issues.length} issue(s) found`}
+                        </span>
+                        <button type="button" onClick={() => setModScanReport(null)}>×</button>
+                      </div>
+                      {modScanReport.issues.map((issue, idx) => (
+                        <div
+                          key={idx}
+                          className="text-xs px-2.5 py-1.5"
+                          style={{
+                            background: 'var(--ui-bg-surface)',
+                            color: issue.severity === 'error' ? 'var(--ui-danger)' : 'var(--ui-warning)',
+                            borderRadius: 'var(--ui-radius-control)',
+                          }}
+                        >
+                          {language === 'vi' ? issue.message_vi : issue.message_en}
                         </div>
+                      ))}
+                    </div>
+                  )}
 
-                        <UiverseToggle
-                          checked={mod.enabled}
-                          onChange={() => handleToggleMod(mod.file_name)}
+                  {/* Select All + Search + Bulk Mod Actions */}
+                  {mods.length > 0 && (
+                    <div
+                      className="ui-panel p-3 flex flex-col gap-2.5"
+                      style={{ borderRadius: 'var(--ui-radius-control)' }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label className="inline-flex items-center gap-2 text-xs font-semibold cursor-pointer select-none">
+                          <input
+                            id="instances-select-all-mods"
+                            name="selectAllMods"
+                            type="checkbox"
+                            checked={allFilteredSelected}
+                            onChange={handleToggleSelectAllMods}
+                            className="accent-[var(--ui-accent)] h-4 w-4 shrink-0"
+                          />
+                          <span>
+                            {language === 'vi'
+                              ? `Chọn tất cả (${selectedModFiles.length}/${filteredMods.length})`
+                              : `Select All (${selectedModFiles.length}/${filteredMods.length})`}
+                          </span>
+                        </label>
+
+                        <input
+                          id="instances-mod-search"
+                          name="modSearch"
+                          type="text"
+                          value={modSearchQuery}
+                          onChange={(e) => setModSearchQuery(e.target.value)}
+                          placeholder={
+                            language === 'vi'
+                              ? 'Tìm tên mod, tác giả hoặc .jar...'
+                              : 'Filter mods by name, author or .jar...'
+                          }
+                          aria-label={language === 'vi' ? 'Tìm mod đã cài' : 'Filter installed mods'}
+                          className="ui-input text-xs min-h-[34px] py-1 max-w-[260px]"
                         />
                       </div>
-                    ))}
 
-                    {mods.length === 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[var(--ui-border-color)]">
+                        {mods.some((m) => m.update_available) && (
+                          <TactileButton
+                            variant="primary"
+                            size="sm"
+                            loading={updatingMods}
+                            onClick={handleBulkUpdateMods}
+                            icon={<Download className="h-3.5 w-3.5" />}
+                          >
+                            {language === 'vi'
+                              ? `Cập nhật (${
+                                  selectedModFiles.length > 0
+                                    ? mods.filter(
+                                        (m) =>
+                                          m.update_available &&
+                                          selectedModFiles.includes(m.file_name),
+                                      ).length
+                                    : mods.filter((m) => m.update_available).length
+                                })`
+                              : `Update Outdated`}
+                          </TactileButton>
+                        )}
+
+                        <TactileButton
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => handleBulkSetModsEnabled(true)}
+                          icon={<Power className="h-3.5 w-3.5" />}
+                        >
+                          {language === 'vi'
+                            ? `Bật (${selectedModFiles.length > 0 ? selectedModFiles.length : filteredMods.length})`
+                            : `Enable (${selectedModFiles.length > 0 ? selectedModFiles.length : filteredMods.length})`}
+                        </TactileButton>
+
+                        <TactileButton
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => handleBulkSetModsEnabled(false)}
+                          icon={<PowerOff className="h-3.5 w-3.5" />}
+                        >
+                          {language === 'vi'
+                            ? `Tắt (${selectedModFiles.length > 0 ? selectedModFiles.length : filteredMods.length})`
+                            : `Disable (${selectedModFiles.length > 0 ? selectedModFiles.length : filteredMods.length})`}
+                        </TactileButton>
+
+                        {selectedModFiles.length > 0 &&
+                          (confirmBatchDelete ? (
+                            <TactileButton
+                              variant="danger"
+                              size="sm"
+                              onClick={handleBulkDeleteMods}
+                              icon={<Trash2 className="h-3.5 w-3.5" />}
+                            >
+                              {language === 'vi'
+                                ? `Xác nhận xóa ${selectedModFiles.length} mod?`
+                                : `Confirm Delete (${selectedModFiles.length})`}
+                            </TactileButton>
+                          ) : (
+                            <TactileButton
+                              variant="danger"
+                              size="sm"
+                              onClick={() => setConfirmBatchDelete(true)}
+                              icon={<Trash2 className="h-3.5 w-3.5" />}
+                            >
+                              {language === 'vi'
+                                ? `Xóa đã chọn (${selectedModFiles.length})`
+                                : `Delete (${selectedModFiles.length})`}
+                            </TactileButton>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="flex flex-col gap-2">
+                    {filteredMods.map((mod) => {
+                      const isChecked = selectedModFiles.includes(mod.file_name);
+                      const displayTitle = mod.display_name || mod.file_name;
+                      return (
+                        <div
+                          key={mod.file_name}
+                          className="ui-panel px-3.5 py-2.5 flex items-center justify-between gap-3 transition-colors"
+                          style={{
+                            borderRadius: 'var(--ui-radius-control)',
+                            borderColor: isChecked
+                              ? 'var(--ui-accent)'
+                              : undefined,
+                          }}
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <input
+                              id={`mod-check-${mod.file_name}`}
+                              name="selectedMods"
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => toggleModSelection(mod.file_name)}
+                              aria-label={`Select ${displayTitle}`}
+                              className="accent-[var(--ui-accent)] h-4 w-4 shrink-0 cursor-pointer"
+                            />
+
+                            {/* Extracted Mod Icon or Styled Fallback */}
+                            <div
+                              className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden"
+                              style={{
+                                borderRadius: 'var(--ui-radius-control)',
+                                border: '1px solid var(--ui-border-color)',
+                                background: 'var(--ui-bg-surface)',
+                                opacity: mod.enabled ? 1 : 0.55,
+                              }}
+                            >
+                              {mod.icon_data_url ? (
+                                <img
+                                  src={mod.icon_data_url}
+                                  alt={displayTitle}
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <Package
+                                  className="h-5 w-5"
+                                  style={{ color: 'var(--ui-accent)' }}
+                                />
+                              )}
+                            </div>
+
+                            <div className="min-w-0 flex-1">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span
+                                  className="text-xs font-bold truncate"
+                                  style={{
+                                    opacity: mod.enabled ? 1 : 0.55,
+                                    textDecoration: mod.enabled
+                                      ? 'none'
+                                      : 'line-through',
+                                  }}
+                                >
+                                  {displayTitle}
+                                </span>
+                                {mod.version && (
+                                  <UiverseBadge tone="secondary" className="text-[10px]">
+                                    v{mod.version}
+                                  </UiverseBadge>
+                                )}
+                                {mod.authors && mod.authors.length > 0 && (
+                                  <span
+                                    className="text-[10px] font-medium truncate max-w-[160px]"
+                                    style={{ color: 'var(--ui-text-secondary)' }}
+                                  >
+                                    by {mod.authors.join(', ')}
+                                  </span>
+                                )}
+                                {mod.update_available && (
+                                  <UiverseBadge tone="warning">
+                                    Update: {mod.latest_version_id ?? 'New'}
+                                  </UiverseBadge>
+                                )}
+                                {!mod.enabled && (
+                                  <UiverseBadge tone="neutral">.disabled</UiverseBadge>
+                                )}
+                              </div>
+
+                              {mod.description && (
+                                <p
+                                  className="text-[11px] truncate mt-0.5"
+                                  style={{ color: 'var(--ui-text-secondary)' }}
+                                >
+                                  {mod.description}
+                                </p>
+                              )}
+
+                              <div
+                                className="font-mono-tech text-[10px] mt-0.5 truncate"
+                                style={{ color: 'var(--ui-text-muted)' }}
+                              >
+                                {mod.file_name} • {formatBytes(mod.size_bytes)} • SHA-1:{' '}
+                                {mod.sha1.slice(0, 10)}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <UiverseToggle
+                              checked={mod.enabled}
+                              onChange={() => handleToggleMod(mod.file_name)}
+                            />
+                            <TactileButton
+                              variant="ghost"
+                              size="sm"
+                              onClick={async () => {
+                                await tauriClient.deleteInstanceContentFile(
+                                  selectedInstance.id,
+                                  'mods',
+                                  mod.file_name,
+                                );
+                                setMods((prev) => prev.filter((m) => m.file_name !== mod.file_name));
+                                setSelectedModFiles((prev) => prev.filter((f) => f !== mod.file_name));
+                              }}
+                              icon={<Trash2 className="h-3.5 w-3.5" />}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    {filteredMods.length === 0 && (
                       <div
                         className="text-xs text-center py-8"
                         style={{ color: 'var(--ui-text-muted)' }}
                       >
-                        {language === 'vi'
-                          ? 'Chưa có file mod (.jar) nào trong Instance này.'
-                          : 'No mod (.jar) files installed in this instance yet.'}
+                        {mods.length === 0
+                          ? language === 'vi'
+                            ? 'Chưa có file mod (.jar) nào trong Instance này.'
+                            : 'No mod (.jar) files installed in this instance yet.'
+                          : language === 'vi'
+                            ? 'Không có mod nào khớp với từ khóa tìm kiếm.'
+                            : 'No installed mods match the current search filter.'}
                       </div>
                     )}
                   </div>
@@ -821,7 +1358,11 @@ export const InstancesPage: React.FC = () => {
                             <div className="flex items-center gap-3 min-w-0">
                               {w.icon_base64 ? (
                                 <img
-                                  src={`data:image/png;base64,${w.icon_base64}`}
+                                  src={
+                                    w.icon_base64.startsWith('data:')
+                                      ? w.icon_base64
+                                      : `data:image/png;base64,${w.icon_base64}`
+                                  }
                                   alt={w.display_name}
                                   className="h-11 w-11 shrink-0 object-cover pixelated"
                                   style={{
@@ -903,6 +1444,58 @@ export const InstancesPage: React.FC = () => {
                           : 'No singleplayer worlds found in saves folder.'}
                       </div>
                     )}
+
+                    {worldBackups.length > 0 && (
+                      <div className="mt-2 pt-3 border-t border-[var(--ui-border-color)] flex flex-col gap-2">
+                        <div className="text-xs font-bold">
+                          {language === 'vi'
+                            ? `Bản sao lưu Thế giới (${worldBackups.length})`
+                            : `World Backups (${worldBackups.length})`}
+                        </div>
+                        {worldBackups.map((bk) => (
+                          <div
+                            key={bk.file_name}
+                            className="ui-panel px-3 py-2 flex items-center justify-between gap-2 text-xs"
+                            style={{ borderRadius: 'var(--ui-radius-control)' }}
+                          >
+                            <div className="min-w-0">
+                              <div className="font-mono-tech truncate">{bk.file_name}</div>
+                              <div className="text-[10px]" style={{ color: 'var(--ui-text-muted)' }}>
+                                {formatBytes(bk.size_bytes)}
+                              </div>
+                            </div>
+                            <TactileButton
+                              variant="secondary"
+                              size="sm"
+                              icon={<RotateCcw className="h-3 w-3" />}
+                              onClick={async () => {
+                                try {
+                                  await tauriClient.restoreInstanceWorld(
+                                    selectedInstance.id,
+                                    bk.file_name,
+                                  );
+                                  await loadInspectorData();
+                                  setActionMsg({
+                                    type: 'ok',
+                                    text:
+                                      language === 'vi'
+                                        ? `Đã khôi phục "${bk.file_name}"!`
+                                        : `Restored "${bk.file_name}"!`,
+                                  });
+                                } catch (err) {
+                                  setActionMsg({
+                                    type: 'err',
+                                    text: err instanceof Error ? err.message : String(err),
+                                  });
+                                }
+                              }}
+                            >
+                              {language === 'vi' ? 'Khôi phục' : 'Restore'}
+                            </TactileButton>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -923,8 +1516,8 @@ export const InstancesPage: React.FC = () => {
                         style={{ color: 'var(--ui-text-secondary)' }}
                       >
                         {language === 'vi'
-                          ? 'Tìm và cài đặt trực tiếp Resource Packs & Shaders từ Modrinth / CurseForge.'
-                          : 'Browse and install Resource Packs & Shaders directly from Modrinth / CurseForge.'}
+                          ? 'Tìm và cài đặt trực tiếp Resource Packs & Shaders từ Modrinth.'
+                          : 'Browse and install Resource Packs & Shaders directly from Modrinth.'}
                       </p>
                     </div>
                     <TactileButton
@@ -941,16 +1534,55 @@ export const InstancesPage: React.FC = () => {
                     <div className="flex flex-col gap-2">
                       {resourceAndShaderItems.map((pack) => (
                         <div
-                          key={pack.file_name}
-                          className="ui-panel px-3.5 py-2.5 flex items-center justify-between"
+                          key={`${pack.packType}-${pack.file_name}`}
+                          className="ui-panel px-3.5 py-2.5 flex items-center justify-between gap-3"
                           style={{ borderRadius: 'var(--ui-radius-control)' }}
                         >
-                          <span className="text-xs font-semibold">
-                            {pack.file_name}
-                          </span>
-                          <UiverseBadge tone="accent">
-                            {formatBytes(pack.size_bytes)}
-                          </UiverseBadge>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="text-xs font-semibold truncate"
+                                style={{
+                                  opacity: pack.enabled ? 1 : 0.55,
+                                  textDecoration: pack.enabled ? 'none' : 'line-through',
+                                }}
+                              >
+                                {pack.file_name}
+                              </span>
+                              <UiverseBadge tone={pack.packType === 'shaderpacks' ? 'secondary' : 'accent'}>
+                                {pack.packType === 'shaderpacks' ? 'Shader' : 'ResourcePack'}
+                              </UiverseBadge>
+                            </div>
+                            <div className="text-[10px] font-mono-tech" style={{ color: 'var(--ui-text-muted)' }}>
+                              {formatBytes(pack.size_bytes)}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <UiverseToggle
+                              checked={pack.enabled}
+                              onChange={async () => {
+                                await tauriClient.togglePackFile(
+                                  selectedInstance.id,
+                                  pack.packType,
+                                  pack.file_name,
+                                );
+                                await loadInspectorData();
+                              }}
+                            />
+                            <TactileButton
+                              variant="ghost"
+                              size="sm"
+                              onClick={async () => {
+                                await tauriClient.deleteInstanceContentFile(
+                                  selectedInstance.id,
+                                  pack.packType,
+                                  pack.file_name,
+                                );
+                                await loadInspectorData();
+                              }}
+                              icon={<Trash2 className="h-3.5 w-3.5" />}
+                            />
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -1080,7 +1712,7 @@ export const InstancesPage: React.FC = () => {
                               }}
                             />
                             <span className="text-sm font-bold truncate">
-                              {srv.name}
+                              <MinecraftText text={srv.name} />
                             </span>
                             <UiverseBadge tone="neutral">
                               {srv.address}
@@ -1096,12 +1728,9 @@ export const InstancesPage: React.FC = () => {
                             </UiverseBadge>
                           </div>
                           {srv.motd && (
-                            <p
-                              className="text-xs mt-1 truncate"
-                              style={{ color: 'var(--ui-text-secondary)' }}
-                            >
-                              {srv.motd}
-                            </p>
+                            <div className="mt-1.5">
+                              <MinecraftText text={srv.motd} plate />
+                            </div>
                           )}
                         </div>
 
@@ -1133,6 +1762,344 @@ export const InstancesPage: React.FC = () => {
                       </div>
                     ))}
                   </div>
+
+                  {/* Quick All-Versions Server Directory */}
+                  <div className="mt-2 pt-3 border-t border-[var(--ui-border-color)] flex flex-col gap-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold">
+                        {language === 'vi'
+                          ? `Danh bạ Máy chủ Nhanh (${CURATED_SERVERS.length} Server • Mọi phiên bản)`
+                          : `Quick Server Directory (${CURATED_SERVERS.length} Servers • All Versions)`}
+                      </span>
+                      <TactileButton
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => setActiveTab('servers')}
+                      >
+                        {language === 'vi' ? 'Mở trang Máy chủ →' : 'Open Server Page →'}
+                      </TactileButton>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                      {CURATED_SERVERS.map((srv) => (
+                        <div
+                          key={srv.id}
+                          className="ui-panel px-3 py-2 flex items-center justify-between gap-2"
+                          style={{ borderRadius: 'var(--ui-radius-control)' }}
+                        >
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="text-xs font-bold truncate">{srv.name}</span>
+                              <UiverseBadge tone={srv.authMode === 'cracked' ? 'success' : 'secondary'} className="text-[10px]">
+                                {srv.authMode === 'cracked' ? 'Offline OK' : 'Premium'}
+                              </UiverseBadge>
+                            </div>
+                            <div className="font-mono-tech text-[10px] truncate" style={{ color: 'var(--ui-accent)' }}>
+                              {srv.address} • {srv.versions.join(', ')}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1 shrink-0">
+                            <TactileButton
+                              variant="secondary"
+                              size="sm"
+                              onClick={async () => {
+                                try {
+                                  const merged = [
+                                    {
+                                      name: srv.name,
+                                      address: srv.address,
+                                      online: false,
+                                      players_online: 0,
+                                      players_max: 0,
+                                    },
+                                    ...servers.filter((s) => s.address.toLowerCase() !== srv.address.toLowerCase()),
+                                  ];
+                                  await tauriClient.saveInstanceServers(selectedInstance.id, merged);
+                                  setServers(merged);
+                                  setActionMsg({
+                                    type: 'ok',
+                                    text:
+                                      language === 'vi'
+                                        ? `Đã lưu máy chủ "${srv.name}" vào Instance!`
+                                        : `Saved server "${srv.name}" to instance!`,
+                                  });
+                                } catch (err) {
+                                  setActionMsg({
+                                    type: 'err',
+                                    text: err instanceof Error ? err.message : String(err),
+                                  });
+                                }
+                              }}
+                              icon={<Plus className="h-3 w-3" />}
+                            >
+                              {language === 'vi' ? 'Lưu' : 'Save'}
+                            </TactileButton>
+                            <TactileButton
+                              variant="primary"
+                              size="sm"
+                              disabled={!activeAccount}
+                              onClick={() =>
+                                launchInstance(selectedInstance.id, {
+                                  mode: 'multiplayer',
+                                  identifier: srv.address,
+                                })
+                              }
+                              icon={<Play className="h-3 w-3 fill-current" />}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* SUB-TAB 6: OPTIONS.TXT EDITOR */}
+              {inspectorTab === 'options' && mcOptions && (
+                <div className="flex flex-col gap-4">
+                  {/* 1-Click FPS / PvP Options Presets + Safe Restore */}
+                  <div
+                    className="ui-panel p-3.5 flex flex-col gap-2.5"
+                    style={{ borderRadius: 'var(--ui-radius-control)' }}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-xs font-bold flex items-center gap-1.5">
+                        <Zap className="h-3.5 w-3.5" style={{ color: 'var(--ui-accent)' }} />
+                        {language === 'vi'
+                          ? 'Preset tối ưu options.txt (Tự động sao lưu trước khi ghi)'
+                          : 'Pre-Launch options.txt FPS Presets (Auto-backup enabled)'}
+                      </span>
+                      {mcOptions.has_backup && (
+                        <TactileButton
+                          variant="secondary"
+                          size="sm"
+                          icon={<RotateCcw className="h-3.5 w-3.5" />}
+                          onClick={async () => {
+                            try {
+                              const restored = await tauriClient.restoreInstanceOptionsBackup(
+                                selectedInstance.id,
+                                'original',
+                              );
+                              setMcOptions(restored);
+                              setActionMsg({
+                                type: 'ok',
+                                text:
+                                  language === 'vi'
+                                    ? 'Đã khôi phục options.txt gốc thành công!'
+                                    : 'Restored original options.txt backup!',
+                              });
+                            } catch (err) {
+                              setActionMsg({
+                                type: 'err',
+                                text: err instanceof Error ? err.message : String(err),
+                              });
+                            }
+                          }}
+                        >
+                          {language === 'vi' ? 'Khôi phục options.txt gốc' : 'Restore Original'}
+                        </TactileButton>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {(
+                        [
+                          { id: 'Potato', label: 'Potato / Low-End' },
+                          { id: 'Balanced', label: 'Balanced' },
+                          { id: 'CompetitivePvp', label: 'Competitive PvP' },
+                        ] as Array<{ id: PerfPresetId; label: string }>
+                      ).map((p) => (
+                        <TactileButton
+                          key={p.id}
+                          variant="secondary"
+                          size="sm"
+                          fullWidth
+                          onClick={async () => {
+                            try {
+                              const updatedOpts = await tauriClient.applyInstanceOptionsPreset(
+                                selectedInstance.id,
+                                p.id,
+                              );
+                              setMcOptions(updatedOpts);
+                              setActionMsg({
+                                type: 'ok',
+                                text:
+                                  language === 'vi'
+                                    ? `Đã áp dụng preset "${p.label}" vào options.txt (đã sao lưu bản gốc, giữ nguyên Keybinds/FOV).`
+                                    : `Applied "${p.label}" preset to options.txt (original backed up, Keybinds/FOV preserved).`,
+                              });
+                            } catch (err) {
+                              setActionMsg({
+                                type: 'err',
+                                text: err instanceof Error ? err.message : String(err),
+                              });
+                            }
+                          }}
+                        >
+                          {p.label}
+                        </TactileButton>
+                      ))}
+                    </div>
+                    <UiverseToggle
+                      checked={selectedInstance.perf_config?.auto_tune_options_on_launch ?? false}
+                      onChange={async (checked) => {
+                        try {
+                          await updateInstance({
+                            instanceId: selectedInstance.id,
+                            autoTuneOptionsOnLaunch: checked,
+                          });
+                        } catch (err) {
+                          setActionMsg({
+                            type: 'err',
+                            text: err instanceof Error ? err.message : String(err),
+                          });
+                        }
+                      }}
+                      label={
+                        language === 'vi'
+                          ? 'Khóa cấu hình FPS (tự áp dụng lại preset trước mỗi lần chạy)'
+                          : 'Lock FPS options (re-apply active preset before each launch)'
+                      }
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <label className="ui-panel p-3 flex flex-col gap-1.5 text-xs" style={{ borderRadius: 'var(--ui-radius-control)' }}>
+                      <div className="flex justify-between font-semibold">
+                        <span>FOV</span>
+                        <span className="font-mono-tech">{mcOptions.fov}°</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={30}
+                        max={110}
+                        value={mcOptions.fov}
+                        onChange={(e) => setMcOptions({ ...mcOptions, fov: Number(e.target.value) })}
+                        className="ui-slider"
+                      />
+                    </label>
+
+                    <label className="ui-panel p-3 flex flex-col gap-1.5 text-xs" style={{ borderRadius: 'var(--ui-radius-control)' }}>
+                      <div className="flex justify-between font-semibold">
+                        <span>{language === 'vi' ? 'Độ sáng (Gamma / Fullbright)' : 'Brightness (Gamma)'}</span>
+                        <span className="font-mono-tech">{mcOptions.gamma.toFixed(1)}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={10}
+                        step={0.5}
+                        value={mcOptions.gamma}
+                        onChange={(e) => setMcOptions({ ...mcOptions, gamma: Number(e.target.value) })}
+                        className="ui-slider"
+                      />
+                    </label>
+
+                    <label className="ui-panel p-3 flex flex-col gap-1.5 text-xs" style={{ borderRadius: 'var(--ui-radius-control)' }}>
+                      <div className="flex justify-between font-semibold">
+                        <span>Render Distance</span>
+                        <span className="font-mono-tech">{mcOptions.render_distance} chunks</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={2}
+                        max={32}
+                        value={mcOptions.render_distance}
+                        onChange={(e) => setMcOptions({ ...mcOptions, render_distance: Number(e.target.value) })}
+                        className="ui-slider"
+                      />
+                    </label>
+
+                    <label className="ui-panel p-3 flex flex-col gap-1.5 text-xs" style={{ borderRadius: 'var(--ui-radius-control)' }}>
+                      <div className="flex justify-between font-semibold">
+                        <span>Max FPS</span>
+                        <span className="font-mono-tech">{mcOptions.max_fps >= 260 ? 'Unlimited' : mcOptions.max_fps}</span>
+                      </div>
+                      <input
+                        type="range"
+                        min={30}
+                        max={260}
+                        step={5}
+                        value={mcOptions.max_fps}
+                        onChange={(e) => setMcOptions({ ...mcOptions, max_fps: Number(e.target.value) })}
+                        className="ui-slider"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <UiverseToggle
+                      checked={mcOptions.vsync}
+                      onChange={(val) => setMcOptions({ ...mcOptions, vsync: val })}
+                      label="VSync"
+                    />
+                    <TactileButton
+                      variant="primary"
+                      size="sm"
+                      onClick={async () => {
+                        try {
+                          const saved = await tauriClient.writeInstanceOptions(selectedInstance.id, mcOptions);
+                          setMcOptions(saved);
+                          setActionMsg({
+                            type: 'ok',
+                            text: language === 'vi' ? 'Đã lưu options.txt!' : 'Saved options.txt!',
+                          });
+                        } catch (err) {
+                          setActionMsg({
+                            type: 'err',
+                            text: err instanceof Error ? err.message : String(err),
+                          });
+                        }
+                      }}
+                    >
+                      {language === 'vi' ? 'Lưu options.txt' : 'Save options.txt'}
+                    </TactileButton>
+                  </div>
+
+                  {instances.length > 1 && (
+                    <div className="ui-panel p-3 flex flex-wrap items-center justify-between gap-2 text-xs" style={{ borderRadius: 'var(--ui-radius-control)' }}>
+                      <span>
+                        {language === 'vi'
+                          ? `Sao chép Phím tắt (Keybinds) từ Instance khác (${mcOptions.keybind_count} phím hiện tại):`
+                          : `Copy Keybinds from another Instance (${mcOptions.keybind_count} current):`}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <UiverseSelect
+                          ariaLabel="Keybind Source Instance"
+                          value={keybindSourceId}
+                          onChange={setKeybindSourceId}
+                          placeholder={language === 'vi' ? '-- Chọn nguồn --' : '-- Select source --'}
+                          options={instances
+                            .filter((i) => i.id !== selectedInstance.id)
+                            .map((i) => ({ value: i.id, label: i.name }))}
+                          className="min-w-[160px]"
+                        />
+                        <TactileButton
+                          variant="secondary"
+                          size="sm"
+                          disabled={!keybindSourceId}
+                          onClick={async () => {
+                            try {
+                              const count = await tauriClient.copyInstanceKeybinds(keybindSourceId, selectedInstance.id);
+                              await loadInspectorData();
+                              setActionMsg({
+                                type: 'ok',
+                                text:
+                                  language === 'vi'
+                                    ? `Đã sao chép ${count} phím tắt sang ${selectedInstance.name}!`
+                                    : `Copied ${count} keybinds to ${selectedInstance.name}!`,
+                              });
+                            } catch (err) {
+                              setActionMsg({
+                                type: 'err',
+                                text: err instanceof Error ? err.message : String(err),
+                              });
+                            }
+                          }}
+                        >
+                          {language === 'vi' ? 'Chép Phím tắt' : 'Copy Keybinds'}
+                        </TactileButton>
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </>
@@ -1143,6 +2110,85 @@ export const InstancesPage: React.FC = () => {
           )}
         </UiverseCard>
       </div>
+
+      {/* Edit Instance Modal */}
+      {editOpen && selectedInstance && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ background: 'rgba(0, 0, 0, 0.65)', backdropFilter: 'blur(6px)' }}
+        >
+          <UiverseCard elevated padding="lg" className="w-full max-w-md flex flex-col gap-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-sm font-bold">
+                {language === 'vi' ? 'Chỉnh sửa Instance' : 'Edit Instance'}
+              </h2>
+              <button type="button" onClick={() => setEditOpen(false)} className="p-1 opacity-70 hover:opacity-100">
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <label className="flex flex-col gap-1 text-xs">
+              <span className="font-semibold">{translate(language, 'instances.instanceName')}</span>
+              <input
+                className="ui-input text-xs"
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-xs">
+              <div className="flex justify-between font-semibold">
+                <span>{translate(language, 'instances.ramMb')}</span>
+                <span className="font-mono-tech">{editRamMb} MB</span>
+              </div>
+              <input
+                type="range"
+                min={1024}
+                max={16384}
+                step={512}
+                value={editRamMb}
+                onChange={(e) => setEditRamMb(Number(e.target.value))}
+                className="ui-slider"
+              />
+            </label>
+            <div className="flex flex-col gap-1 text-xs">
+              <span className="font-semibold">{translate(language, 'instances.jvmPreset')}</span>
+              <UiverseSelect
+                ariaLabel="JVM Preset"
+                value={editJvmPreset}
+                onChange={(val) => setEditJvmPreset(val as JvmPreset)}
+                options={JVM_PRESETS.map((p) => ({ value: p, label: p }))}
+                className="w-full"
+              />
+            </div>
+            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--ui-border-color)]">
+              <TactileButton variant="ghost" size="sm" onClick={() => setEditOpen(false)}>
+                {language === 'vi' ? 'Hủy' : 'Cancel'}
+              </TactileButton>
+              <TactileButton
+                variant="primary"
+                size="sm"
+                onClick={async () => {
+                  try {
+                    await updateInstance({
+                      instanceId: selectedInstance.id,
+                      name: editName,
+                      ramMb: editRamMb,
+                      jvmPreset: editJvmPreset,
+                    });
+                    setEditOpen(false);
+                  } catch (err) {
+                    setActionMsg({
+                      type: 'err',
+                      text: err instanceof Error ? err.message : String(err),
+                    });
+                  }
+                }}
+              >
+                {language === 'vi' ? 'Lưu thay đổi' : 'Save Changes'}
+              </TactileButton>
+            </div>
+          </UiverseCard>
+        </div>
+      )}
 
       {/* Create Instance Modal */}
       {createOpen && (
@@ -1210,17 +2256,16 @@ export const InstancesPage: React.FC = () => {
                     ))}
                   </div>
                 </div>
-                <select
+                <UiverseSelect
+                  ariaLabel="Minecraft Version"
                   value={newMcVersion}
-                  onChange={(e) => setNewMcVersion(e.target.value)}
-                  className="ui-input text-xs font-mono-tech"
-                >
-                  {mcVersions.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.id} ({v.version_type})
-                    </option>
-                  ))}
-                </select>
+                  onChange={setNewMcVersion}
+                  options={mcVersions.map((v) => ({
+                    value: v.id,
+                    label: `${v.id} (${v.version_type})`,
+                  }))}
+                  className="w-full"
+                />
               </div>
 
               {/* Mod Loader Selection */}
@@ -1243,25 +2288,25 @@ export const InstancesPage: React.FC = () => {
               </div>
 
               {newLoader !== 'Vanilla' && (
-                <label className="flex flex-col gap-1 text-xs">
+                <div className="flex flex-col gap-1 text-xs">
                   <span className="font-semibold">
                     {translate(language, 'instances.loaderVersion')}
                   </span>
-                  <select
+                  <UiverseSelect
+                    ariaLabel="Loader Version"
                     value={newLoaderVersion}
-                    onChange={(e) => setNewLoaderVersion(e.target.value)}
-                    className="ui-input text-xs font-mono-tech"
-                  >
-                    {loaderVersions.map((lv) => (
-                      <option key={lv.version} value={lv.version}>
-                        {lv.version} {lv.stable ? '(Stable)' : '(Beta)'}
-                      </option>
-                    ))}
-                    {loaderVersions.length === 0 && (
-                      <option value="">Latest Compatible</option>
-                    )}
-                  </select>
-                </label>
+                    onChange={setNewLoaderVersion}
+                    options={
+                      loaderVersions.length > 0
+                        ? loaderVersions.map((lv) => ({
+                            value: lv.version,
+                            label: `${lv.version} ${lv.stable ? '(Stable)' : '(Beta)'}`,
+                          }))
+                        : [{ value: '', label: 'Latest Compatible' }]
+                    }
+                    className="w-full"
+                  />
+                </div>
               )}
 
               {/* RAM Slider */}
@@ -1284,22 +2329,18 @@ export const InstancesPage: React.FC = () => {
               </label>
 
               {/* JVM Optimizer Preset */}
-              <label className="flex flex-col gap-1 text-xs">
+              <div className="flex flex-col gap-1 text-xs">
                 <span className="font-semibold">
                   {translate(language, 'instances.jvmPreset')}
                 </span>
-                <select
+                <UiverseSelect
+                  ariaLabel="Create Instance JVM Preset"
                   value={newJvmPreset}
-                  onChange={(e) => setNewJvmPreset(e.target.value as JvmPreset)}
-                  className="ui-input text-xs"
-                >
-                  {JVM_PRESETS.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  onChange={(val) => setNewJvmPreset(val as JvmPreset)}
+                  options={JVM_PRESETS.map((p) => ({ value: p, label: p }))}
+                  className="w-full"
+                />
+              </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-[var(--ui-border-color)]">
                 <TactileButton

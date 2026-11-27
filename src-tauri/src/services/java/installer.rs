@@ -5,6 +5,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::error::{AppError, AppResult};
+use crate::models::performance::JavaVendorSource;
 use crate::models::settings::JavaInstallation;
 use crate::services::java::detector::inspect_java_executable;
 
@@ -132,7 +133,7 @@ pub async fn download_adoptium_jre(
     );
 
     let client = reqwest::Client::builder()
-        .user_agent("MC-Launcher/0.1.0")
+        .user_agent(concat!("MC-Launcher/", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(300))
         .build()?;
 
@@ -223,5 +224,118 @@ pub async fn download_adoptium_jre(
         arch: "x64".to_string(),
         vendor: "Eclipse Adoptium".to_string(),
         is_managed: true,
+        supports_zgc: major_version >= 21,
+        supports_shenandoah: false,
+    })
+}
+
+#[derive(Deserialize, Debug)]
+struct ZuluPackage {
+    name: Option<String>,
+    download_url: String,
+    sha256_hash: Option<String>,
+}
+
+/// Downloads a managed JRE from the requested vendor (`Adoptium` or `AzulZulu`),
+/// falling back cleanly to Adoptium if Zulu has no matching Windows x64 package.
+pub async fn download_jre_for_vendor(
+    data_root: &Path,
+    major_version: u32,
+    vendor: JavaVendorSource,
+) -> AppResult<JavaInstallation> {
+    if vendor == JavaVendorSource::Adoptium {
+        return download_adoptium_jre(data_root, major_version).await;
+    }
+
+    match download_zulu_jre(data_root, major_version).await {
+        Ok(inst) => Ok(inst),
+        Err(_) => download_adoptium_jre(data_root, major_version).await,
+    }
+}
+
+async fn download_zulu_jre(data_root: &Path, major_version: u32) -> AppResult<JavaInstallation> {
+    let api_url = format!(
+        "https://api.azul.com/metadata/v1/zulu/packages/?java_version={}&os=windows&arch=x86&hw_bitness=64&archive_type=zip&java_package_type=jre&latest=true&release_status=ga&availability_types=CA",
+        major_version
+    );
+
+    let client = reqwest::Client::builder()
+        .user_agent(concat!("MC-Launcher/", env!("CARGO_PKG_VERSION")))
+        .timeout(std::time::Duration::from_secs(300))
+        .build()?;
+
+    let packages: Vec<ZuluPackage> = client
+        .get(&api_url)
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+
+    let pkg = packages
+        .into_iter()
+        .find(|p| !p.download_url.trim().is_empty())
+        .ok_or_else(|| {
+            AppError::from(format!(
+                "No Azul Zulu Windows x64 JRE found for Java {}",
+                major_version
+            ))
+        })?;
+
+    let runtimes_dir = data_root.join("shared").join("runtimes");
+    std::fs::create_dir_all(&runtimes_dir)?;
+    let install_dir = runtimes_dir.join(format!("zulu-java-{}", major_version));
+    let zip_name = pkg
+        .name
+        .unwrap_or_else(|| format!("zulu-jre-{}.zip", major_version));
+    let tmp_zip = runtimes_dir.join(format!("{}.tmp.zip", zip_name));
+
+    let bytes = client
+        .get(&pkg.download_url)
+        .send()
+        .await?
+        .error_for_status()?
+        .bytes()
+        .await?;
+
+    if let Some(expected_sha256) = pkg.sha256_hash {
+        let actual = hex::encode(Sha256::digest(&bytes));
+        if !actual.eq_ignore_ascii_case(expected_sha256.trim()) {
+            return Err(AppError::from(format!(
+                "Azul Zulu JRE SHA-256 mismatch: expected {}, got {}",
+                expected_sha256, actual
+            )));
+        }
+    }
+
+    std::fs::write(&tmp_zip, &bytes)?;
+    let zip_clone = tmp_zip.clone();
+    let dest_clone = install_dir.clone();
+    let extract_res = tokio::task::spawn_blocking(move || extract_jre_zip(&zip_clone, &dest_clone))
+        .await
+        .map_err(|e| AppError::from(format!("Zulu JRE extraction task panicked: {}", e)))?;
+    let _ = std::fs::remove_file(&tmp_zip);
+    extract_res?;
+
+    let javaw_path = find_javaw_recursive(&install_dir, 0).ok_or_else(|| {
+        AppError::from(format!(
+            "Extracted Azul Zulu JRE to {:?} but could not locate javaw.exe",
+            install_dir
+        ))
+    })?;
+
+    if let Some(info) = inspect_java_executable(&javaw_path, true) {
+        return Ok(info);
+    }
+
+    Ok(JavaInstallation {
+        path: javaw_path.to_string_lossy().to_string(),
+        version: format!("{}.0", major_version),
+        major_version,
+        arch: "x64".to_string(),
+        vendor: "Azul Zulu".to_string(),
+        is_managed: true,
+        supports_zgc: major_version >= 21,
+        supports_shenandoah: major_version >= 17,
     })
 }

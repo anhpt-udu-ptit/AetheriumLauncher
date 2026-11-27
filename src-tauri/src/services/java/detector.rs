@@ -240,13 +240,29 @@ pub(crate) fn inspect_java_executable(
         return None;
     }
 
+    let arch_str = parsed_arch.unwrap_or_else(|| "x64".to_string());
+    let vendor_str = parsed_vendor.unwrap_or_else(|| "OpenJDK".to_string());
+    let vendor_lower = vendor_str.to_ascii_lowercase();
+    let supports_zgc = major_version >= 21 && arch_str == "x64";
+    // Eclipse Adoptium Windows builds typically exclude Shenandoah; Zulu/Corretto/Liberica/RedHat include it on 17+.
+    let supports_shenandoah = major_version >= 17
+        && arch_str == "x64"
+        && (vendor_lower.contains("zulu")
+            || vendor_lower.contains("azul")
+            || vendor_lower.contains("corretto")
+            || vendor_lower.contains("amazon")
+            || vendor_lower.contains("liberica")
+            || vendor_lower.contains("red hat"));
+
     Some(JavaInstallation {
         path: preferred_launch.to_string_lossy().to_string(),
         version,
         major_version,
-        arch: parsed_arch.unwrap_or_else(|| "x64".to_string()),
-        vendor: parsed_vendor.unwrap_or_else(|| "OpenJDK".to_string()),
+        arch: arch_str,
+        vendor: vendor_str,
         is_managed,
+        supports_zgc,
+        supports_shenandoah,
     })
 }
 

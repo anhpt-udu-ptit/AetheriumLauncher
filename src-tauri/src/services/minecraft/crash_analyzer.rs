@@ -23,6 +23,35 @@ pub fn analyze_crash_log(
     let offending_mods = extract_offending_mods(lines);
     let raw_excerpt = extract_raw_excerpt(lines);
 
+    // 0. JVM / GC Flag Error (triggers Safe Fallback Mode on next launch)
+    if lower.contains("unrecognized vm option")
+        || lower.contains("unrecognized option:")
+        || lower.contains("conflicting collector combinations")
+        || lower.contains("could not create the java virtual machine")
+        || lower.contains("error occurred during initialization of vm")
+        || lower.contains("improperly specified vm option")
+        || lower.contains("invalid initial heap size")
+        || lower.contains("could not reserve enough space")
+    {
+        return CrashAnalysisReport {
+            error_code: exit_code,
+            category: "JVM_FLAG_ERROR".to_string(),
+            summary_vi: "Lỗi cờ JVM/GC hoặc cấu hình bộ nhớ không tương thích với phiên bản Java hiện tại. Chế độ An toàn (Safe Fallback) đã được kích hoạt cho lần chạy tiếp theo.".to_string(),
+            summary_en: "Incompatible JVM/GC flag or heap configuration detected. Safe Fallback Mode has been armed for the next launch.".to_string(),
+            causes: vec![
+                "JVM rejected one or more GC/VM options or failed to reserve initial heap space".to_string(),
+                "Experimental flag incompatible with the selected Java build or conflicting collector flags".to_string(),
+            ],
+            recommendations: vec![
+                "Nhấn CHƠI lại — Launcher sẽ tự động dùng Safe Fallback Mode (G1GC tiêu chuẩn) / Press PLAY again to launch automatically in Safe Fallback Mode.".to_string(),
+                "Kiểm tra lại Custom JVM Args hoặc chuyển sang Preset 'PvpLowLatency' / 'Standard' / Review Custom JVM Args or switch to PvpLowLatency / Standard preset.".to_string(),
+            ],
+            offending_mods,
+            raw_excerpt,
+            is_jvm_or_early_crash: true,
+        };
+    }
+
     // 1. Java class version mismatch (UnsupportedClassVersionError)
     if lower.contains("unsupportedclassversionerror")
         || lower.contains("compiled by a more recent version of the java runtime")
@@ -63,6 +92,7 @@ pub fn analyze_crash_log(
             ],
             offending_mods,
             raw_excerpt,
+            is_jvm_or_early_crash: false,
         };
     }
 
@@ -88,6 +118,7 @@ pub fn analyze_crash_log(
             ],
             offending_mods,
             raw_excerpt,
+            is_jvm_or_early_crash: false,
         };
     }
 
@@ -113,6 +144,7 @@ pub fn analyze_crash_log(
             ],
             offending_mods,
             raw_excerpt,
+            is_jvm_or_early_crash: false,
         };
     }
 
@@ -134,11 +166,12 @@ pub fn analyze_crash_log(
                 "A required library mod (e.g., Fabric API, Architectury, GeckoLib, Kotlin) is missing or outdated".to_string(),
             ],
             recommendations: vec![
-                "Tìm và cài mod phụ thuộc còn thiếu trên tab Modrinth/CurseForge / Install the required dependency mod from Content Browser.".to_string(),
+                "Tìm và cài mod phụ thuộc còn thiếu trên tab Modrinth / Install the required dependency mod from Content Browser.".to_string(),
                 "Đảm bảo mọi file .jar trong thư mục mods đúng với Loader (Fabric/Forge/NeoForge/Quilt) và phiên bản MC / Verify all mods match the instance loader and MC version.".to_string(),
             ],
             offending_mods,
             raw_excerpt,
+            is_jvm_or_early_crash: false,
         };
     }
 
@@ -166,6 +199,7 @@ pub fn analyze_crash_log(
             ],
             offending_mods,
             raw_excerpt,
+            is_jvm_or_early_crash: false,
         };
     }
 
@@ -179,6 +213,7 @@ pub fn analyze_crash_log(
             recommendations: vec![],
             offending_mods,
             raw_excerpt,
+            is_jvm_or_early_crash: false,
         };
     }
 
@@ -200,6 +235,7 @@ pub fn analyze_crash_log(
         ],
         offending_mods,
         raw_excerpt,
+        is_jvm_or_early_crash: false,
     }
 }
 
@@ -357,5 +393,16 @@ mod tests {
         ];
         let report = analyze_crash_log(1, &logs, &PathBuf::from("nonexistent"));
         assert_eq!(report.category, "MOD_DEPENDENCY_ERROR");
+    }
+
+    #[test]
+    fn test_jvm_flag_error_detection() {
+        let logs = vec![
+            "Unrecognized VM option 'ZGenerational'".to_string(),
+            "Error: Could not create the Java Virtual Machine.".to_string(),
+        ];
+        let report = analyze_crash_log(1, &logs, &PathBuf::from("nonexistent"));
+        assert_eq!(report.category, "JVM_FLAG_ERROR");
+        assert!(report.is_jvm_or_early_crash);
     }
 }

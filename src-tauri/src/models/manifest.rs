@@ -36,4 +36,6 @@ pub struct CrashAnalysisReport {
     pub recommendations: Vec<String>,
     pub offending_mods: Vec<String>,
     pub raw_excerpt: String,
+    #[serde(default)]
+    pub is_jvm_or_early_crash: bool,
 }

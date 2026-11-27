@@ -5,6 +5,7 @@
 
 :root,
 :root[data-ui-kit="overworld-rpg"] {
+  color-scheme: dark;
   /* 1. OVERWORLD UI Kit (16-Bit Pixel RPG — Dark Dungeon) */
   --ui-bg-canvas: #14161D;
   --ui-bg-surface: #1E222D;
@@ -46,6 +47,7 @@
 }
 
 :root[data-ui-kit="overworld-parchment"] {
+  color-scheme: light;
   /* 2. OVERWORLD UI Kit (Warm Parchment Cartography) */
   --ui-bg-canvas: #EAE0C8;
   --ui-bg-surface: #F4EBD0;
@@ -87,6 +89,7 @@
 }
 
 :root[data-ui-kit="aether-pearl"] {
+  color-scheme: light;
   /* 3. Aether UI Kit (bad-dodo-83-64e996bc — Apple Optical Frosted Pearl) */
   --ui-bg-canvas: #EEF0F6;
   --ui-bg-surface: rgba(255, 255, 255, 0.78);
@@ -129,6 +132,7 @@
 }
 
 :root[data-ui-kit="aether-prismatic"] {
+  color-scheme: dark;
   /* 4. Aether Dark UI Kit (Brutalist Grid + Prismatic Chromatic Glass) */
   --ui-bg-canvas: #08090C;
   --ui-bg-surface: rgba(16, 18, 24, 0.84);
@@ -171,6 +175,7 @@
 }
 
 :root[data-ui-kit="tessera-isometric"] {
+  color-scheme: dark;
   /* 5. Tessera UI Kit (Deep Forest + Vivid Chartreuse Isometric Block) */
   --ui-bg-canvas: #09130F;
   --ui-bg-surface: #102019;
@@ -214,6 +219,7 @@
 }
 
 :root[data-ui-kit="savepoint-obsidian"] {
+  color-scheme: dark;
   /* 6. Savepoint & Nightdesk UI Kit (Pitch-Black Archive & Precision HUD) */
   --ui-bg-canvas: #050507;
   --ui-bg-surface: #0D0E12;
@@ -535,4 +541,60 @@
 [data-ui-kit="overworld-rpg"] .pixelated,
 [data-ui-kit="overworld-parchment"] .pixelated {
   image-rendering: pixelated;
+}
+
+/* Native select/option fallback synchronized with active theme tokens */
+select.ui-input,
+select.ui-input option,
+select.ui-input optgroup {
+  background-color: var(--ui-bg-elevated);
+  color: var(--ui-text-primary);
+}
+
+select.ui-input option:checked,
+select.ui-input option:hover {
+  background-color: var(--ui-accent);
+  color: var(--ui-accent-contrast);
+}
+
+/* Right-side scrollbars synced with active UI kit */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-border-strong) var(--ui-bg-surface);
+}
+
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+*::-webkit-scrollbar-track {
+  background: var(--ui-bg-canvas);
+  border-radius: var(--ui-radius-pill);
+}
+
+*::-webkit-scrollbar-thumb {
+  background: var(--ui-border-color);
+  border: 2px solid var(--ui-bg-canvas);
+  border-radius: var(--ui-radius-pill);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--ui-accent);
+}
+
+/* Launcher Hibernation Mode — shed GPU compositing, blur & animations while Minecraft runs */
+:root[data-hibernating="true"] {
+  --ui-backdrop-blur: none !important;
+  --ui-glow-accent: none !important;
+}
+
+:root[data-hibernating="true"] *,
+:root[data-hibernating="true"] *::before,
+:root[data-hibernating="true"] *::after {
+  animation-duration: 0s !important;
+  animation-play-state: paused !important;
+  transition-duration: 0s !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }

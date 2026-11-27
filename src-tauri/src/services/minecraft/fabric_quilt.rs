@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::error::{AppError, AppResult};
 use crate::models::instance::ModLoaderType;
 use crate::models::manifest::LoaderVersionEntry;
-use crate::services::downloader::{DownloadEngine, DownloadItem};
+use crate::services::downloader::{shared_http_client, DownloadEngine, DownloadItem};
 use crate::services::minecraft::vanilla::{collect_library_downloads, ensure_vanilla_installed};
 
 #[derive(Deserialize, Debug)]
@@ -18,13 +18,6 @@ struct MetaLoaderEntry {
 struct MetaLoaderVersion {
     version: String,
     stable: Option<bool>,
-}
-
-fn build_client() -> AppResult<reqwest::Client> {
-    Ok(reqwest::Client::builder()
-        .user_agent("MC-Launcher/0.1.0")
-        .timeout(std::time::Duration::from_secs(30))
-        .build()?)
 }
 
 /// Fetches available Fabric or Quilt loader versions for a given Minecraft version.
@@ -46,7 +39,7 @@ pub async fn fetch_loader_versions(
         }
     };
 
-    let client = build_client()?;
+    let client = shared_http_client();
     let resp = client.get(&url).send().await?;
     if !resp.status().is_success() {
         let body = resp.text().await.unwrap_or_default();
@@ -98,7 +91,7 @@ pub async fn install_fabric_or_quilt(
         }
     };
 
-    let client = build_client()?;
+    let client = shared_http_client();
     let profile_json: Value = client
         .get(&profile_url)
         .send()

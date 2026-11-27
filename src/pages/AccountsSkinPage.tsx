@@ -534,10 +534,12 @@ export const AccountsSkinPage: React.FC = () => {
             {authTab === 'offline' && (
               <form onSubmit={handleCreateOffline} className="flex flex-col gap-4">
                 <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold">
+                  <label htmlFor="offline-username-input" className="text-xs font-semibold">
                     {language === 'vi' ? 'Tên người chơi' : 'Player Username'}
                   </label>
                   <input
+                    id="offline-username-input"
+                    name="offlineUsername"
                     type="text"
                     required
                     maxLength={16}
@@ -906,6 +908,8 @@ export const AccountsSkinPage: React.FC = () => {
             </div>
             <div className="flex items-center gap-2">
               <input
+                id="accounts-mojang-clone"
+                name="mojangCloneName"
                 type="text"
                 value={mojangCloneName}
                 onChange={(e) => setMojangCloneName(e.target.value)}
@@ -913,6 +917,7 @@ export const AccountsSkinPage: React.FC = () => {
                   if (e.key === 'Enter') handleCloneMojang();
                 }}
                 placeholder={translate(language, 'accounts.clonePlaceholder')}
+                aria-label={translate(language, 'accounts.clonePlaceholder')}
                 className="ui-input text-xs flex-1"
               />
               <TactileButton

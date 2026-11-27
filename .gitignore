@@ -25,6 +25,8 @@ lerna-debug.log*
 !.env.example
 *.pem
 *.key
+certs/
+scratch/
 
 # Editor & OS files
 .vscode/

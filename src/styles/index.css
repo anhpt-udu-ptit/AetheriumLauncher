@@ -21,26 +21,6 @@
 
   * {
     box-sizing: border-box;
-    scrollbar-width: thin;
-    scrollbar-color: var(--ui-border-color) transparent;
-  }
-
-  *::-webkit-scrollbar {
-    width: 7px;
-    height: 7px;
-  }
-
-  *::-webkit-scrollbar-track {
-    background: transparent;
-  }
-
-  *::-webkit-scrollbar-thumb {
-    background: var(--ui-border-color);
-    border-radius: var(--ui-radius-pill);
-  }
-
-  *::-webkit-scrollbar-thumb:hover {
-    background: var(--ui-accent);
   }
 }
 

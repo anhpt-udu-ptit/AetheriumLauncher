@@ -7,6 +7,7 @@ import {
   WalkingAnimation,
 } from 'skinview3d';
 import type { SkinVariant } from '../../types';
+import { useLauncherStore } from '../../store/useLauncherStore';
 
 export interface SkinViewer3DProps {
   skinUrl?: string;
@@ -445,6 +446,19 @@ export const SkinViewer3D: React.FC<SkinViewer3DProps> = ({
     if (!viewer) return;
     viewer.autoRotate = autoRotate;
   }, [autoRotate]);
+
+  const isHibernating = useLauncherStore((s) => s.isHibernating);
+  useEffect(() => {
+    const syncPause = () => {
+      const viewer = viewerRef.current;
+      if (!viewer) return;
+      const hidden = typeof document !== 'undefined' && document.hidden;
+      viewer.renderPaused = isHibernating || hidden;
+    };
+    syncPause();
+    document.addEventListener('visibilitychange', syncPause);
+    return () => document.removeEventListener('visibilitychange', syncPause);
+  }, [isHibernating]);
 
   if (webglUnavailable) {
     return (

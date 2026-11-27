@@ -8,6 +8,8 @@
   "nav": {
     "dashboard": "Trang chủ",
     "instances": "Instances",
+    "servers": "Máy chủ",
+    "mcTools": "MC Tools Studio",
     "content": "Mods & Nội dung",
     "accounts": "Tài khoản & Skin",
     "console": "Console & Crash",
@@ -73,14 +75,14 @@
   },
   "content": {
     "title": "Trình duyệt Mod, Modpack & Shader",
-    "searchPlaceholder": "Tìm kiếm trên Modrinth hoặc CurseForge...",
+    "searchPlaceholder": "Tìm kiếm trên Modrinth...",
     "source": "Nguồn",
     "category": "Loại",
     "targetInstance": "Cài vào Instance",
     "install": "Cài đặt",
     "installed": "Đã cài",
     "batchUpdate": "Kiểm tra & Cập nhật Hàng loạt",
-    "curseforgeKeyHint": "CurseForge yêu cầu API key trong Cài đặt. Modrinth hoạt động miễn phí không cần key."
+    "curseforgeKeyHint": "Modrinth hoạt động miễn phí không cần API key."
   },
   "accounts": {
     "title": "Tài khoản & Studio Skin 3D",

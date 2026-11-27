@@ -1,12 +1,12 @@
 use std::fs::File;
-use std::io;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use zip::write::SimpleFileOptions;
 
 use crate::error::{AppError, AppResult};
-use crate::models::instance::WorldInfo;
+use crate::models::instance::{WorldBackupInfo, WorldInfo};
 
 fn saves_dir(instance_dir: &Path) -> PathBuf {
     instance_dir.join(".minecraft").join("saves")
@@ -192,11 +192,27 @@ pub fn restore_world_backup(instance_dir: &Path, backup_zip_path: &Path) -> AppR
     let saves = saves_dir(instance_dir);
     std::fs::create_dir_all(&saves)?;
 
-    let fallback_folder = backup_zip_path
+    let fallback_raw = backup_zip_path
         .file_stem()
         .and_then(|s| s.to_str())
-        .unwrap_or("restored_world")
+        .unwrap_or("restored_world");
+    let fallback_folder: String = fallback_raw
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ' ') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>()
+        .trim()
         .to_string();
+    let fallback_folder = if fallback_folder.is_empty() {
+        "restored_world".to_string()
+    } else {
+        fallback_folder
+    };
 
     let extract_root = if has_root_level_dat {
         saves.join(&fallback_folder)
@@ -205,8 +221,12 @@ pub fn restore_world_backup(instance_dir: &Path, backup_zip_path: &Path) -> AppR
     };
     std::fs::create_dir_all(&extract_root)?;
 
+    const MAX_WORLD_ENTRY_BYTES: u64 = 256 * 1024 * 1024;
+    const MAX_WORLD_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
+    let mut total_extracted: u64 = 0;
+
     for i in 0..archive.len() {
-        let mut entry = archive.by_index(i)?;
+        let entry = archive.by_index(i)?;
         let Some(enclosed) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
             continue;
         };
@@ -218,9 +238,96 @@ pub fn restore_world_backup(instance_dir: &Path, backup_zip_path: &Path) -> AppR
                 std::fs::create_dir_all(parent)?;
             }
             let mut out = File::create(&dest_path)?;
-            io::copy(&mut entry, &mut out)?;
+            let copied = io::copy(&mut entry.take(MAX_WORLD_ENTRY_BYTES + 1), &mut out)?;
+            if copied > MAX_WORLD_ENTRY_BYTES {
+                drop(out);
+                let _ = std::fs::remove_file(&dest_path);
+                return Err(AppError::from(format!(
+                    "World backup entry '{}' exceeds 256 MB safety limit",
+                    enclosed.display()
+                )));
+            }
+            total_extracted = total_extracted.saturating_add(copied);
+            if total_extracted > MAX_WORLD_TOTAL_BYTES {
+                return Err(AppError::from(
+                    "World backup archive exceeds 1 GB uncompressed safety limit",
+                ));
+            }
         }
     }
 
     Ok(())
+}
+
+/// Lists all `.zip` world backups in `instances/{id}/backups/`.
+/// If `world_folder` is provided, filters backups matching that world prefix.
+pub fn list_world_backups(
+    instance_dir: &Path,
+    world_folder: Option<&str>,
+) -> AppResult<Vec<WorldBackupInfo>> {
+    let backups_dir = instance_dir.join("backups");
+    if !backups_dir.is_dir() {
+        return Ok(Vec::new());
+    }
+
+    let prefix = world_folder.map(|w| {
+        let safe: String = w
+            .trim()
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        format!("{}_", safe)
+    });
+
+    let mut items = Vec::new();
+    for entry in std::fs::read_dir(&backups_dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let file_name = entry.file_name().to_string_lossy().to_string();
+        if !file_name.to_ascii_lowercase().ends_with(".zip") {
+            continue;
+        }
+        if let Some(ref pfx) = prefix {
+            if !file_name.starts_with(pfx) {
+                continue;
+            }
+        }
+        let meta = entry.metadata()?;
+        let created_at = meta
+            .modified()
+            .map(format_system_time)
+            .unwrap_or_else(|_| chrono::Utc::now().to_rfc3339());
+        items.push(WorldBackupInfo {
+            file_name,
+            file_path: path.to_string_lossy().to_string(),
+            size_bytes: meta.len(),
+            created_at,
+        });
+    }
+
+    items.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+    Ok(items)
+}
+
+/// Restores a world backup by file name inside `instances/{id}/backups/`.
+pub fn restore_world_backup_by_name(instance_dir: &Path, backup_file_name: &str) -> AppResult<()> {
+    let trimmed = backup_file_name.trim();
+    if trimmed.is_empty()
+        || trimmed.contains("..")
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+    {
+        return Err(AppError::from("Invalid backup file name"));
+    }
+    let backup_zip_path = instance_dir.join("backups").join(trimmed);
+    restore_world_backup(instance_dir, &backup_zip_path)
 }

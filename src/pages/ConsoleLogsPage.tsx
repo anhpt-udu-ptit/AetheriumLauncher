@@ -51,6 +51,9 @@ export const ConsoleLogsPage: React.FC = () => {
   const clearLogs = useLauncherStore((s) => s.clearLogs);
   const simulateCrashTest = useLauncherStore((s) => s.simulateCrashTest);
   const selectedInstanceId = useLauncherStore((s) => s.selectedInstanceId);
+  const instances = useLauncherStore((s) => s.instances);
+  const updateInstance = useLauncherStore((s) => s.updateInstance);
+  const clearSafeFallback = useLauncherStore((s) => s.clearSafeFallback);
   const settings = useLauncherStore((s) => s.settings);
   const updateSettings = useLauncherStore((s) => s.updateSettings);
   const installJava = useLauncherStore((s) => s.installJava);
@@ -116,6 +119,8 @@ export const ConsoleLogsPage: React.FC = () => {
         logs,
       );
       setManualReport(report);
+    } catch (err) {
+      setActionStatus(err instanceof Error ? err.message : String(err));
     } finally {
       setAnalyzing(false);
     }
@@ -143,12 +148,38 @@ export const ConsoleLogsPage: React.FC = () => {
 
     if (category === 'OUT_OF_MEMORY') {
       const nextRam = Math.min(32768, Math.max(6144, settings.default_ram_mb + 2048));
-      await updateSettings({ default_ram_mb: nextRam });
-      setActionStatus(
-        language === 'vi'
-          ? `Đã tăng RAM mặc định lên ${nextRam} MB.`
-          : `Increased default RAM allocation to ${nextRam} MB.`,
-      );
+      try {
+        await updateSettings({ default_ram_mb: nextRam });
+        setActionStatus(
+          language === 'vi'
+            ? `Đã tăng RAM mặc định lên ${nextRam} MB.`
+            : `Increased default RAM allocation to ${nextRam} MB.`,
+        );
+      } catch (err) {
+        setActionStatus(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
+
+    if (category === 'JVM_FLAG_ERROR') {
+      const targetInst = instances.find((i) => i.id === selectedInstanceId) ?? instances[0];
+      if (targetInst) {
+        try {
+          await updateInstance({
+            instanceId: targetInst.id,
+            jvmPreset: 'PvpLowLatency',
+            customJvmArgs: [],
+          });
+          await clearSafeFallback(targetInst.id);
+          setActionStatus(
+            language === 'vi'
+              ? `Đã đặt lại cờ JVM của "${targetInst.name}" về PvpLowLatency và xóa Custom Args xung đột.`
+              : `Reset "${targetInst.name}" JVM preset to PvpLowLatency and cleared conflicting custom args.`,
+          );
+        } catch (err) {
+          setActionStatus(err instanceof Error ? err.message : String(err));
+        }
+      }
       return;
     }
 
@@ -246,7 +277,10 @@ export const ConsoleLogsPage: React.FC = () => {
           <div className="ui-search-quest">
             <Search className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-accent)' }} />
             <input
+              id="console-log-filter"
+              name="logSearch"
               type="text"
+              aria-label={language === 'vi' ? 'Lọc dòng log' : 'Filter log lines'}
               value={logSearch}
               onChange={(e) => setLogSearch(e.target.value)}
               placeholder={
@@ -356,6 +390,15 @@ export const ConsoleLogsPage: React.FC = () => {
                 onClick={() => simulateCrashTest('mixin')}
               >
                 Mixin Conflict
+              </TactileButton>
+              <TactileButton
+                variant="secondary"
+                size="sm"
+                fullWidth
+                className="col-span-2"
+                onClick={() => simulateCrashTest('jvm')}
+              >
+                JVM Flag Error (Safe Fallback)
               </TactileButton>
             </div>
           </div>
@@ -506,6 +549,23 @@ export const ConsoleLogsPage: React.FC = () => {
                     {language === 'vi'
                       ? 'Tìm Mod thiếu trên Modrinth'
                       : 'Search Missing Mod on Modrinth'}
+                  </TactileButton>
+                )}
+                {activeReport.category === 'JVM_FLAG_ERROR' && (
+                  <TactileButton
+                    variant="primary"
+                    size="sm"
+                    onClick={() =>
+                      handleQuickAction(
+                        activeReport.category,
+                        activeReport.offending_mods,
+                      )
+                    }
+                    icon={<Terminal className="h-3.5 w-3.5" />}
+                  >
+                    {language === 'vi'
+                      ? 'Đặt lại cờ JVM an toàn'
+                      : 'Reset Safe JVM Flags'}
                   </TactileButton>
                 )}
                 {activeReport.category === 'MIXIN_CONFLICT' && (

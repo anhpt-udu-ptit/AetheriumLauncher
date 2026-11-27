@@ -74,7 +74,7 @@ struct AuthlibChecksums {
 
 fn build_http_client() -> AppResult<reqwest::Client> {
     Ok(reqwest::Client::builder()
-        .user_agent("MC-Launcher/0.1.0")
+        .user_agent(concat!("MC-Launcher/", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(30))
         .build()?)
 }

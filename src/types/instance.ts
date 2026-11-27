@@ -1,6 +1,9 @@
+import type { InstancePerfConfig } from './performance';
+
 export type ModLoaderType = 'Vanilla' | 'Fabric' | 'Quilt' | 'Forge' | 'NeoForge';
 
 export type JvmPreset =
+  | 'PvpLowLatency'
   | 'AikarG1GC'
   | 'GenerationalZGC'
   | 'Shenandoah'
@@ -23,6 +26,7 @@ export interface InstanceConfig {
   last_played?: string | null;
   play_time_seconds: number;
   created_at: string;
+  perf_config?: InstancePerfConfig;
 }
 
 export interface WorldInfo {
@@ -33,6 +37,13 @@ export interface WorldInfo {
   icon_base64?: string | null;
 }
 
+export interface WorldBackupInfo {
+  file_name: string;
+  file_path: string;
+  size_bytes: number;
+  created_at: string;
+}
+
 export interface ServerEntry {
   name: string;
   address: string;
@@ -41,6 +52,71 @@ export interface ServerEntry {
   players_max: number;
   latency_ms?: number | null;
   motd?: string | null;
+  version_name?: string | null;
+  favicon_base64?: string | null;
+}
+
+export interface ServerDirectoryEntry {
+  id: string;
+  name: string;
+  address: string;
+  descriptionVi: string;
+  descriptionEn: string;
+  authMode: 'cracked' | 'premium';
+  gamemodes: string[];
+  versions: string[];
+  region: 'VN' | 'SEA' | 'Global';
+  featured?: boolean;
+}
+
+export interface ModConflictIssue {
+  severity: 'error' | 'warning';
+  issue_type: 'DuplicateModId' | 'MissingDependency' | 'IncompatibleLoader';
+  mod_id: string;
+  files: string[];
+  missing_dep?: string | null;
+  message_vi: string;
+  message_en: string;
+}
+
+export interface ModScanReport {
+  total_mods: number;
+  scanned_mods: Array<{
+    file_name: string;
+    mod_id: string;
+    name: string;
+    version: string;
+    loader: string;
+    depends: string[];
+  }>;
+  issues: ModConflictIssue[];
+}
+
+export interface ProcessTelemetry {
+  pid: number;
+  running: boolean;
+  memory_mb: number;
+}
+
+export interface MinecraftOptionsSummary {
+  fov: number;
+  gamma: number;
+  render_distance: number;
+  simulation_distance: number;
+  max_fps: number;
+  gui_scale: number;
+  vsync: boolean;
+  master_volume: number;
+  keybind_count: number;
+  entity_distance_scaling?: number;
+  particles?: number;
+  mipmap_levels?: number;
+  biome_blend_radius?: number;
+  graphics_mode?: string;
+  render_clouds?: string;
+  entity_shadows?: boolean;
+  has_backup?: boolean;
+  raw_entries: Record<string, string>;
 }
 
 export interface ScreenshotInfo {

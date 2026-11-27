@@ -1,10 +1,10 @@
 # Aetherium Launcher
 
-![Version](https://img.shields.io/badge/version-0.1.0-blue)
+![Version](https://img.shields.io/badge/version-0.2.0-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-informational)
 
-Aetherium Launcher là trình khởi chạy Minecraft hiện đại được xây dựng trên nền tảng Tauri v2 và React 19, tích hợp hệ thống đa giao diện Morphing Engine độc đáo lấy cảm hứng từ Uiverse UI Kits cùng khả năng quản lý toàn diện instance, modpack và tài khoản.
+Aetherium Launcher là trình khởi chạy Minecraft hiện đại được xây dựng trên nền tảng Tauri v2 và React 19, tích hợp hệ thống đa giao diện Morphing Engine lấy cảm hứng từ Uiverse UI Kits cùng bộ công cụ tối ưu phần cứng, quản lý instance, máy chủ, tài nguyên Modrinth và tự động cập nhật.
 
 ## Demo
 
@@ -13,35 +13,36 @@ Aetherium Launcher là trình khởi chạy Minecraft hiện đại được xâ
 
 ## Tính năng nổi bật
 
-- Hệ thống giao diện Morphing Engine: Chuyển đổi linh hoạt giữa 6 bộ UI Kits (OVERWORLD 16-bit RPG, Aether Frosted Pearl, Aether Prismatic Dark, Tessera Isometric Forest, Savepoint Obsidian, Nightdesk Telemetry) hoặc tự thiết kế theme qua Custom Theme Studio.
-- Quản lý tài khoản & Skin 3D: Hỗ trợ xác thực Microsoft OAuth2 Device Code, chế độ Offline Player và máy chủ xác thực Yggdrasil/Authlib-Injector; tích hợp bộ hiển thị skin 3D tương tác xoay 360 độ.
-- Quản lý phiên bản & Mod Loader: Hỗ trợ cài đặt và khởi chạy Minecraft Vanilla, Fabric, Quilt, Forge và NeoForge; tự động nhận diện Java runtime và đề xuất tối ưu hóa JVM flags.
-- Tích hợp nội dung Modrinth & CurseForge: Khám phá, tìm kiếm và tải về trực tiếp các mod, resource pack, shader pack và modpack với trình quản lý tải xuống đa luồng.
-- Quản lý dữ liệu Instance: Trực tiếp theo dõi và sao lưu các thế giới (Saves), danh sách máy chủ (servers.dat) và thư viện ảnh chụp màn hình (Screenshots).
+- Hệ thống giao diện Morphing Engine: Chuyển đổi linh hoạt giữa 6 bộ UI Kits (OVERWORLD 16-bit RPG, Aether Frosted Pearl, Aether Prismatic Dark, Tessera Isometric Forest, Savepoint Obsidian, Nightdesk Telemetry) và tùy chỉnh tự do trong Custom Theme Studio.
+- Tối ưu hiệu năng & phần cứng (Auto-Tune & OS Boost): Tự động nhận diện CPU (P-Core/E-Core), RAM và GPU rời; đề xuất bộ nhớ và cờ JVM/GC (PvP Low-Latency, Aikar, Generational ZGC, Shenandoah); hỗ trợ kích hoạt High Performance GPU/Power Plan trên Windows và theo dõi telemetry tiến trình thực tế.
+- MC Tools Studio tích hợp: Tạo Totem of Undying và ảnh đại diện 2D từ skin, trình vẽ Skin Painter 64x64 kèm xem trước 3D, cùng xưởng đóng gói Resource Pack (Custom Paintings & pack format).
+- Danh bạ Máy chủ & Quick Play: Khám phá danh sách máy chủ tuyển chọn (Việt Nam & quốc tế), kiểm tra ping/MOTD thời gian thực, lưu vào `servers.dat` và kết nối nhanh trực tiếp vào máy chủ.
+- Trình duyệt Modrinth toàn diện: Tìm kiếm, xem chi tiết mô tả, thư viện ảnh, danh sách phiên bản, kiểm tra phụ thuộc, quét xung đột mod và cập nhật hàng loạt mod/modpack (`.mrpack`), resource pack, shader miễn phí không cần API key.
+- Quản lý đa tài khoản, Java & Tự động cập nhật: Hỗ trợ Microsoft OAuth2 Device Code, Offline + Local Yggdrasil Skin Server, Ely.by/LittleSkin; tự động tải JRE Adoptium/Azul Zulu; tích hợp System Tray và cơ chế tự động cập nhật qua GitHub Releases.
 
 ## Công nghệ sử dụng
 
 - Frontend: React 19, TypeScript 5.7, Tailwind CSS 3.4, Vite 6, Zustand 5, skinview3d, Lucide React.
-- Backend: Rust 2021, Tauri v2.0, Tokio, Reqwest, Serde.
+- Backend: Rust 2021, Tauri v2.0 (hỗ trợ System Tray), Tokio, Reqwest, Serde, Image, Toml, Win32 APIs (`windows`).
 - Nền tảng hỗ trợ: Windows 10/11 64-bit (Microsoft Edge WebView2).
 
 ## Cài đặt và Khởi chạy
 
-Yêu cầu hệ thống: Windows 10/11 64-bit, Node.js 20 trở lên, Rust 1.80+ (với cargo), Microsoft Edge WebView2 Runtime và Java Runtime Environment (JRE/JDK 8, 17 hoặc 21 phù hợp với phiên bản Minecraft muốn chơi).
+Yêu cầu hệ thống: Windows 10/11 64-bit, Node.js 20 trở lên, Rust 1.80+ (với `cargo` và toolchain MinGW-w64 hoặc MSVC), Microsoft Edge WebView2 Runtime và Java Runtime Environment (JRE/JDK 8, 17 hoặc 21 tùy phiên bản Minecraft).
 
-Liên kết tải Release: Truy cập trang [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v0.1.0) để tải gói cài đặt phù hợp với hệ thống Windows x64:
-- `Aetherium-Launcher-v0.1.0-windows-x64-setup.exe`: Bộ cài đặt NSIS tiêu chuẩn tự động thiết lập và tạo shortcut.
-- `Aetherium-Launcher-v0.1.0-windows-x64.msi`: Gói cài đặt Windows Installer tiêu chuẩn doanh nghiệp.
-- `Aetherium-Launcher-v0.1.0-windows-x64-portable.zip`: Gói chạy ngay dạng Portable không cần cài đặt.
+Liên kết tải Release: Truy cập trang [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v0.2.0) để tải gói cài đặt phù hợp với hệ thống Windows x64:
+- `Aetherium-Launcher-v0.2.0-windows-x64-setup.exe`: Bộ cài đặt NSIS tiêu chuẩn tự động thiết lập và tạo shortcut.
+- `Aetherium-Launcher-v0.2.0-windows-x64.msi`: Gói cài đặt Windows Installer (.msi).
+- `Aetherium-Launcher-v0.2.0-windows-x64-portable.zip`: Gói chạy ngay dạng Portable không cần cài đặt.
 
 Xác minh tính toàn vẹn gói tải xuống bằng mã băm SHA-256 đối chiếu với tệp `SHA256SUMS.txt`:
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v0.1.0-windows-x64-setup.exe
+Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v0.2.0-windows-x64-setup.exe
 ```
 
 Các bước biên dịch và khởi chạy từ mã nguồn:
 
-1. Sao chép repository bằng URL thật:
+1. Sao chép repository bằng URL thật (ưu tiên đường dẫn không chứa khoảng trắng nếu dùng toolchain GNU `windres`):
 ```bash
 git clone https://github.com/anhpt-udu-ptit/AetheriumLauncher.git
 ```

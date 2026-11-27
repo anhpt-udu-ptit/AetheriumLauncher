@@ -35,6 +35,71 @@ export interface ContentItem {
   categories: string[];
   game_versions?: string[];
   loaders?: string[];
+  selected_version_id?: string | null;
+}
+
+export interface ProjectGalleryImage {
+  url: string;
+  title?: string | null;
+  description?: string | null;
+  featured?: boolean;
+  ordering?: number;
+}
+
+export interface ContentProjectDetails {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  body: string;
+  project_type: string;
+  downloads: number;
+  followers: number;
+  categories: string[];
+  additional_categories: string[];
+  loaders: string[];
+  game_versions: string[];
+  client_side?: string | null;
+  server_side?: string | null;
+  icon_url?: string | null;
+  published?: string | null;
+  updated?: string | null;
+  license_id?: string | null;
+  license_name?: string | null;
+  source_url?: string | null;
+  issues_url?: string | null;
+  wiki_url?: string | null;
+  discord_url?: string | null;
+  gallery: ProjectGalleryImage[];
+}
+
+export interface ProjectVersionFile {
+  url: string;
+  filename: string;
+  primary: boolean;
+  size: number;
+}
+
+export interface ProjectVersionDependency {
+  version_id?: string | null;
+  project_id?: string | null;
+  dependency_type: string;
+}
+
+export interface ContentProjectVersion {
+  id: string;
+  project_id: string;
+  name: string;
+  version_number: string;
+  changelog?: string | null;
+  version_type: 'release' | 'beta' | 'alpha' | string;
+  game_versions: string[];
+  loaders: string[];
+  date_published: string;
+  downloads: number;
+  featured: boolean;
+  files: ProjectVersionFile[];
+  dependencies: ProjectVersionDependency[];
 }
 
 export interface InstalledModFile {
@@ -45,6 +110,12 @@ export interface InstalledModFile {
   update_available: boolean;
   latest_version_id?: string | null;
   latest_file_url?: string | null;
+  display_name?: string | null;
+  version?: string | null;
+  authors?: string[];
+  description?: string | null;
+  icon_data_url?: string | null;
+  mod_id?: string | null;
 }
 
 export interface DownloadTaskProgress {

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Globe, Server, ShieldCheck, Wifi, WifiOff } from 'lucide-react';
+import { Globe, Menu, Server, ShieldCheck, Wifi, WifiOff } from 'lucide-react';
 import { translate } from '../../i18n';
 import { useLauncherStore } from '../../store/useLauncherStore';
 import { QuestSearchInput, UiverseBadge } from '../common/UiverseComponents';
@@ -12,6 +12,7 @@ export const Topbar: React.FC = () => {
   const setGlobalSearchQuery = useLauncherStore((s) => s.setGlobalSearchQuery);
   const setActiveTab = useLauncherStore((s) => s.setActiveTab);
   const activeTab = useLauncherStore((s) => s.activeTab);
+  const setMobileNavOpen = useLauncherStore((s) => s.setMobileNavOpen);
   const accounts = useLauncherStore((s) => s.accounts);
   const activeAccountId = useLauncherStore((s) => s.activeAccountId);
   const settings = useLauncherStore((s) => s.settings);
@@ -71,7 +72,7 @@ export const Topbar: React.FC = () => {
 
   return (
     <header
-      className="relative z-10 flex h-16 shrink-0 items-center justify-between gap-4 px-5"
+      className="relative z-10 flex h-16 shrink-0 items-center justify-between gap-2 sm:gap-4 px-3 sm:px-5 min-w-0"
       style={{
         background: 'var(--ui-bg-glass)',
         backdropFilter: 'var(--ui-backdrop-blur)',
@@ -79,32 +80,45 @@ export const Topbar: React.FC = () => {
         borderBottom: 'var(--ui-border-width) solid var(--ui-border-color)',
       }}
     >
-      {/* Quest-Log Global Search */}
-      <div className="flex-1 max-w-xl">
-        <QuestSearchInput
-          ref={searchRef}
-          value={globalSearchQuery}
-          onChange={setGlobalSearchQuery}
-          onKeyDown={handleSearchKeyDown}
-          placeholder={translate(language, 'topbar.searchPlaceholder')}
-          shortcutHint="Ctrl+K"
-        />
+      <div className="flex items-center gap-2 min-w-0 flex-1 max-w-xl">
+        <button
+          type="button"
+          onClick={() => setMobileNavOpen(true)}
+          className="ui-btn ui-btn-secondary h-9 w-9 p-0 shrink-0 md:hidden"
+          aria-label="Open navigation menu"
+        >
+          <Menu className="h-4 w-4" />
+        </button>
+
+        {/* Quest-Log Global Search */}
+        <div className="flex-1 min-w-0">
+          <QuestSearchInput
+            ref={searchRef}
+            id="topbar-global-search"
+            name="globalSearch"
+            value={globalSearchQuery}
+            onChange={setGlobalSearchQuery}
+            onKeyDown={handleSearchKeyDown}
+            placeholder={translate(language, 'topbar.searchPlaceholder')}
+            shortcutHint="Ctrl+K"
+          />
+        </div>
       </div>
 
       {/* Right Status Pills */}
-      <div className="flex items-center gap-2.5 shrink-0">
+      <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
         <button
           type="button"
           onClick={() => setActiveTab('accounts')}
-          className="inline-flex h-9 items-center cursor-pointer transition-transform hover:scale-[1.02]"
+          className="inline-flex h-9 items-center cursor-pointer transition-transform hover:scale-[1.02] max-w-[115px] sm:max-w-none"
           title="Account Mode"
         >
           <UiverseBadge
             tone={authBadge.tone}
             icon={authBadge.icon}
-            className="h-9 px-3"
+            className="h-9 px-2.5 sm:px-3 truncate"
           >
-            {authBadge.label}
+            <span className="truncate">{authBadge.label}</span>
           </UiverseBadge>
         </button>
 

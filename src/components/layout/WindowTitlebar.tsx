@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Copy, Minus, Square, X } from 'lucide-react';
+import { ArrowUpCircle, Copy, Minus, Square, X } from 'lucide-react';
 import { UIVERSE_KIT_PRESETS } from '../../services/themeEngine';
 import { isTauriRuntime, tauriClient } from '../../services/tauriClient';
 import { useLauncherStore } from '../../store/useLauncherStore';
@@ -8,6 +8,8 @@ import { AetheriumLogo } from '../common/AetheriumLogo';
 export const WindowTitlebar: React.FC = () => {
   const activeKit = useLauncherStore((s) => s.activeKit);
   const language = useLauncherStore((s) => s.language);
+  const updateInfo = useLauncherStore((s) => s.updateInfo);
+  const setUpdateModalOpen = useLauncherStore((s) => s.setUpdateModalOpen);
   const [isMaximized, setIsMaximized] = useState(false);
 
   const currentPreset = UIVERSE_KIT_PRESETS[activeKit];
@@ -94,6 +96,24 @@ export const WindowTitlebar: React.FC = () => {
         >
           {currentPreset.badge}
         </span>
+
+        {updateInfo?.update_available && (
+          <button
+            type="button"
+            onClick={() => setUpdateModalOpen(true)}
+            title={language === 'vi' ? `Có bản cập nhật v${updateInfo.latest_version}` : `Update v${updateInfo.latest_version} available`}
+            className="inline-flex items-center gap-1.5 px-2 py-0.5 font-mono-tech text-[10px] font-bold leading-none animate-pulse hover:animate-none transition-transform active:scale-95 cursor-pointer"
+            style={{
+              background: 'var(--ui-accent-ghost)',
+              color: 'var(--ui-accent)',
+              border: '1px solid var(--ui-accent)',
+              borderRadius: 'var(--ui-radius-pill)',
+            }}
+          >
+            <ArrowUpCircle className="w-3 h-3" />
+            <span>v{updateInfo.latest_version}</span>
+          </button>
+        )}
       </div>
 
       {/* Right: Synchronized Window Controls (Minimize / Maximize / Close) */}

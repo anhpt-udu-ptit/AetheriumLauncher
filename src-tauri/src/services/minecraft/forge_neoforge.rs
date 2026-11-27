@@ -42,7 +42,7 @@ struct ForgePromotionsResp {
 
 fn build_client() -> AppResult<reqwest::Client> {
     Ok(reqwest::Client::builder()
-        .user_agent("MC-Launcher/0.1.0")
+        .user_agent(concat!("MC-Launcher/", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(60))
         .build()?)
 }
@@ -180,9 +180,16 @@ fn read_zip_entry_string(
     archive: &mut zip::ZipArchive<File>,
     name: &str,
 ) -> Option<String> {
-    let mut entry = archive.by_name(name).ok()?;
+    const MAX_JSON_BYTES: u64 = 16 * 1024 * 1024;
+    let entry = archive.by_name(name).ok()?;
+    if entry.size() > MAX_JSON_BYTES {
+        return None;
+    }
     let mut buf = String::new();
-    entry.read_to_string(&mut buf).ok()?;
+    let n = entry.take(MAX_JSON_BYTES + 1).read_to_string(&mut buf).ok()?;
+    if n as u64 > MAX_JSON_BYTES {
+        return None;
+    }
     Some(buf)
 }
 

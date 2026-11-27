@@ -31,6 +31,7 @@ import {
   TactileButton,
   UiverseBadge,
   UiverseCard,
+  UiverseSelect,
   UiverseToggle,
 } from '../components/common/UiverseComponents';
 
@@ -147,7 +148,36 @@ export const ThemeStudioPage: React.FC<ThemeStudioPageProps> = ({
 
   const handleWallpaperUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    const allowedTypes = new Set([
+      'image/png',
+      'image/jpeg',
+      'image/webp',
+      'image/gif',
+      'image/avif',
+      'image/bmp',
+    ]);
+    if (!allowedTypes.has(file.type.toLowerCase())) {
+      setStatusMsg({
+        type: 'err',
+        text:
+          language === 'vi'
+            ? 'Chỉ hỗ trợ ảnh nền PNG, JPG, WebP, GIF, AVIF hoặc BMP.'
+            : 'Only PNG, JPG, WebP, GIF, AVIF, or BMP wallpaper images are supported.',
+      });
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setStatusMsg({
+        type: 'err',
+        text:
+          language === 'vi'
+            ? 'Ảnh nền vượt quá giới hạn 5 MB.'
+            : 'Wallpaper image exceeds 5 MB limit.',
+      });
+      return;
+    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
@@ -158,7 +188,6 @@ export const ThemeStudioPage: React.FC<ThemeStudioPageProps> = ({
       }
     };
     reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   const shadowOptions: Array<{ id: ThemeShadowStyle; label: string }> = [
@@ -442,6 +471,8 @@ export const ThemeStudioPage: React.FC<ThemeStudioPageProps> = ({
                 {language === 'vi' ? 'Tên Theme' : 'Theme Name'}
               </span>
               <input
+                id="theme-meta-name"
+                name="themeName"
                 type="text"
                 value={themeName}
                 onChange={(e) => setThemeName(e.target.value)}
@@ -453,6 +484,8 @@ export const ThemeStudioPage: React.FC<ThemeStudioPageProps> = ({
                 {language === 'vi' ? 'Tác giả' : 'Author'}
               </span>
               <input
+                id="theme-meta-author"
+                name="themeAuthor"
                 type="text"
                 value={themeAuthor}
                 onChange={(e) => setThemeAuthor(e.target.value)}
@@ -519,6 +552,8 @@ export const ThemeStudioPage: React.FC<ThemeStudioPageProps> = ({
                       </div>
                     </div>
                     <input
+                      id={`theme-color-${item.key}`}
+                      name={`themeColor_${item.key}`}
                       type="color"
                       value={hex}
                       onChange={(e) => {
@@ -573,6 +608,8 @@ export const ThemeStudioPage: React.FC<ThemeStudioPageProps> = ({
                   </span>
                 </div>
                 <input
+                  id="theme-radius-card"
+                  name="radiusCard"
                   type="range"
                   min={0}
                   max={28}
@@ -595,6 +632,8 @@ export const ThemeStudioPage: React.FC<ThemeStudioPageProps> = ({
                   </span>
                 </div>
                 <input
+                  id="theme-radius-control"
+                  name="radiusControl"
                   type="range"
                   min={0}
                   max={24}
@@ -677,6 +716,8 @@ export const ThemeStudioPage: React.FC<ThemeStudioPageProps> = ({
                   </span>
                 </div>
                 <input
+                  id="theme-blur-amount"
+                  name="backdropBlurAmount"
                   type="range"
                   min={0}
                   max={32}
@@ -691,26 +732,25 @@ export const ThemeStudioPage: React.FC<ThemeStudioPageProps> = ({
               </label>
             </div>
 
-            <label className="flex flex-col gap-1.5 text-xs">
+            <div className="flex flex-col gap-1.5 text-xs">
               <span className="font-semibold">
                 {translate(language, 'themeStudio.typography')}
               </span>
-              <select
+              <UiverseSelect
+                ariaLabel={translate(language, 'themeStudio.typography')}
                 value={effectiveTokens.fontPairing}
-                onChange={(e) =>
+                onChange={(val) =>
                   setCustomTokens({
-                    fontPairing: e.target.value as ThemeFontPairing,
+                    fontPairing: val as ThemeFontPairing,
                   })
                 }
-                className="ui-input text-xs"
-              >
-                {(Object.keys(FONT_PAIRINGS) as ThemeFontPairing[]).map((fp) => (
-                  <option key={fp} value={fp}>
-                    {FONT_PAIRINGS[fp].label}
-                  </option>
-                ))}
-              </select>
-            </label>
+                options={(Object.keys(FONT_PAIRINGS) as ThemeFontPairing[]).map((fp) => ({
+                  value: fp,
+                  label: FONT_PAIRINGS[fp].label,
+                }))}
+                className="w-full"
+              />
+            </div>
           </div>
 
           {/* Custom Wallpaper */}
@@ -749,7 +789,10 @@ export const ThemeStudioPage: React.FC<ThemeStudioPageProps> = ({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center">
               <input
+                id="theme-wallpaper-url"
+                name="wallpaperUrl"
                 type="text"
+                aria-label="Wallpaper URL"
                 value={effectiveTokens.wallpaperUrl ?? ''}
                 onChange={(e) => setCustomTokens({ wallpaperUrl: e.target.value })}
                 placeholder="https://... or upload local image"
@@ -763,6 +806,8 @@ export const ThemeStudioPage: React.FC<ThemeStudioPageProps> = ({
                   </span>
                 </div>
                 <input
+                  id="theme-wallpaper-opacity"
+                  name="wallpaperOpacity"
                   type="range"
                   min={0}
                   max={0.85}
@@ -846,6 +891,8 @@ export const ThemeStudioPage: React.FC<ThemeStudioPageProps> = ({
                   tone="accent"
                 />
                 <input
+                  id="theme-playground-gauge"
+                  name="playGauge"
                   type="range"
                   min={5}
                   max={100}

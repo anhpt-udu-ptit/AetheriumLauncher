@@ -8,6 +8,8 @@
   "nav": {
     "dashboard": "Dashboard",
     "instances": "Instances",
+    "servers": "Servers",
+    "mcTools": "MC Tools Studio",
     "content": "Mods & Content",
     "accounts": "Accounts & Skin",
     "console": "Console & Crash",
@@ -73,14 +75,14 @@
   },
   "content": {
     "title": "Mods, Modpacks & Shaders Browser",
-    "searchPlaceholder": "Search Modrinth or CurseForge...",
+    "searchPlaceholder": "Search Modrinth...",
     "source": "Source",
     "category": "Category",
     "targetInstance": "Target Instance",
     "install": "Install",
     "installed": "Installed",
     "batchUpdate": "Check & Batch Update",
-    "curseforgeKeyHint": "CurseForge requires an API key in Settings. Modrinth works out-of-the-box without a key."
+    "curseforgeKeyHint": "Modrinth works out-of-the-box without an API key."
   },
   "accounts": {
     "title": "Accounts & 3D Skin Studio",

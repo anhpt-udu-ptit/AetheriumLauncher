@@ -1,25 +1,37 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowUpCircle,
   Check,
   CheckCircle2,
   Copy,
   Cpu,
   Download,
-  Eye,
-  EyeOff,
   FolderOpen,
+  Gauge,
   Globe,
   KeyRound,
+  Lock,
+  Package,
   Palette,
   RefreshCw,
+  RotateCcw,
   ShieldCheck,
   Sliders,
   Terminal,
+  Zap,
 } from 'lucide-react';
 import { translate } from '../i18n';
 import { tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
-import type { JvmPreset } from '../types';
+import type {
+  HibernationMode,
+  JavaVendorSource,
+  JvmFlagValidationResult,
+  JvmPreset,
+  OsBoostStatus,
+  PerfPresetId,
+  ProcessPriorityLevel,
+} from '../types';
 import { ThemeStudioPage } from './ThemeStudioPage';
 import {
   PrecisionGauge,
@@ -31,6 +43,11 @@ import {
 import { AetheriumLogo } from '../components/common/AetheriumLogo';
 
 const JVM_PRESETS: Array<{ id: JvmPreset; label: string; hint: string }> = [
+  {
+    id: 'PvpLowLatency',
+    label: 'PvP Low-Latency (G1GC 35ms)',
+    hint: 'Client-tuned for stable 1% low FPS',
+  },
   { id: 'AikarG1GC', label: "Aikar's Flags (G1GC)", hint: 'Best all-around for modded MC' },
   {
     id: 'GenerationalZGC',
@@ -50,43 +67,76 @@ export const SettingsPage: React.FC = () => {
   const javaList = useLauncherStore((s) => s.javaList);
   const scanJava = useLauncherStore((s) => s.scanJava);
   const installJava = useLauncherStore((s) => s.installJava);
+  const hardwareProfile = useLauncherStore((s) => s.hardwareProfile);
+  const scanHardwareProfile = useLauncherStore((s) => s.scanHardwareProfile);
+  const applyPerfPreset = useLauncherStore((s) => s.applyPerfPreset);
+  const selectedInstanceId = useLauncherStore((s) => s.selectedInstanceId);
+  const instances = useLauncherStore((s) => s.instances);
+  const updateInfo = useLauncherStore((s) => s.updateInfo);
+  const checkingUpdate = useLauncherStore((s) => s.checkingUpdate);
+  const checkForUpdate = useLauncherStore((s) => s.checkForUpdate);
+  const setUpdateModalOpen = useLauncherStore((s) => s.setUpdateModalOpen);
 
   const [scanningJava, setScanningJava] = useState(false);
   const [installingMajor, setInstallingMajor] = useState<number | null>(null);
   const [javaMsg, setJavaMsg] = useState<string | null>(null);
+  const [scanningHw, setScanningHw] = useState(false);
+  const [applyingPreset, setApplyingPreset] = useState<PerfPresetId | null>(null);
+  const [applyOptionsWithPreset, setApplyOptionsWithPreset] = useState(true);
+  const [osBoostStatus, setOsBoostStatus] = useState<OsBoostStatus | null>(null);
+  const [jvmValidation, setJvmValidation] = useState<JvmFlagValidationResult | null>(null);
 
   const [dataRootInput, setDataRootInput] = useState(settings.data_root);
+  const [updateRepoInput, setUpdateRepoInput] = useState(settings.update_repo || 'anhpt-udu-ptit/AetheriumLauncher');
   const [msClientIdInput, setMsClientIdInput] = useState(
     settings.microsoft_client_id ?? '',
   );
-  const [cfApiKeyInput, setCfApiKeyInput] = useState(
-    settings.curseforge_api_key ?? '',
-  );
-  const [showCfKey, setShowCfKey] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [copiedFlags, setCopiedFlags] = useState(false);
   const [settingsSection, setSettingsSection] = useState<'system' | 'theme'>('system');
 
   useEffect(() => {
     setDataRootInput(settings.data_root);
+    setUpdateRepoInput(settings.update_repo || 'anhpt-udu-ptit/AetheriumLauncher');
     setMsClientIdInput(settings.microsoft_client_id ?? '');
-    setCfApiKeyInput(settings.curseforge_api_key ?? '');
   }, [
     settings.data_root,
+    settings.update_repo,
     settings.microsoft_client_id,
-    settings.curseforge_api_key,
   ]);
 
   const jvmPreviewFlags = useMemo(
     () =>
+      jvmValidation?.flags ??
       tauriClient.buildJvmFlagsPreview(
         settings.default_jvm_preset,
         settings.default_ram_mb,
         21,
         [],
       ),
-    [settings.default_jvm_preset, settings.default_ram_mb],
+    [jvmValidation, settings.default_jvm_preset, settings.default_ram_mb],
   );
+
+  useEffect(() => {
+    let active = true;
+    tauriClient
+      .previewJvmFlags(settings.default_jvm_preset, settings.default_ram_mb, 21, [], true)
+      .then((res) => {
+        if (active) setJvmValidation(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [settings.default_jvm_preset, settings.default_ram_mb]);
+
+  useEffect(() => {
+    tauriClient
+      .getOsBoostStatus()
+      .then(setOsBoostStatus)
+      .catch(() => {});
+  }, []);
 
   const handleScanJava = async () => {
     setScanningJava(true);
@@ -121,26 +171,68 @@ export const SettingsPage: React.FC = () => {
   };
 
   const handleSaveApiKeys = async () => {
-    await updateSettings({
-      microsoft_client_id: msClientIdInput.trim() || null,
-      curseforge_api_key: cfApiKeyInput.trim() || null,
-    });
-    setSavedNotice(
-      language === 'vi'
-        ? 'Đã lưu cấu hình API Keys!'
-        : 'Saved API Keys configuration!',
-    );
-    setTimeout(() => setSavedNotice(null), 2200);
+    setErrorNotice(null);
+    try {
+      await updateSettings({
+        microsoft_client_id: msClientIdInput.trim() || null,
+      });
+      setSavedNotice(
+        language === 'vi'
+          ? 'Đã lưu cấu hình Client ID!'
+          : 'Saved Client ID configuration!',
+      );
+      setTimeout(() => setSavedNotice(null), 2200);
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const handleSaveDataRoot = async () => {
-    await updateSettings({ data_root: dataRootInput.trim() });
-    setSavedNotice(
-      language === 'vi'
-        ? 'Đã cập nhật thư mục dữ liệu!'
-        : 'Updated data root directory!',
-    );
-    setTimeout(() => setSavedNotice(null), 2200);
+    setErrorNotice(null);
+    const trimmed = dataRootInput.trim();
+    if (!trimmed) {
+      setErrorNotice(
+        language === 'vi'
+          ? 'Đường dẫn thư mục dữ liệu không được để trống.'
+          : 'Data root directory cannot be empty.',
+      );
+      return;
+    }
+    try {
+      await updateSettings({ data_root: trimmed });
+      setSavedNotice(
+        language === 'vi'
+          ? 'Đã cập nhật thư mục dữ liệu!'
+          : 'Updated data root directory!',
+      );
+      setTimeout(() => setSavedNotice(null), 2200);
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleSaveUpdateRepo = async () => {
+    setErrorNotice(null);
+    const trimmed = updateRepoInput.trim();
+    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(trimmed)) {
+      setErrorNotice(
+        language === 'vi'
+          ? 'Repository phải có định dạng owner/repo hợp lệ.'
+          : 'Repository must be in valid owner/repo format.',
+      );
+      return;
+    }
+    try {
+      await updateSettings({ update_repo: trimmed });
+      setSavedNotice(
+        language === 'vi'
+          ? 'Đã cập nhật repository GitHub!'
+          : 'Updated GitHub update repository!',
+      );
+      setTimeout(() => setSavedNotice(null), 2200);
+    } catch (err) {
+      setErrorNotice(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const handleCopyFlags = () => {
@@ -152,7 +244,7 @@ export const SettingsPage: React.FC = () => {
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <h1 className="font-display text-lg font-bold">
             {translate(language, 'settings.title')}
           </h1>
@@ -161,9 +253,14 @@ export const SettingsPage: React.FC = () => {
               {savedNotice}
             </UiverseBadge>
           )}
+          {errorNotice && (
+            <UiverseBadge tone="danger">
+              {errorNotice}
+            </UiverseBadge>
+          )}
         </div>
 
-        <div className="grid grid-cols-2 gap-2 sm:w-auto min-w-[280px]">
+        <div className="grid grid-cols-2 gap-2 w-full sm:w-auto sm:min-w-[280px]">
           <TactileButton
             variant={settingsSection === 'system' ? 'primary' : 'secondary'}
             size="sm"
@@ -189,6 +286,156 @@ export const SettingsPage: React.FC = () => {
         <ThemeStudioPage embedded />
       ) : (
         <>
+
+      {/* 0. Hardware Profiler & 1-Click FPS Auto-Tune */}
+      <UiverseCard prismatic padding="lg" className="flex flex-col gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Gauge className="h-4 w-4" style={{ color: 'var(--ui-accent)' }} />
+            <h2 className="font-display text-xs font-bold uppercase tracking-wide">
+              {language === 'vi'
+                ? 'Hồ sơ Phần cứng & Auto-Tune FPS (1-Click)'
+                : 'Hardware Profiler & 1-Click FPS Auto-Tune'}
+            </h2>
+          </div>
+          <TactileButton
+            variant="secondary"
+            size="sm"
+            loading={scanningHw}
+            onClick={async () => {
+              setScanningHw(true);
+              await scanHardwareProfile(true);
+              setScanningHw(false);
+            }}
+            icon={<RefreshCw className="h-3.5 w-3.5" />}
+          >
+            {language === 'vi' ? 'Quét lại Phần cứng' : 'Rescan Hardware'}
+          </TactileButton>
+        </div>
+
+        {hardwareProfile && (
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div className="ui-panel p-3 flex flex-col gap-1" style={{ borderRadius: 'var(--ui-radius-control)' }}>
+              <span className="font-mono-tech text-[10px] uppercase" style={{ color: 'var(--ui-text-muted)' }}>
+                CPU
+              </span>
+              <span className="font-semibold truncate" title={hardwareProfile.cpu.brand}>
+                {hardwareProfile.cpu.brand}
+              </span>
+              <span className="font-mono-tech text-[11px]" style={{ color: 'var(--ui-text-secondary)' }}>
+                {hardwareProfile.cpu.physical_cores}C / {hardwareProfile.cpu.logical_threads}T
+                {hardwareProfile.cpu.is_hybrid
+                  ? ` • Hybrid (${hardwareProfile.cpu.p_core_threads}P / ${hardwareProfile.cpu.e_core_threads}E)`
+                  : ''}
+              </span>
+            </div>
+
+            <div className="ui-panel p-3 flex flex-col gap-1" style={{ borderRadius: 'var(--ui-radius-control)' }}>
+              <span className="font-mono-tech text-[10px] uppercase" style={{ color: 'var(--ui-text-muted)' }}>
+                RAM
+              </span>
+              <span className="font-semibold font-mono-tech">
+                {hardwareProfile.total_ram_mb} MB Total
+              </span>
+              <span className="font-mono-tech text-[11px]" style={{ color: 'var(--ui-text-secondary)' }}>
+                {hardwareProfile.available_ram_mb} MB {language === 'vi' ? 'khả dụng' : 'available'}
+              </span>
+            </div>
+
+            <div className="ui-panel p-3 flex flex-col gap-1" style={{ borderRadius: 'var(--ui-radius-control)' }}>
+              <span className="font-mono-tech text-[10px] uppercase" style={{ color: 'var(--ui-text-muted)' }}>
+                GPU ({hardwareProfile.has_discrete_gpu ? 'dGPU Ready' : 'iGPU'})
+              </span>
+              {hardwareProfile.gpus.length > 0 ? (
+                hardwareProfile.gpus.map((g, idx) => (
+                  <span key={`${g.name}-${idx}`} className="font-semibold truncate text-[11px]">
+                    {g.is_discrete ? '⚡ ' : ''}
+                    {g.name} {g.vram_mb > 0 ? `(${g.vram_mb} MB)` : ''}
+                  </span>
+                ))
+              ) : (
+                <span style={{ color: 'var(--ui-text-muted)' }}>N/A</span>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold" style={{ color: 'var(--ui-text-secondary)' }}>
+              {language === 'vi'
+                ? `Áp dụng Preset cho Instance đang chọn (${instances.find((i) => i.id === selectedInstanceId)?.name ?? instances[0]?.name ?? 'N/A'}):`
+                : `Apply 1-Click Auto-Tune to Active Instance (${instances.find((i) => i.id === selectedInstanceId)?.name ?? instances[0]?.name ?? 'N/A'}):`}
+            </span>
+            <UiverseToggle
+              checked={applyOptionsWithPreset}
+              onChange={setApplyOptionsWithPreset}
+              label={
+                language === 'vi'
+                  ? 'Cũng tối ưu options.txt (tự động sao lưu bản gốc)'
+                  : 'Also optimize options.txt (auto-backup original)'
+              }
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            {(
+              [
+                {
+                  id: 'Potato',
+                  title: 'Potato / Low-End',
+                  desc: language === 'vi' ? 'iGPU / <= 8GB RAM • Tối ưu FPS tối đa' : 'iGPU / <=8GB RAM • Max FPS',
+                },
+                {
+                  id: 'Balanced',
+                  title: 'Balanced',
+                  desc: language === 'vi' ? 'Cân bằng FPS & tầm nhìn (Render 10)' : 'Balanced FPS & clarity',
+                },
+                {
+                  id: 'CompetitivePvp',
+                  title: 'Competitive PvP',
+                  desc: language === 'vi' ? 'Ưu tiên 1% Low FPS & độ trễ thấp' : '1% Low FPS & minimal GC pause',
+                },
+              ] as Array<{ id: PerfPresetId; title: string; desc: string }>
+            ).map((preset) => {
+              const targetId = selectedInstanceId ?? instances[0]?.id;
+              return (
+                <TactileButton
+                  key={preset.id}
+                  variant={preset.id === 'CompetitivePvp' ? 'primary' : 'secondary'}
+                  size="md"
+                  fullWidth
+                  loading={applyingPreset === preset.id}
+                  disabled={!targetId}
+                  icon={<Zap className="h-3.5 w-3.5" />}
+                  subtitle={preset.desc}
+                  onClick={async () => {
+                    if (!targetId) return;
+                    setApplyingPreset(preset.id);
+                    try {
+                      const updated = await applyPerfPreset(
+                        targetId,
+                        preset.id,
+                        applyOptionsWithPreset,
+                      );
+                      setSavedNotice(
+                        language === 'vi'
+                          ? `Đã Auto-Tune ${updated.name}: ${updated.ram_mb} MB (${updated.jvm_preset})`
+                          : `Auto-Tuned ${updated.name}: ${updated.ram_mb} MB (${updated.jvm_preset})`,
+                      );
+                      setTimeout(() => setSavedNotice(null), 2600);
+                    } finally {
+                      setApplyingPreset(null);
+                    }
+                  }}
+                >
+                  {preset.title}
+                </TactileButton>
+              );
+            })}
+          </div>
+        </div>
+      </UiverseCard>
 
       {/* 1. Java Runtime Manager */}
       <UiverseCard padding="lg" className="flex flex-col gap-4">
@@ -248,6 +495,29 @@ export const SettingsPage: React.FC = () => {
           </div>
         )}
 
+        <div className="flex flex-wrap items-center justify-between gap-2 ui-panel px-3.5 py-2.5 text-xs" style={{ borderRadius: 'var(--ui-radius-control)' }}>
+          <span className="font-semibold" style={{ color: 'var(--ui-text-secondary)' }}>
+            {language === 'vi' ? 'Nguồn tải Java Runtime:' : 'Managed Java Runtime Vendor:'}
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { id: 'Adoptium', label: 'Eclipse Adoptium (Mặc định)' },
+                { id: 'AzulZulu', label: 'Azul Zulu (Shenandoah/ZGC)' },
+              ] as Array<{ id: JavaVendorSource; label: string }>
+            ).map((v) => (
+              <TactileButton
+                key={v.id}
+                variant={(settings.preferred_java_vendor ?? 'Adoptium') === v.id ? 'primary' : 'secondary'}
+                size="sm"
+                onClick={() => updateSettings({ preferred_java_vendor: v.id })}
+              >
+                {v.label}
+              </TactileButton>
+            ))}
+          </div>
+        </div>
+
         <div className="flex flex-col gap-2">
           {javaList.map((java) => (
             <div
@@ -303,6 +573,8 @@ export const SettingsPage: React.FC = () => {
               tone="accent"
             />
             <input
+              id="settings-default-ram"
+              name="defaultRam"
               type="range"
               min={1024}
               max={32768}
@@ -402,6 +674,230 @@ export const SettingsPage: React.FC = () => {
             >
               {jvmPreviewFlags.join(' ')}
             </div>
+            {jvmValidation && (jvmValidation.warnings.length > 0 || jvmValidation.conflicts_resolved.length > 0) && (
+              <div
+                className="p-2.5 text-[11px] font-mono-tech flex flex-col gap-1"
+                style={{
+                  background: 'var(--ui-bg-elevated)',
+                  border: '1px solid var(--ui-warning)',
+                  borderRadius: 'var(--ui-radius-control)',
+                  color: 'var(--ui-warning)',
+                }}
+              >
+                {jvmValidation.warnings.map((w, i) => (
+                  <div key={`w-${i}`}>⚠ {w}</div>
+                ))}
+                {jvmValidation.conflicts_resolved.map((c, i) => (
+                  <div key={`c-${i}`}>✓ {c}</div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      </UiverseCard>
+
+      {/* 2B. OS, GPU Boost & Launcher Hibernation */}
+      <UiverseCard padding="lg" className="flex flex-col gap-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Zap className="h-4 w-4" style={{ color: 'var(--ui-accent)' }} />
+            <h2 className="font-display text-xs font-bold uppercase tracking-wide">
+              {language === 'vi'
+                ? 'Tối ưu OS / GPU Windows & Launcher Hibernation'
+                : 'Windows OS / GPU Boost & Launcher Hibernation'}
+            </h2>
+          </div>
+          <div className="flex items-center gap-2">
+            {osBoostStatus?.game_mode_enabled !== null && osBoostStatus?.game_mode_enabled !== undefined && (
+              <UiverseBadge tone={osBoostStatus.game_mode_enabled ? 'success' : 'warning'}>
+                Windows Game Mode: {osBoostStatus.game_mode_enabled ? 'ON' : 'OFF'}
+              </UiverseBadge>
+            )}
+              <TactileButton
+              variant="secondary"
+              size="sm"
+              icon={<RotateCcw className="h-3.5 w-3.5" />}
+              onClick={async () => {
+                setErrorNotice(null);
+                try {
+                  const count = await tauriClient.restoreOsGpuPreferences();
+                  const st = await tauriClient.getOsBoostStatus().catch(() => null);
+                  if (st) setOsBoostStatus(st);
+                  setSavedNotice(
+                    language === 'vi'
+                      ? `Đã khôi phục ${count} mục GPU Preference & Power Plan mặc định!`
+                      : `Restored ${count} GPU preference entries & default Power Plan!`,
+                  );
+                  setTimeout(() => setSavedNotice(null), 2400);
+                } catch (err) {
+                  setErrorNotice(err instanceof Error ? err.message : String(err));
+                }
+              }}
+            >
+              {language === 'vi' ? 'Khôi phục mặc định OS/GPU' : 'Restore OS/GPU Defaults'}
+            </TactileButton>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="ui-panel p-3.5 flex flex-col gap-3" style={{ borderRadius: 'var(--ui-radius-control)' }}>
+            <UiverseToggle
+              checked={settings.os_boost?.prefer_discrete_gpu ?? true}
+              onChange={(checked) =>
+                updateSettings({
+                  os_boost: {
+                    ...(settings.os_boost ?? {
+                      prefer_discrete_gpu: true,
+                      process_priority: 'AboveNormal',
+                      pin_p_cores: false,
+                      high_performance_power_plan: false,
+                      enable_gc_diagnostics: false,
+                    }),
+                    prefer_discrete_gpu: checked,
+                  },
+                })
+              }
+              label={
+                language === 'vi'
+                  ? 'Ép Java chạy trên GPU rời (High Performance GPU - HKCU, không cần Admin)'
+                  : 'Force High Performance GPU for Java (HKCU, no Admin needed)'
+              }
+            />
+            <UiverseToggle
+              checked={settings.os_boost?.pin_p_cores ?? false}
+              onChange={(checked) =>
+                updateSettings({
+                  os_boost: {
+                    ...(settings.os_boost ?? {
+                      prefer_discrete_gpu: true,
+                      process_priority: 'AboveNormal',
+                      pin_p_cores: false,
+                      high_performance_power_plan: false,
+                      enable_gc_diagnostics: false,
+                    }),
+                    pin_p_cores: checked,
+                  },
+                })
+              }
+              label={
+                language === 'vi'
+                  ? 'Gắn tiến trình lên P-Cores (chỉ áp dụng CPU Hybrid >= 4 P-threads)'
+                  : 'Pin Java process to P-Cores (Hybrid CPUs >= 4 P-threads only)'
+              }
+            />
+            <UiverseToggle
+              checked={settings.os_boost?.high_performance_power_plan ?? false}
+              onChange={(checked) =>
+                updateSettings({
+                  os_boost: {
+                    ...(settings.os_boost ?? {
+                      prefer_discrete_gpu: true,
+                      process_priority: 'AboveNormal',
+                      pin_p_cores: false,
+                      high_performance_power_plan: false,
+                      enable_gc_diagnostics: false,
+                    }),
+                    high_performance_power_plan: checked,
+                  },
+                })
+              }
+              label={
+                language === 'vi'
+                  ? 'Tạm bật Power Plan High Performance khi chơi (tự khôi phục khi thoát)'
+                  : 'Switch to High Performance Power Plan while playing (auto-restores)'
+              }
+            />
+            <UiverseToggle
+              checked={settings.os_boost?.enable_gc_diagnostics ?? false}
+              onChange={(checked) =>
+                updateSettings({
+                  os_boost: {
+                    ...(settings.os_boost ?? {
+                      prefer_discrete_gpu: true,
+                      process_priority: 'AboveNormal',
+                      pin_p_cores: false,
+                      high_performance_power_plan: false,
+                      enable_gc_diagnostics: false,
+                    }),
+                    enable_gc_diagnostics: checked,
+                  },
+                })
+              }
+              label={
+                language === 'vi'
+                  ? 'Ghi log đo Benchmark GC Pause (-Xlog:gc*)'
+                  : 'Enable GC Pause Benchmark Diagnostics (-Xlog:gc*)'
+              }
+            />
+          </div>
+
+          <div className="ui-panel p-3.5 flex flex-col gap-3" style={{ borderRadius: 'var(--ui-radius-control)' }}>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-semibold" style={{ color: 'var(--ui-text-secondary)' }}>
+                {language === 'vi'
+                  ? 'Độ ưu tiên tiến trình Game (Process Priority — khóa an toàn)'
+                  : 'Game Process Priority (Safe-capped)'}
+              </span>
+              <div className="grid grid-cols-3 gap-2">
+                {(['Normal', 'AboveNormal', 'High'] as ProcessPriorityLevel[]).map((prio) => (
+                  <TactileButton
+                    key={prio}
+                    variant={(settings.os_boost?.process_priority ?? 'AboveNormal') === prio ? 'primary' : 'secondary'}
+                    size="sm"
+                    fullWidth
+                    onClick={() =>
+                      updateSettings({
+                        os_boost: {
+                          ...(settings.os_boost ?? {
+                            prefer_discrete_gpu: true,
+                            process_priority: 'AboveNormal',
+                            pin_p_cores: false,
+                            high_performance_power_plan: false,
+                            enable_gc_diagnostics: false,
+                          }),
+                          process_priority: prio,
+                        },
+                      })
+                    }
+                  >
+                    {prio}
+                  </TactileButton>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-semibold" style={{ color: 'var(--ui-text-secondary)' }}>
+                {language === 'vi'
+                  ? 'Chế độ Hạ tải Launcher khi vào game (Hibernation)'
+                  : 'Launcher Hibernation Mode In-Game'}
+              </span>
+              <div className="grid grid-cols-2 gap-2">
+                {(
+                  [
+                    { id: 'MinimizeToTray', label: language === 'vi' ? 'Thu gọn vào Tray (Khuyên dùng)' : 'Minimize to Tray' },
+                    { id: 'LightHibernate', label: language === 'vi' ? 'Hạ tải nhẹ (Giữ cửa sổ)' : 'Light Hibernate' },
+                    { id: 'None', label: language === 'vi' ? 'Tắt hạ tải' : 'Disabled' },
+                    { id: 'CloseLauncher', label: language === 'vi' ? 'Ẩn hoàn toàn' : 'Hide Completely' },
+                  ] as Array<{ id: HibernationMode; label: string }>
+                ).map((mode) => (
+                  <TactileButton
+                    key={mode.id}
+                    variant={(settings.hibernation_mode ?? 'MinimizeToTray') === mode.id ? 'primary' : 'secondary'}
+                    size="sm"
+                    fullWidth
+                    onClick={() =>
+                      updateSettings({
+                        hibernation_mode: mode.id,
+                        close_launcher_on_play: mode.id === 'CloseLauncher',
+                      })
+                    }
+                  >
+                    {mode.label}
+                  </TactileButton>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       </UiverseCard>
@@ -438,7 +934,7 @@ export const SettingsPage: React.FC = () => {
           <span>{translate(language, 'settings.noKeysNeeded')}</span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold">
@@ -451,54 +947,21 @@ export const SettingsPage: React.FC = () => {
               </UiverseBadge>
             </div>
             <input
+              id="settings-ms-client-id"
+              name="microsoftClientId"
               type="text"
               value={msClientIdInput}
               onChange={(e) => setMsClientIdInput(e.target.value)}
               placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+              aria-label="Microsoft Azure Client ID"
               className="ui-input font-mono-tech text-xs"
             />
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold">
-                CurseForge Core API Key (x-api-key)
-              </span>
-              <UiverseBadge
-                tone={settings.curseforge_api_key ? 'success' : 'warning'}
-              >
-                {settings.curseforge_api_key ? 'Configured' : 'Not Set'}
-              </UiverseBadge>
-            </div>
-            <div className="flex items-center gap-2">
-              <input
-                type={showCfKey ? 'text' : 'password'}
-                value={cfApiKeyInput}
-                onChange={(e) => setCfApiKeyInput(e.target.value)}
-                placeholder="$2a$10$..."
-                className="ui-input font-mono-tech text-xs flex-1"
-              />
-              <TactileButton
-                variant="secondary"
-                size="md"
-                onClick={() => setShowCfKey((v) => !v)}
-                aria-label="Toggle CurseForge key visibility"
-                className="w-10 px-0 shrink-0"
-                icon={
-                  showCfKey ? (
-                    <EyeOff className="h-3.5 w-3.5" />
-                  ) : (
-                    <Eye className="h-3.5 w-3.5" />
-                  )
-                }
-              />
-            </div>
           </div>
         </div>
 
         <div className="flex justify-end">
           <TactileButton variant="primary" size="sm" onClick={handleSaveApiKeys}>
-            {language === 'vi' ? 'Lưu API Keys' : 'Save API Keys'}
+            {language === 'vi' ? 'Lưu Client ID' : 'Save Client ID'}
           </TactileButton>
         </div>
       </UiverseCard>
@@ -513,16 +976,18 @@ export const SettingsPage: React.FC = () => {
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          <div className="flex flex-col gap-2">
-            <span className="text-xs font-semibold">
+          <div className="flex flex-col gap-2 min-w-0">
+            <label htmlFor="settings-data-root" className="text-xs font-semibold">
               {translate(language, 'settings.dataRoot')}
-            </span>
-            <div className="flex items-center gap-2">
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
               <input
+                id="settings-data-root"
+                name="dataRoot"
                 type="text"
                 value={dataRootInput}
                 onChange={(e) => setDataRootInput(e.target.value)}
-                className="ui-input font-mono-tech text-xs flex-1"
+                className="ui-input font-mono-tech text-xs flex-1 min-w-[160px]"
               />
               <TactileButton variant="secondary" size="md" onClick={handleSaveDataRoot}>
                 {language === 'vi' ? 'Lưu' : 'Save'}
@@ -540,6 +1005,8 @@ export const SettingsPage: React.FC = () => {
               </span>
             </div>
             <input
+              id="settings-concurrent-downloads"
+              name="concurrentDownloads"
               type="range"
               min={1}
               max={64}
@@ -592,7 +1059,204 @@ export const SettingsPage: React.FC = () => {
         </div>
       </UiverseCard>
 
-      {/* 5. About Aetherium Launcher & Brand Identity */}
+      {/* 5. Launcher Updates & Code Signing */}
+      <UiverseCard padding="lg" className="flex flex-col gap-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <ArrowUpCircle className="h-4 w-4" style={{ color: 'var(--ui-accent)' }} />
+            <h2 className="font-display text-xs font-bold uppercase tracking-wide">
+              {language === 'vi' ? 'Tự động Cập nhật & Code Signing' : 'Auto-Updater & Code Signing'}
+            </h2>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <TactileButton
+              variant="primary"
+              size="sm"
+              loading={checkingUpdate}
+              onClick={() => checkForUpdate(true)}
+              icon={<RefreshCw className="h-3.5 w-3.5" />}
+            >
+              {language === 'vi' ? 'Kiểm tra Cập nhật Ngay' : 'Check for Updates Now'}
+            </TactileButton>
+
+            {updateInfo?.update_available && (
+              <TactileButton
+                variant="secondary"
+                size="sm"
+                onClick={() => setUpdateModalOpen(true)}
+                icon={<ArrowUpCircle className="h-3.5 w-3.5 text-[var(--ui-accent)]" />}
+              >
+                {language === 'vi' ? 'Xem Bản Cập Nhật' : 'View Update'}
+              </TactileButton>
+            )}
+          </div>
+        </div>
+
+        {/* Update Configuration Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="ui-panel p-3.5 flex flex-col justify-between gap-3" style={{ borderRadius: 'var(--ui-radius-control)' }}>
+            <UiverseToggle
+              checked={settings.auto_check_updates}
+              onChange={(checked) =>
+                updateSettings({ auto_check_updates: checked })
+              }
+              label={
+                language === 'vi'
+                  ? 'Tự động kiểm tra bản cập nhật khi mở Launcher'
+                  : 'Automatically check for updates on startup'
+              }
+            />
+            <p className="text-[11px] font-mono-tech opacity-70">
+              {language === 'vi'
+                ? 'Khi có bản mới, cửa sổ cập nhật sẽ tự động xuất hiện với danh sách tính năng mới.'
+                : 'When a new version is released, the update dialog will appear with release notes.'}
+            </p>
+          </div>
+
+          <div className="ui-panel p-3.5 flex flex-col justify-between gap-2" style={{ borderRadius: 'var(--ui-radius-control)' }}>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold">
+                {language === 'vi' ? 'Định dạng gói cập nhật ưu tiên' : 'Preferred installer package'}
+              </span>
+              <span className="text-[10px] font-mono-tech px-2 py-0.5 rounded bg-[var(--ui-bg-surface)] border border-[var(--ui-border-color)] text-[var(--ui-accent)]">
+                {settings.preferred_installer_type === 'msi' ? 'MSI (Windows Installer)' : 'EXE (NSIS Setup)'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <TactileButton
+                variant={settings.preferred_installer_type === 'msi' ? 'primary' : 'secondary'}
+                size="sm"
+                fullWidth
+                onClick={() => updateSettings({ preferred_installer_type: 'msi' })}
+                icon={<Package className="h-3.5 w-3.5" />}
+              >
+                MSI (.msi)
+              </TactileButton>
+              <TactileButton
+                variant={settings.preferred_installer_type === 'exe' ? 'primary' : 'secondary'}
+                size="sm"
+                fullWidth
+                onClick={() => updateSettings({ preferred_installer_type: 'exe' })}
+                icon={<Terminal className="h-3.5 w-3.5" />}
+              >
+                Setup (.exe)
+              </TactileButton>
+            </div>
+          </div>
+
+          <div className="md:col-span-2 flex flex-col gap-2 min-w-0">
+            <label htmlFor="settings-update-repo" className="text-xs font-semibold">
+              {language === 'vi' ? 'GitHub Update Repository' : 'GitHub Update Repository'}
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                id="settings-update-repo"
+                name="updateRepo"
+                type="text"
+                value={updateRepoInput}
+                onChange={(e) => setUpdateRepoInput(e.target.value)}
+                placeholder="owner/repo (vd: anhpt-udu-ptit/AetheriumLauncher)"
+                className="ui-input font-mono-tech text-xs flex-1 min-w-[200px]"
+              />
+              <TactileButton variant="secondary" size="md" onClick={handleSaveUpdateRepo}>
+                {language === 'vi' ? 'Lưu' : 'Save'}
+              </TactileButton>
+            </div>
+            <span className="text-[11px] font-mono-tech opacity-60 break-all">
+              API: https://api.github.com/repos/{updateRepoInput || 'anhpt-udu-ptit/AetheriumLauncher'}/releases/latest
+            </span>
+          </div>
+        </div>
+
+        {/* Code Signing Certificate Guide */}
+        <div className="p-4 rounded-xl border border-[var(--ui-border-color)] bg-[var(--ui-bg-surface)] flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="h-4 w-4 text-[var(--ui-accent)] shrink-0" />
+              <span className="font-bold text-xs">
+                {language === 'vi'
+                  ? 'Chứng chỉ Ký mã nguồn (Code Signing Certificate)'
+                  : 'Code Signing Certificate Guide'}
+              </span>
+            </div>
+            <UiverseBadge tone="secondary">Authenticode</UiverseBadge>
+          </div>
+
+          <p className="text-xs text-[var(--ui-text-secondary)] leading-relaxed">
+            {language === 'vi'
+              ? 'Chứng chỉ Code Signing giúp loại bỏ cảnh báo "Windows protected your PC / Unknown Publisher" khi cài đặt tệp .msi hoặc .exe. Dưới đây là 4 giải pháp khả thi:'
+              : 'Code signing removes the "Windows protected your PC / Unknown Publisher" warning. Here are the 4 viable methods:'}
+          </p>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
+            <div className="p-3 rounded-lg border border-[var(--ui-border-color)] bg-[var(--ui-bg-canvas)] flex flex-col gap-1.5">
+              <div className="font-bold text-[var(--ui-accent)] flex items-center gap-1.5">
+                <Lock className="h-3.5 w-3.5" /> 1. Self-Signed
+              </div>
+              <div className="text-[11px] text-[var(--ui-text-secondary)]">
+                {language === 'vi'
+                  ? 'Miễn phí, tạo bằng script PowerShell nội bộ. Cần cài .cer vào Trusted Root trên máy để test.'
+                  : 'Free, generated via local script. Install .cer to Trusted Root on target machine.'}
+              </div>
+            </div>
+
+            <div className="p-3 rounded-lg border border-[var(--ui-border-color)] bg-[var(--ui-bg-canvas)] flex flex-col gap-1.5">
+              <div className="font-bold text-[var(--ui-success)] flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5" /> 2. SignPath.io
+              </div>
+              <div className="text-[11px] text-[var(--ui-text-secondary)]">
+                {language === 'vi'
+                  ? 'Miễn phí 100% cho dự án Open Source trên GitHub. Cung cấp chứng thực Windows SmartScreen hợp lệ.'
+                  : '100% Free for GitHub Open Source. Provides trusted Authenticode signatures.'}
+              </div>
+            </div>
+
+            <div className="p-3 rounded-lg border border-[var(--ui-border-color)] bg-[var(--ui-bg-canvas)] flex flex-col gap-1.5">
+              <div className="font-bold text-sky-400 flex items-center gap-1.5">
+                <ShieldCheck className="h-3.5 w-3.5" /> 3. Azure Signing
+              </div>
+              <div className="text-[11px] text-[var(--ui-text-secondary)]">
+                {language === 'vi'
+                  ? 'Microsoft Trusted Signing ($9.99/tháng). Ký qua Cloud CI/CD, không cần USB HSM vật lý.'
+                  : 'Microsoft Trusted Signing ($9.99/mo). Cloud-based signing, no hardware token required.'}
+              </div>
+            </div>
+
+            <div className="p-3 rounded-lg border border-[var(--ui-border-color)] bg-[var(--ui-bg-canvas)] flex flex-col gap-1.5">
+              <div className="font-bold text-amber-400 flex items-center gap-1.5">
+                <Lock className="h-3.5 w-3.5" /> 4. Commercial CA
+              </div>
+              <div className="text-[11px] text-[var(--ui-text-secondary)]">
+                {language === 'vi'
+                  ? 'Sectigo / DigiCert (~$200-$400/năm). Đòi hỏi xác minh danh tính tổ chức/cá nhân và USB Token.'
+                  : 'Sectigo / DigiCert ($200-$400/yr). Requires identity verification and FIPS USB token.'}
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-1 p-2.5 rounded-lg bg-[var(--ui-bg-elevated)] border border-[var(--ui-border-color)] flex flex-wrap items-center justify-between gap-2 text-xs font-mono-tech min-w-0">
+            <span className="truncate min-w-0 flex-1 opacity-80">
+              powershell -ExecutionPolicy Bypass -File scripts\setup-code-signing.ps1
+            </span>
+            <TactileButton
+              variant="secondary"
+              size="sm"
+              className="shrink-0"
+              onClick={() => {
+                navigator.clipboard?.writeText('powershell -ExecutionPolicy Bypass -File scripts\\setup-code-signing.ps1');
+                setSavedNotice(language === 'vi' ? 'Đã sao chép lệnh script ký mã nguồn!' : 'Copied signing script command!');
+                setTimeout(() => setSavedNotice(null), 2000);
+              }}
+              icon={<Copy className="h-3 w-3" />}
+            >
+              {language === 'vi' ? 'Sao chép lệnh' : 'Copy'}
+            </TactileButton>
+          </div>
+        </div>
+      </UiverseCard>
+
+      {/* 6. About Aetherium Launcher & Brand Identity */}
       <UiverseCard prismatic padding="lg" className="flex flex-col gap-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <AetheriumLogo
@@ -603,7 +1267,7 @@ export const SettingsPage: React.FC = () => {
             subtitleText={translate(language, 'app.subtitle')}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <UiverseBadge tone="accent">v0.1.0</UiverseBadge>
+            <UiverseBadge tone="accent">v0.2.0</UiverseBadge>
             <UiverseBadge tone="secondary">Multi-Kit Morphing Engine</UiverseBadge>
             <TactileButton
               variant="secondary"

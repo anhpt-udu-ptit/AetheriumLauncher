@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::models::performance::InstancePerfConfig;
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ModLoaderType {
     Vanilla,
@@ -11,6 +13,7 @@ pub enum ModLoaderType {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum JvmPreset {
+    PvpLowLatency,
     AikarG1GC,
     GenerationalZGC,
     Shenandoah,
@@ -41,6 +44,8 @@ pub struct InstanceConfig {
     #[serde(default)]
     pub play_time_seconds: u64,
     pub created_at: String,
+    #[serde(default)]
+    pub perf_config: InstancePerfConfig,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -55,6 +60,14 @@ pub struct WorldInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WorldBackupInfo {
+    pub file_name: String,
+    pub file_path: String,
+    pub size_bytes: u64,
+    pub created_at: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ServerEntry {
     pub name: String,
     pub address: String,
@@ -65,6 +78,10 @@ pub struct ServerEntry {
     pub latency_ms: Option<u64>,
     #[serde(default)]
     pub motd: Option<String>,
+    #[serde(default)]
+    pub version_name: Option<String>,
+    #[serde(default)]
+    pub favicon_base64: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

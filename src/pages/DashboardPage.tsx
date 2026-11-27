@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   Check,
   Copy,
   Cpu,
   Gamepad2,
+  Gauge,
   HardDrive,
   Layers,
   Play,
@@ -13,6 +15,7 @@ import {
   Server,
   Shield,
   Sparkles,
+  Square,
   UserCheck,
   Wifi,
   WifiOff,
@@ -20,13 +23,14 @@ import {
 import { translate } from '../i18n';
 import { tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
-import type { ServerEntry } from '../types';
+import type { PerfComparisonSummary, ServerEntry } from '../types';
 import {
   LoaderBadge,
   PrecisionGauge,
   TactileButton,
   UiverseBadge,
   UiverseCard,
+  UiverseSelect,
 } from '../components/common/UiverseComponents';
 import { SkinViewer3D } from '../components/skin/SkinViewer3D';
 
@@ -59,6 +63,11 @@ export const DashboardPage: React.FC = () => {
   const launchInstance = useLauncherStore((s) => s.launchInstance);
   const isLaunching = useLauncherStore((s) => s.isLaunching);
   const runningPid = useLauncherStore((s) => s.runningPid);
+  const liveMemoryMb = useLauncherStore((s) => s.liveMemoryMb);
+  const stopRunningInstance = useLauncherStore((s) => s.stopRunningInstance);
+  const pollRunningTelemetry = useLauncherStore((s) => s.pollRunningTelemetry);
+  const isHibernating = useLauncherStore((s) => s.isHibernating);
+  const clearSafeFallback = useLauncherStore((s) => s.clearSafeFallback);
   const javaList = useLauncherStore((s) => s.javaList);
   const setActiveTab = useLauncherStore((s) => s.setActiveTab);
   const globalSearchQuery = useLauncherStore((s) => s.globalSearchQuery);
@@ -66,6 +75,7 @@ export const DashboardPage: React.FC = () => {
   const [quickServerAddress, setQuickServerAddress] = useState('');
   const [favoriteServers, setFavoriteServers] = useState<ServerEntry[]>([]);
   const [copiedUuid, setCopiedUuid] = useState(false);
+  const [perfMetrics, setPerfMetrics] = useState<PerfComparisonSummary | null>(null);
 
   const selectedInstance = useMemo(
     () => instances.find((i) => i.id === selectedInstanceId) ?? instances[0] ?? null,
@@ -76,6 +86,36 @@ export const DashboardPage: React.FC = () => {
     () => accounts.find((a) => a.id === activeAccountId) ?? accounts[0] ?? null,
     [accounts, activeAccountId],
   );
+
+  useEffect(() => {
+    if (!runningPid || isHibernating) return;
+    if (typeof document !== 'undefined' && document.hidden) return;
+    pollRunningTelemetry();
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      pollRunningTelemetry();
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [runningPid, isHibernating, pollRunningTelemetry]);
+
+  useEffect(() => {
+    let active = true;
+    if (!selectedInstance) {
+      setPerfMetrics(null);
+      return;
+    }
+    tauriClient
+      .getInstancePerfMetrics(selectedInstance.id)
+      .then((res) => {
+        if (active) setPerfMetrics(res);
+      })
+      .catch(() => {
+        if (active) setPerfMetrics(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedInstance?.id, runningPid]);
 
   useEffect(() => {
     let active = true;
@@ -249,20 +289,83 @@ export const DashboardPage: React.FC = () => {
 
                 {/* Quick Instance Selector */}
                 <div className="flex items-center gap-2 shrink-0">
-                  <select
+                  <UiverseSelect
+                    ariaLabel="Select Active Instance"
                     value={selectedInstance.id}
-                    onChange={(e) => selectInstance(e.target.value)}
-                    aria-label="Select Active Instance"
-                    className="ui-input text-xs font-medium max-w-[200px]"
-                  >
-                    {instances.map((inst) => (
-                      <option key={inst.id} value={inst.id}>
-                        {inst.name} ({inst.mc_version})
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => selectInstance(val)}
+                    options={instances.map((inst) => ({
+                      value: inst.id,
+                      label: `${inst.name} (${inst.mc_version})`,
+                    }))}
+                    className="min-w-[180px]"
+                  />
                 </div>
               </div>
+
+              {/* Safe Fallback Warning Banner */}
+              {selectedInstance.perf_config?.safe_fallback_pending && (
+                <div
+                  className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 text-xs"
+                  style={{
+                    background: 'var(--ui-bg-elevated)',
+                    border: '1px solid var(--ui-warning)',
+                    borderRadius: 'var(--ui-radius-control)',
+                  }}
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" style={{ color: 'var(--ui-warning)' }} />
+                    <div>
+                      <div className="font-bold" style={{ color: 'var(--ui-warning)' }}>
+                        {language === 'vi'
+                          ? 'Chế độ An toàn (Safe Fallback) đang chờ cho lần chạy kế tiếp'
+                          : 'Safe Fallback Mode armed for next launch'}
+                      </div>
+                      <div style={{ color: 'var(--ui-text-secondary)' }}>
+                        {language === 'vi'
+                          ? `Lý do: ${selectedInstance.perf_config.last_fallback_reason || 'JVM / Early Crash'}. Lần mở tiếp theo sẽ tự dùng G1GC chuẩn.`
+                          : `Reason: ${selectedInstance.perf_config.last_fallback_reason || 'JVM / Early Crash'}. Next launch will use standard G1GC safely.`}
+                      </div>
+                    </div>
+                  </div>
+                  <TactileButton
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => clearSafeFallback(selectedInstance.id)}
+                  >
+                    {language === 'vi' ? 'Gỡ Safe Mode' : 'Clear Safe Mode'}
+                  </TactileButton>
+                </div>
+              )}
+
+              {/* Compact Benchmark Summary (Before / After) */}
+              {perfMetrics?.latest && (
+                <div
+                  className="flex flex-wrap items-center gap-3 px-3 py-2 text-[11px] font-mono-tech"
+                  style={{
+                    background: 'var(--ui-bg-elevated)',
+                    border: '1px solid var(--ui-border-color)',
+                    borderRadius: 'var(--ui-radius-control)',
+                    color: 'var(--ui-text-secondary)',
+                  }}
+                >
+                  <span className="inline-flex items-center gap-1 font-semibold" style={{ color: 'var(--ui-accent)' }}>
+                    <Gauge className="h-3.5 w-3.5" />
+                    {language === 'vi' ? 'Đo lường gần nhất:' : 'Last Session:'}
+                  </span>
+                  <span>Prep {perfMetrics.latest.prepare_ms}ms</span>
+                  {perfMetrics.latest.time_to_window_ms && (
+                    <span>Boot {(perfMetrics.latest.time_to_window_ms / 1000).toFixed(1)}s</span>
+                  )}
+                  {perfMetrics.latest.game_ram_peak_mb > 0 && (
+                    <span>Peak Game {perfMetrics.latest.game_ram_peak_mb} MB</span>
+                  )}
+                  {typeof perfMetrics.launcher_ram_saved_mb === 'number' && perfMetrics.launcher_ram_saved_mb > 0 && (
+                    <span style={{ color: 'var(--ui-success)' }}>
+                      Launcher -{perfMetrics.launcher_ram_saved_mb} MB (Hibernated)
+                    </span>
+                  )}
+                </div>
+              )}
 
               {/* Launch Action Row */}
               <div
@@ -296,7 +399,7 @@ export const DashboardPage: React.FC = () => {
                   </p>
                 </div>
 
-                <div className="flex items-center gap-3 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto sm:shrink-0">
                   <TactileButton
                     variant="secondary"
                     size="md"
@@ -305,20 +408,37 @@ export const DashboardPage: React.FC = () => {
                   >
                     {language === 'vi' ? 'Chi tiết' : 'Inspect'}
                   </TactileButton>
-                  <TactileButton
-                    variant="primary"
-                    size="xl"
-                    loading={isLaunching}
-                    disabled={!activeAccount}
-                    onClick={() => launchInstance(selectedInstance.id)}
-                    icon={<Play className="h-5 w-5 fill-current" />}
-                    subtitle={launchModeInfo.subtitle}
-                    className="min-w-[230px]"
-                  >
-                    {isLaunching
-                      ? translate(language, 'dashboard.launching')
-                      : translate(language, 'dashboard.playNow')}
-                  </TactileButton>
+                  {runningPid ? (
+                    <TactileButton
+                      variant="danger"
+                      size="xl"
+                      onClick={() => stopRunningInstance()}
+                      icon={<Square className="h-5 w-5 fill-current" />}
+                      subtitle={
+                        liveMemoryMb > 0
+                          ? `PID ${runningPid} • ${liveMemoryMb} MB RAM`
+                          : `PID ${runningPid}`
+                      }
+                      className="flex-1 sm:flex-none sm:min-w-[210px]"
+                    >
+                      {language === 'vi' ? 'DỪNG GAME' : 'STOP GAME'}
+                    </TactileButton>
+                  ) : (
+                    <TactileButton
+                      variant="primary"
+                      size="xl"
+                      loading={isLaunching}
+                      disabled={!activeAccount}
+                      onClick={() => launchInstance(selectedInstance.id)}
+                      icon={<Play className="h-5 w-5 fill-current" />}
+                      subtitle={launchModeInfo.subtitle}
+                      className="flex-1 sm:flex-none sm:min-w-[210px]"
+                    >
+                      {isLaunching
+                        ? translate(language, 'dashboard.launching')
+                        : translate(language, 'dashboard.playNow')}
+                    </TactileButton>
+                  )}
                 </div>
               </div>
             </div>
@@ -361,7 +481,10 @@ export const DashboardPage: React.FC = () => {
 
           <div className="flex flex-col sm:flex-row gap-2.5">
             <input
+              id="dashboard-quick-server-address"
+              name="quickServerAddress"
               type="text"
+              aria-label={translate(language, 'dashboard.quickPlayPlaceholder')}
               value={quickServerAddress}
               onChange={(e) => setQuickServerAddress(e.target.value)}
               onKeyDown={(e) => {
@@ -537,13 +660,7 @@ export const DashboardPage: React.FC = () => {
               return (
                 <div
                   key={inst.id}
-                  onClick={() => selectInstance(inst.id)}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') selectInstance(inst.id);
-                  }}
-                  className="ui-panel p-3.5 flex flex-col justify-between gap-3 cursor-pointer transition-all hover:brightness-105"
+                  className="ui-panel p-3.5 flex flex-col justify-between gap-3 transition-all hover:brightness-105"
                   style={{
                     borderRadius: 'var(--ui-radius-control)',
                     borderColor: isSelected
@@ -552,8 +669,12 @@ export const DashboardPage: React.FC = () => {
                     boxShadow: isSelected ? 'var(--ui-glow-accent)' : 'none',
                   }}
                 >
-                  <div className="flex flex-col gap-1.5 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => selectInstance(inst.id)}
+                    className="flex flex-col gap-1.5 min-w-0 w-full text-left cursor-pointer focus-visible:outline-none"
+                  >
+                    <div className="flex items-center justify-between gap-2 w-full">
                       <span className="font-semibold text-sm truncate">
                         {inst.name}
                       </span>
@@ -567,23 +688,22 @@ export const DashboardPage: React.FC = () => {
                       <UiverseBadge tone="neutral">{inst.mc_version}</UiverseBadge>
                       <LoaderBadge loader={inst.loader} />
                     </div>
-                  </div>
+                  </button>
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--ui-border-color)]">
                     <span
-                      className="font-mono-tech text-[11px]"
+                      className="font-mono-tech text-[11px] truncate"
                       style={{ color: 'var(--ui-text-muted)' }}
                     >
                       {inst.ram_mb} MB • {formatPlayTime(inst.play_time_seconds)}
                     </span>
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
+                      onClick={() => {
                         selectInstance(inst.id);
                         launchInstance(inst.id);
                       }}
                       disabled={!activeAccount}
-                      className="ui-btn ui-btn-primary h-8 w-8 p-0 text-[11px]"
+                      className="ui-btn ui-btn-primary h-8 w-8 p-0 text-[11px] shrink-0"
                       aria-label={`Play ${inst.name}`}
                     >
                       <Play className="h-3 w-3 fill-current" />

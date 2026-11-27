@@ -6,21 +6,108 @@ pub mod state;
 use std::path::PathBuf;
 
 use base64::{engine::general_purpose::STANDARD, Engine as _};
-use tauri::State;
+use tauri::{Emitter, Manager, State};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
 use crate::error::{AppError, AppResult};
 use crate::models::account::{AccountProfile, AccountType, DeviceCodeResponse, SkinVariant};
 use crate::models::instance::{
-    InstanceConfig, JvmPreset, ModLoaderType, ScreenshotInfo, ServerEntry, WorldInfo,
+    InstanceConfig, JvmPreset, ModLoaderType, ScreenshotInfo, ServerEntry, WorldBackupInfo,
+    WorldInfo,
 };
 use crate::models::manifest::{CrashAnalysisReport, LoaderVersionEntry, McVersionEntry};
+use crate::models::performance::{
+    AutoTuneRecommendation, HardwareProfile, InstancePerfConfig, JavaVendorSource, PerfPresetId,
+};
 use crate::models::settings::{JavaInstallation, LauncherSettings};
 use crate::services::content::{ContentItem, InstalledModFile};
-use crate::services::minecraft::launcher::QuickPlayTarget;
+use crate::services::instance_io::options::MinecraftOptionsSummary;
+use crate::services::mc_tools::PaintingInput;
+use crate::services::minecraft::jvm_optimizer::JvmFlagValidationResult;
+use crate::services::minecraft::launcher::{LaunchRuntimeOptions, QuickPlayTarget};
+use crate::services::minecraft::mod_scanner::ModScanReport;
+use crate::services::minecraft::perf_metrics::PerfComparisonSummary;
+use crate::services::minecraft::telemetry::ProcessTelemetry;
+use crate::services::system::os_boost::OsBoostStatus;
+use crate::services::updater::{
+    check_github_release_update, download_and_apply_update, validate_github_repo, UpdateCheckResult,
+};
 use crate::state::AppState;
 
-fn instance_dir_for(state: &AppState, instance_id: &str) -> PathBuf {
-    state.data_root().join("instances").join(instance_id)
+pub(crate) fn validate_single_segment(raw: &str, label: &str) -> AppResult<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed == "."
+        || trimmed == ".."
+        || trimmed.contains('/')
+        || trimmed.contains('\\')
+        || trimmed.contains(':')
+        || trimmed.contains("..")
+        || trimmed.chars().any(|c| c.is_control())
+    {
+        return Err(AppError::from(format!(
+            "Invalid {}: path traversal or separator is not allowed",
+            label
+        )));
+    }
+    let mut comps = std::path::Path::new(trimmed).components();
+    match (comps.next(), comps.next()) {
+        (Some(std::path::Component::Normal(_)), None) => Ok(trimmed.to_string()),
+        _ => Err(AppError::from(format!("Invalid {}", label))),
+    }
+}
+
+pub(crate) fn sanitize_relative_subpath(raw: &str) -> AppResult<PathBuf> {
+    let normalized = raw.trim().replace('\\', "/");
+    if normalized.is_empty()
+        || normalized.contains(':')
+        || normalized.chars().any(|c| c.is_control())
+    {
+        return Err(AppError::from("Invalid subpath"));
+    }
+    let mut rel = PathBuf::new();
+    for comp in std::path::Path::new(&normalized).components() {
+        match comp {
+            std::path::Component::Normal(seg) => rel.push(seg),
+            std::path::Component::CurDir => {}
+            _ => return Err(AppError::from("Invalid subpath traversal")),
+        }
+    }
+    if rel.as_os_str().is_empty() {
+        return Err(AppError::from("Invalid subpath"));
+    }
+    Ok(rel)
+}
+
+pub(crate) fn validate_external_http_url(raw: &str) -> AppResult<String> {
+    if raw.chars().any(|c| c.is_control()) {
+        return Err(AppError::from("Invalid external URL"));
+    }
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.contains('"')
+        || trimmed.chars().any(|c| c.is_whitespace())
+    {
+        return Err(AppError::from("Invalid external URL"));
+    }
+    let parsed = reqwest::Url::parse(trimmed)
+        .map_err(|e| AppError::from(format!("Invalid URL: {}", e)))?;
+    if !matches!(parsed.scheme(), "https" | "http") || parsed.host_str().is_none() {
+        return Err(AppError::from(
+            "Only http:// and https:// URLs with a valid host are allowed",
+        ));
+    }
+    let safe_str = parsed.as_str().to_string();
+    if safe_str.contains('"') || safe_str.chars().any(|c| c.is_control()) {
+        return Err(AppError::from("URL contains disallowed characters"));
+    }
+    Ok(safe_str)
+}
+
+fn instance_dir_for(state: &AppState, instance_id: &str) -> AppResult<PathBuf> {
+    let safe_id = validate_single_segment(instance_id, "instance ID")?;
+    Ok(state.data_root().join("instances").join(safe_id))
 }
 
 fn upsert_account(state: &AppState, profile: AccountProfile) -> AppResult<AccountProfile> {
@@ -60,10 +147,19 @@ async fn update_settings(
     if settings.local_skin_server_port == 0 && bound_port > 0 {
         settings.local_skin_server_port = bound_port;
     }
+    settings.update_repo = validate_github_repo(&settings.update_repo)?;
+    let prev_root = state.settings.lock().unwrap().data_root.clone();
     if settings.data_root.trim().is_empty() {
-        settings.data_root = state.settings.lock().unwrap().data_root.clone();
+        settings.data_root = prev_root.clone();
+    } else {
+        settings.data_root = settings.data_root.trim().to_string();
     }
+    let root_changed = settings.data_root != prev_root;
+    let new_root = PathBuf::from(&settings.data_root);
     *state.settings.lock().unwrap() = settings.clone();
+    if root_changed {
+        state.load_accounts_and_instances_if_present(&new_root);
+    }
     state.save_all()?;
     Ok(settings)
 }
@@ -303,22 +399,68 @@ async fn scan_java_installations(state: State<'_, AppState>) -> AppResult<Vec<Ja
 async fn install_java_runtime(
     state: State<'_, AppState>,
     major_version: u32,
+    vendor: Option<JavaVendorSource>,
 ) -> AppResult<JavaInstallation> {
-    let data_root = state.data_root();
-    crate::services::java::installer::download_adoptium_jre(&data_root, major_version).await
+    let (data_root, preferred_vendor) = {
+        let s = state.settings.lock().unwrap();
+        (PathBuf::from(&s.data_root), s.preferred_java_vendor)
+    };
+    crate::services::java::installer::download_jre_for_vendor(
+        &data_root,
+        major_version,
+        vendor.unwrap_or(preferred_vendor),
+    )
+    .await
 }
 
 #[tauri::command]
-async fn list_mc_versions(include_snapshots: bool) -> AppResult<Vec<McVersionEntry>> {
-    crate::services::minecraft::vanilla::fetch_vanilla_versions(include_snapshots).await
+async fn preview_jvm_flags(
+    preset: JvmPreset,
+    ram_mb: u32,
+    java_major: u32,
+    custom_args: Option<Vec<String>>,
+    supports_shenandoah: Option<bool>,
+) -> AppResult<JvmFlagValidationResult> {
+    Ok(crate::services::minecraft::jvm_optimizer::validate_and_merge_jvm_flags(
+        &preset,
+        ram_mb,
+        java_major,
+        &custom_args.unwrap_or_default(),
+        supports_shenandoah.unwrap_or(true),
+    ))
+}
+
+#[tauri::command]
+async fn list_mc_versions(
+    state: State<'_, AppState>,
+    include_snapshots: bool,
+) -> AppResult<Vec<McVersionEntry>> {
+    let data_root = state.data_root();
+    crate::services::minecraft::vanilla::fetch_vanilla_versions_cached(
+        &data_root,
+        include_snapshots,
+    )
+    .await
 }
 
 #[tauri::command]
 async fn list_loader_versions(
+    state: State<'_, AppState>,
     loader: ModLoaderType,
     mc_version: String,
 ) -> AppResult<Vec<LoaderVersionEntry>> {
-    match loader {
+    if loader == ModLoaderType::Vanilla {
+        return Ok(Vec::new());
+    }
+    let data_root = state.data_root();
+    let cache_key = format!("loader_{:?}_{}", loader, mc_version);
+    if let Some(cached) =
+        crate::services::cache::read_cached_json::<Vec<LoaderVersionEntry>>(&data_root, &cache_key, 1800, false)
+    {
+        return Ok(cached);
+    }
+
+    let res = match loader {
         ModLoaderType::Vanilla => Ok(Vec::new()),
         ModLoaderType::Fabric | ModLoaderType::Quilt => {
             crate::services::minecraft::fabric_quilt::fetch_loader_versions(&loader, &mc_version)
@@ -330,6 +472,21 @@ async fn list_loader_versions(
                 &mc_version,
             )
             .await
+        }
+    };
+
+    match res {
+        Ok(list) => {
+            crate::services::cache::write_cached_json(&data_root, &cache_key, &list);
+            Ok(list)
+        }
+        Err(e) => {
+            if let Some(stale) = crate::services::cache::read_cached_json::<Vec<LoaderVersionEntry>>(
+                &data_root, &cache_key, 1800, true,
+            ) {
+                return Ok(stale);
+            }
+            Err(e)
         }
     }
 }
@@ -354,68 +511,72 @@ async fn create_instance(
     resolution_width: u32,
     resolution_height: u32,
 ) -> AppResult<InstanceConfig> {
-    let trimmed_name = name.trim();
-    let final_name = if trimmed_name.is_empty() {
-        format!("Minecraft {}", mc_version)
-    } else {
-        trimmed_name.to_string()
-    };
+    Box::pin(async move {
+        let trimmed_name = name.trim();
+        let final_name = if trimmed_name.is_empty() {
+            format!("Minecraft {}", mc_version)
+        } else {
+            trimmed_name.to_string()
+        };
 
-    let slug: String = final_name
-        .to_lowercase()
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect::<String>()
-        .trim_matches('-')
-        .to_string();
-    let suffix = &uuid::Uuid::new_v4().simple().to_string()[..6];
-    let id = if slug.is_empty() {
-        format!("instance-{}", suffix)
-    } else {
-        format!("{}-{}", slug, suffix)
-    };
+        let slug: String = final_name
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect::<String>()
+            .trim_matches('-')
+            .to_string();
+        let suffix = &uuid::Uuid::new_v4().simple().to_string()[..6];
+        let id = if slug.is_empty() {
+            format!("instance-{}", suffix)
+        } else {
+            format!("{}-{}", slug, suffix)
+        };
 
-    let data_root = state.data_root();
-    let inst_dir = data_root.join("instances").join(&id);
-    let mc_dir = inst_dir.join(".minecraft");
-    for sub in ["mods", "saves", "resourcepacks", "shaderpacks", "screenshots"] {
-        std::fs::create_dir_all(mc_dir.join(sub))?;
-    }
-    std::fs::create_dir_all(inst_dir.join("backups"))?;
+        let data_root = state.data_root();
+        let inst_dir = data_root.join("instances").join(&id);
+        let mc_dir = inst_dir.join(".minecraft");
+        for sub in ["mods", "saves", "resourcepacks", "shaderpacks", "screenshots"] {
+            std::fs::create_dir_all(mc_dir.join(sub))?;
+        }
+        std::fs::create_dir_all(inst_dir.join("backups"))?;
 
-    let instance = InstanceConfig {
-        id,
-        name: final_name,
-        mc_version,
-        loader,
-        loader_version: loader_version.filter(|s| !s.trim().is_empty()),
-        icon: None,
-        java_path: java_path.filter(|s| !s.trim().is_empty()),
-        ram_mb: ram_mb.max(512),
-        jvm_preset,
-        custom_jvm_args,
-        resolution_width: resolution_width.max(640),
-        resolution_height: resolution_height.max(480),
-        last_played: None,
-        play_time_seconds: 0,
-        created_at: chrono::Utc::now().to_rfc3339(),
-    };
+        let instance = InstanceConfig {
+            id,
+            name: final_name,
+            mc_version,
+            loader,
+            loader_version: loader_version.filter(|s| !s.trim().is_empty()),
+            icon: None,
+            java_path: java_path.filter(|s| !s.trim().is_empty()),
+            ram_mb: ram_mb.max(512),
+            jvm_preset,
+            custom_jvm_args,
+            resolution_width: resolution_width.max(640),
+            resolution_height: resolution_height.max(480),
+            last_played: None,
+            play_time_seconds: 0,
+            created_at: chrono::Utc::now().to_rfc3339(),
+            perf_config: InstancePerfConfig::default(),
+        };
 
-    {
-        let mut instances = state.instances.lock().unwrap();
-        instances.insert(0, instance.clone());
-    }
-    state.save_all()?;
-    Ok(instance)
+        {
+            let mut instances = state.instances.lock().unwrap();
+            instances.insert(0, instance.clone());
+        }
+        state.save_all()?;
+        Ok(instance)
+    })
+    .await
 }
 
 #[tauri::command]
 async fn delete_instance(state: State<'_, AppState>, instance_id: String) -> AppResult<()> {
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
     {
         let mut instances = state.instances.lock().unwrap();
         instances.retain(|i| i.id != instance_id);
     }
-    let inst_dir = instance_dir_for(&state, &instance_id);
     if inst_dir.exists() {
         let _ = std::fs::remove_dir_all(&inst_dir);
     }
@@ -429,64 +590,92 @@ async fn launch_instance(
     instance_id: String,
     quick_play: Option<QuickPlayTarget>,
 ) -> AppResult<u32> {
-    let instance = state.get_instance(&instance_id)?;
-    let mut account = state.get_active_account().ok_or_else(|| {
-        AppError::from("No active account found. Please create or log in to an account first.")
-    })?;
+    Box::pin(async move {
+        let instance = state.get_instance(&instance_id)?;
+        let mut account = state.get_active_account().ok_or_else(|| {
+            AppError::from("No active account found. Please create or log in to an account first.")
+        })?;
 
-    let (data_root, concurrency, ms_client_id, local_skin_port) = {
-        let settings = state.settings.lock().unwrap();
-        let port = *state.local_skin_port.lock().unwrap();
-        (
-            PathBuf::from(&settings.data_root),
-            settings.concurrent_downloads.clamp(1, 64),
-            settings.microsoft_client_id.clone(),
-            if port > 0 {
-                port
-            } else {
-                settings.local_skin_server_port
-            },
-        )
-    };
-
-    if account.account_type == AccountType::Microsoft {
-        let now_ts = chrono::Utc::now().timestamp();
-        let needs_refresh = account
-            .expires_at
-            .map(|exp| exp <= now_ts + 300)
-            .unwrap_or(false);
-        if needs_refresh && account.refresh_token.is_some() {
-            if let Ok(refreshed) = crate::services::auth::microsoft::refresh_microsoft_account(
-                ms_client_id.as_deref(),
-                &account,
-            )
-            .await
+        let (data_root, concurrency, ms_client_id, local_skin_port, runtime_opts) = {
+            let settings = state.settings.lock().unwrap();
+            let port = *state.local_skin_port.lock().unwrap();
+            let p_core_mask = state
+                .hardware_profile
+                .lock()
+                .unwrap()
+                .as_ref()
+                .filter(|hw| hw.cpu.is_hybrid && hw.cpu.p_core_threads >= 4)
+                .map(|hw| hw.cpu.p_core_mask);
+            let hib_mode = if settings.close_launcher_on_play
+                && settings.hibernation_mode == crate::models::performance::HibernationMode::None
             {
-                account = upsert_account(&state, refreshed).unwrap_or(account);
+                crate::models::performance::HibernationMode::CloseLauncher
+            } else {
+                settings.hibernation_mode
+            };
+            (
+                PathBuf::from(&settings.data_root),
+                settings.concurrent_downloads.clamp(1, 64),
+                settings.microsoft_client_id.clone(),
+                if port > 0 {
+                    port
+                } else {
+                    settings.local_skin_server_port
+                },
+                LaunchRuntimeOptions {
+                    os_boost: settings.os_boost.clone(),
+                    hibernation_mode: hib_mode,
+                    preferred_java_vendor: settings.preferred_java_vendor,
+                    p_core_mask,
+                },
+            )
+        };
+
+        if account.account_type == AccountType::Microsoft {
+            let now_ts = chrono::Utc::now().timestamp();
+            let needs_refresh = account
+                .expires_at
+                .map(|exp| exp <= now_ts + 300)
+                .unwrap_or(false);
+            if needs_refresh && account.refresh_token.is_some() {
+                if let Ok(refreshed) = crate::services::auth::microsoft::refresh_microsoft_account(
+                    ms_client_id.as_deref(),
+                    &account,
+                )
+                .await
+                {
+                    account = upsert_account(&state, refreshed).unwrap_or(account);
+                }
             }
         }
-    }
 
-    let pid = crate::services::minecraft::launcher::prepare_and_launch_instance(
-        Some(&app),
-        &data_root,
-        &instance,
-        &account,
-        local_skin_port,
-        quick_play,
-        concurrency,
-    )
-    .await?;
+        let pid = crate::services::minecraft::launcher::prepare_and_launch_instance(
+            Some(&app),
+            &data_root,
+            &instance,
+            &account,
+            local_skin_port,
+            quick_play,
+            concurrency,
+            runtime_opts,
+        )
+        .await?;
 
-    {
-        let mut instances = state.instances.lock().unwrap();
-        if let Some(inst) = instances.iter_mut().find(|i| i.id == instance_id) {
-            inst.last_played = Some(chrono::Utc::now().to_rfc3339());
+        if pid > 0 {
+            state.active_game_pids.lock().unwrap().insert(pid);
         }
-    }
-    let _ = state.save_all();
 
-    Ok(pid)
+        {
+            let mut instances = state.instances.lock().unwrap();
+            if let Some(inst) = instances.iter_mut().find(|i| i.id == instance_id) {
+                inst.last_played = Some(chrono::Utc::now().to_rfc3339());
+            }
+        }
+        let _ = state.save_all();
+
+        Ok(pid)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -495,7 +684,7 @@ async fn analyze_latest_crash(
     instance_id: String,
     log_lines: Vec<String>,
 ) -> AppResult<CrashAnalysisReport> {
-    let inst_dir = instance_dir_for(&state, &instance_id);
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
     Ok(crate::services::minecraft::crash_analyzer::analyze_crash_log(
         1,
         &log_lines,
@@ -506,9 +695,9 @@ async fn analyze_latest_crash(
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn search_content(
-    state: State<'_, AppState>,
+    _state: State<'_, AppState>,
     query: String,
-    source: String,
+    _source: String,
     project_type: String,
     mc_version: Option<String>,
     loader: Option<ModLoaderType>,
@@ -520,61 +709,47 @@ async fn search_content(
     offset: Option<u32>,
     limit: u32,
 ) -> AppResult<Vec<ContentItem>> {
-    let mut resolved_versions: Vec<String> = mc_versions
-        .unwrap_or_default()
-        .into_iter()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .collect();
-    if resolved_versions.is_empty() {
-        if let Some(v) = mc_version.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
-            resolved_versions.push(v);
-        }
-    }
-
-    let mut resolved_loaders: Vec<String> = loaders
-        .unwrap_or_default()
-        .into_iter()
-        .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| !s.is_empty())
-        .collect();
-    if resolved_loaders.is_empty() {
-        if let Some(l) = loader {
-            let slug = match l {
-                ModLoaderType::Fabric => Some("fabric"),
-                ModLoaderType::Quilt => Some("quilt"),
-                ModLoaderType::Forge => Some("forge"),
-                ModLoaderType::NeoForge => Some("neoforge"),
-                ModLoaderType::Vanilla => None,
-            };
-            if let Some(s) = slug {
-                resolved_loaders.push(s.to_string());
+    Box::pin(async move {
+        let mut resolved_versions: Vec<String> = mc_versions
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if resolved_versions.is_empty() {
+            if let Some(v) = mc_version.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+                resolved_versions.push(v);
             }
         }
-    }
 
-    let resolved_categories: Vec<String> = categories
-        .unwrap_or_default()
-        .into_iter()
-        .map(|s| s.trim().to_ascii_lowercase())
-        .filter(|s| !s.is_empty())
-        .collect();
+        let mut resolved_loaders: Vec<String> = loaders
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if resolved_loaders.is_empty() {
+            if let Some(l) = loader {
+                let slug = match l {
+                    ModLoaderType::Fabric => Some("fabric"),
+                    ModLoaderType::Quilt => Some("quilt"),
+                    ModLoaderType::Forge => Some("forge"),
+                    ModLoaderType::NeoForge => Some("neoforge"),
+                    ModLoaderType::Vanilla => None,
+                };
+                if let Some(s) = slug {
+                    resolved_loaders.push(s.to_string());
+                }
+            }
+        }
 
-    let cf_key = state.settings.lock().unwrap().curseforge_api_key.clone();
-    if source.eq_ignore_ascii_case("CurseForge") {
-        crate::services::content::curseforge::search_curseforge(
-            cf_key.as_deref(),
-            &query,
-            &project_type,
-            &resolved_versions,
-            &resolved_loaders,
-            &resolved_categories,
-            sort_by.as_deref(),
-            offset.unwrap_or(0),
-            limit,
-        )
-        .await
-    } else {
+        let resolved_categories: Vec<String> = categories
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+
         let params = crate::services::content::modrinth::ModrinthSearchParams {
             query,
             project_type,
@@ -587,43 +762,195 @@ async fn search_content(
             limit,
         };
         crate::services::content::modrinth::search_modrinth(&params).await
+    })
+    .await
+}
+
+fn parse_loader_str_for_modpack(raw: Option<&str>) -> ModLoaderType {
+    match raw.map(str::trim).unwrap_or("").to_ascii_lowercase().as_str() {
+        "neoforge" => ModLoaderType::NeoForge,
+        "forge" => ModLoaderType::Forge,
+        "quilt" => ModLoaderType::Quilt,
+        "vanilla" => ModLoaderType::Vanilla,
+        _ => ModLoaderType::Fabric,
     }
 }
 
 #[tauri::command]
+async fn get_content_project_details(
+    project_id: String,
+) -> AppResult<crate::services::content::ContentProjectDetails> {
+    crate::services::content::modrinth::get_project_details(&project_id).await
+}
+
+#[tauri::command]
+async fn list_content_project_versions(
+    project_id: String,
+) -> AppResult<Vec<crate::services::content::ContentProjectVersion>> {
+    crate::services::content::modrinth::list_project_versions(&project_id).await
+}
+
+#[tauri::command]
 async fn install_content_item(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     instance_id: String,
     item: ContentItem,
 ) -> AppResult<InstalledModFile> {
-    let instance = state.get_instance(&instance_id)?;
-    let (data_root, concurrency, cf_key) = {
-        let settings = state.settings.lock().unwrap();
-        (
-            PathBuf::from(&settings.data_root),
-            settings.concurrent_downloads.clamp(1, 64),
-            settings.curseforge_api_key.clone(),
-        )
-    };
+    Box::pin(async move {
+        let mut instance = state.get_instance(&instance_id)?;
+        let (data_root, concurrency) = {
+            let settings = state.settings.lock().unwrap();
+            (
+                PathBuf::from(&settings.data_root),
+                settings.concurrent_downloads.clamp(1, 64),
+            )
+        };
 
-    if item.source.eq_ignore_ascii_case("CurseForge") {
-        crate::services::content::curseforge::install_curseforge_item(
-            cf_key.as_deref(),
+        let installed = crate::services::content::modrinth::install_modrinth_item(
+            Some(&app),
             &data_root,
-            &instance,
+            &mut instance,
+            &item,
+            concurrency,
+        )
+        .await?;
+
+        if item.project_type.eq_ignore_ascii_case("modpack") {
+            {
+                let mut instances = state.instances.lock().unwrap();
+                if let Some(existing) = instances.iter_mut().find(|i| i.id == instance_id) {
+                    *existing = instance;
+                }
+            }
+            state.save_all()?;
+        }
+
+        Ok(installed)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn install_modpack_as_instance(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    item: ContentItem,
+    target_instance_id: Option<String>,
+    preferred_mc_version: Option<String>,
+    preferred_loader: Option<ModLoaderType>,
+) -> AppResult<InstanceConfig> {
+    Box::pin(async move {
+        let (data_root, concurrency, default_ram, default_jvm) = {
+            let settings = state.settings.lock().unwrap();
+            (
+                PathBuf::from(&settings.data_root),
+                settings.concurrent_downloads.clamp(1, 64),
+                settings.default_ram_mb.max(512),
+                settings.default_jvm_preset.clone(),
+            )
+        };
+
+        if let Some(existing_id) = target_instance_id
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        {
+            let mut instance = state.get_instance(&existing_id)?;
+            crate::services::content::modrinth::install_modrinth_item(
+                Some(&app),
+                &data_root,
+                &mut instance,
+                &item,
+                concurrency,
+            )
+            .await?;
+
+            {
+                let mut instances = state.instances.lock().unwrap();
+                if let Some(existing) = instances.iter_mut().find(|i| i.id == existing_id) {
+                    *existing = instance.clone();
+                }
+            }
+            state.save_all()?;
+            return Ok(instance);
+        }
+
+        let final_name = if item.title.trim().is_empty() {
+            item.slug.clone()
+        } else {
+            item.title.trim().to_string()
+        };
+
+        let slug: String = final_name
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect::<String>()
+            .trim_matches('-')
+            .to_string();
+        let suffix = &uuid::Uuid::new_v4().simple().to_string()[..6];
+        let id = if slug.is_empty() {
+            format!("modpack-{}", suffix)
+        } else {
+            format!("{}-{}", slug, suffix)
+        };
+
+        let inst_dir = data_root.join("instances").join(&id);
+        let mc_dir = inst_dir.join(".minecraft");
+        for sub in ["mods", "saves", "resourcepacks", "shaderpacks", "screenshots"] {
+            std::fs::create_dir_all(mc_dir.join(sub))?;
+        }
+        std::fs::create_dir_all(inst_dir.join("backups"))?;
+
+        let initial_mc = preferred_mc_version
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_default();
+
+        let initial_loader = preferred_loader.unwrap_or_else(|| {
+            parse_loader_str_for_modpack(item.loaders.first().map(|s| s.as_str()))
+        });
+
+        let mut new_instance = InstanceConfig {
+            id,
+            name: final_name,
+            mc_version: initial_mc,
+            loader: initial_loader,
+            loader_version: None,
+            icon: item.icon_url.clone(),
+            java_path: None,
+            ram_mb: default_ram,
+            jvm_preset: default_jvm,
+            custom_jvm_args: Vec::new(),
+            resolution_width: 1280,
+            resolution_height: 720,
+            last_played: None,
+            play_time_seconds: 0,
+            created_at: chrono::Utc::now().to_rfc3339(),
+            perf_config: InstancePerfConfig::default(),
+        };
+
+        if let Err(err) = crate::services::content::modrinth::install_modrinth_item(
+            Some(&app),
+            &data_root,
+            &mut new_instance,
             &item,
             concurrency,
         )
         .await
-    } else {
-        crate::services::content::modrinth::install_modrinth_item(
-            &data_root,
-            &instance,
-            &item,
-            concurrency,
-        )
-        .await
-    }
+        {
+            let _ = std::fs::remove_dir_all(&inst_dir);
+            return Err(err);
+        }
+
+        {
+            let mut instances = state.instances.lock().unwrap();
+            instances.insert(0, new_instance.clone());
+        }
+        state.save_all()?;
+        Ok(new_instance)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -631,7 +958,7 @@ async fn list_installed_mods(
     state: State<'_, AppState>,
     instance_id: String,
 ) -> AppResult<Vec<InstalledModFile>> {
-    let inst_dir = instance_dir_for(&state, &instance_id);
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
     crate::services::content::modpack::list_installed_mods(&inst_dir)
 }
 
@@ -641,8 +968,29 @@ async fn toggle_mod_file(
     instance_id: String,
     file_name: String,
 ) -> AppResult<InstalledModFile> {
-    let inst_dir = instance_dir_for(&state, &instance_id);
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
     crate::services::content::modpack::toggle_mod_file(&inst_dir, &file_name)
+}
+
+#[tauri::command]
+async fn set_mod_files_enabled(
+    state: State<'_, AppState>,
+    instance_id: String,
+    file_names: Vec<String>,
+    enabled: bool,
+) -> AppResult<Vec<InstalledModFile>> {
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    crate::services::content::modpack::set_mod_files_enabled(&inst_dir, &file_names, enabled)
+}
+
+#[tauri::command]
+async fn delete_mod_files_batch(
+    state: State<'_, AppState>,
+    instance_id: String,
+    file_names: Vec<String>,
+) -> AppResult<Vec<InstalledModFile>> {
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    crate::services::content::modpack::delete_mod_files_batch(&inst_dir, &file_names)
 }
 
 #[tauri::command]
@@ -651,7 +999,7 @@ async fn check_instance_updates(
     instance_id: String,
 ) -> AppResult<Vec<InstalledModFile>> {
     let instance = state.get_instance(&instance_id)?;
-    let inst_dir = instance_dir_for(&state, &instance_id);
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
     crate::services::content::modrinth::check_modrinth_updates(
         &inst_dir,
         &instance.mc_version,
@@ -661,61 +1009,95 @@ async fn check_instance_updates(
 }
 
 #[tauri::command]
+async fn update_instance_mods(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    instance_id: String,
+    file_names: Vec<String>,
+) -> AppResult<Vec<InstalledModFile>> {
+    let instance = state.get_instance(&instance_id)?;
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    let concurrency = state
+        .settings
+        .lock()
+        .unwrap()
+        .concurrent_downloads
+        .clamp(1, 64);
+    crate::services::content::modrinth::update_selected_mods(
+        Some(&app),
+        &inst_dir,
+        &instance.mc_version,
+        &instance.loader,
+        &file_names,
+        concurrency,
+    )
+    .await
+}
+
+#[tauri::command]
 async fn import_mrpack(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     instance_id: String,
     mrpack_path: String,
 ) -> AppResult<InstanceConfig> {
-    let mut instance = state.get_instance(&instance_id)?;
-    let (data_root, concurrency) = {
-        let settings = state.settings.lock().unwrap();
-        (
-            PathBuf::from(&settings.data_root),
-            settings.concurrent_downloads.clamp(1, 64),
-        )
-    };
-
-    let candidate_path = PathBuf::from(&mrpack_path);
-    let (resolved_path, temp_cleanup) = if candidate_path.is_file() {
-        (candidate_path, None)
-    } else {
-        let b64_part = if let Some(idx) = mrpack_path.find("base64,") {
-            &mrpack_path[idx + 7..]
-        } else {
-            mrpack_path.as_str()
+    Box::pin(async move {
+        let mut instance = state.get_instance(&instance_id)?;
+        let (data_root, concurrency) = {
+            let settings = state.settings.lock().unwrap();
+            (
+                PathBuf::from(&settings.data_root),
+                settings.concurrent_downloads.clamp(1, 64),
+            )
         };
-        let compact: String = b64_part.chars().filter(|c| !c.is_whitespace()).collect();
-        let bytes = STANDARD
-            .decode(compact)
-            .map_err(|_| AppError::from(format!("MRPACK file not found: {}", mrpack_path)))?;
-        let tmp_dir = data_root.join("shared").join("tools");
-        std::fs::create_dir_all(&tmp_dir)?;
-        let tmp_file = tmp_dir.join(format!("import_{}.mrpack", uuid::Uuid::new_v4().simple()));
-        std::fs::write(&tmp_file, &bytes)?;
-        (tmp_file.clone(), Some(tmp_file))
-    };
 
-    let result = crate::services::content::modpack::import_mrpack(
-        &data_root,
-        &mut instance,
-        &resolved_path,
-        concurrency,
-    )
-    .await;
+        let candidate_path = PathBuf::from(&mrpack_path);
+        let (resolved_path, temp_cleanup) = if candidate_path.is_file() {
+            (candidate_path, None)
+        } else {
+            let b64_part = if let Some(idx) = mrpack_path.find("base64,") {
+                &mrpack_path[idx + 7..]
+            } else {
+                mrpack_path.as_str()
+            };
+            let compact: String = b64_part.chars().filter(|c| !c.is_whitespace()).collect();
+            if compact.len() > 256 * 1024 * 1024 {
+                return Err(AppError::from("MRPACK base64 payload exceeds 256 MB safety limit"));
+            }
+            let bytes = STANDARD
+                .decode(compact)
+                .map_err(|_| AppError::from("MRPACK file not found or invalid base64 archive"))?;
+            let tmp_dir = data_root.join("shared").join("tools");
+            std::fs::create_dir_all(&tmp_dir)?;
+            let tmp_file = tmp_dir.join(format!("import_{}.mrpack", uuid::Uuid::new_v4().simple()));
+            std::fs::write(&tmp_file, &bytes)?;
+            (tmp_file.clone(), Some(tmp_file))
+        };
 
-    if let Some(tmp) = temp_cleanup {
-        let _ = std::fs::remove_file(tmp);
-    }
+        let result = crate::services::content::modpack::import_mrpack(
+            Some(&app),
+            &data_root,
+            &mut instance,
+            &resolved_path,
+            concurrency,
+        )
+        .await;
 
-    let updated = result?;
-    {
-        let mut instances = state.instances.lock().unwrap();
-        if let Some(existing) = instances.iter_mut().find(|i| i.id == instance_id) {
-            *existing = updated.clone();
+        if let Some(tmp) = temp_cleanup {
+            let _ = std::fs::remove_file(tmp);
         }
-    }
-    state.save_all()?;
-    Ok(updated)
+
+        let updated = result?;
+        {
+            let mut instances = state.instances.lock().unwrap();
+            if let Some(existing) = instances.iter_mut().find(|i| i.id == instance_id) {
+                *existing = updated.clone();
+            }
+        }
+        state.save_all()?;
+        Ok(updated)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -723,7 +1105,7 @@ async fn list_instance_worlds(
     state: State<'_, AppState>,
     instance_id: String,
 ) -> AppResult<Vec<WorldInfo>> {
-    let inst_dir = instance_dir_for(&state, &instance_id);
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
     crate::services::instance_io::worlds::list_worlds(&inst_dir)
 }
 
@@ -733,7 +1115,7 @@ async fn backup_instance_world(
     instance_id: String,
     world_folder: String,
 ) -> AppResult<String> {
-    let inst_dir = instance_dir_for(&state, &instance_id);
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
     crate::services::instance_io::worlds::backup_world(&inst_dir, &world_folder)
 }
 
@@ -742,7 +1124,7 @@ async fn list_instance_screenshots(
     state: State<'_, AppState>,
     instance_id: String,
 ) -> AppResult<Vec<ScreenshotInfo>> {
-    let inst_dir = instance_dir_for(&state, &instance_id);
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
     crate::services::instance_io::screenshots::list_screenshots(&inst_dir)
 }
 
@@ -751,7 +1133,7 @@ async fn list_instance_servers(
     state: State<'_, AppState>,
     instance_id: String,
 ) -> AppResult<Vec<ServerEntry>> {
-    let inst_dir = instance_dir_for(&state, &instance_id);
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
     crate::services::instance_io::servers::list_servers(&inst_dir)
 }
 
@@ -761,16 +1143,493 @@ async fn ping_mc_server(address: String) -> AppResult<ServerEntry> {
 }
 
 #[tauri::command]
-async fn open_external_url(url: String) -> AppResult<()> {
-    let trimmed = url.trim();
-    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
-        return Err(AppError::from("Only http:// and https:// URLs are allowed"));
+async fn ping_servers_batch(addresses: Vec<String>) -> AppResult<Vec<ServerEntry>> {
+    Ok(crate::services::instance_io::servers::ping_servers_batch(addresses).await)
+}
+
+#[tauri::command]
+async fn save_instance_servers(
+    state: State<'_, AppState>,
+    instance_id: String,
+    servers: Vec<ServerEntry>,
+) -> AppResult<()> {
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    crate::services::instance_io::servers::save_servers(&inst_dir, &servers)
+}
+
+#[tauri::command]
+async fn list_world_backups(
+    state: State<'_, AppState>,
+    instance_id: String,
+    world_folder: Option<String>,
+) -> AppResult<Vec<WorldBackupInfo>> {
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    crate::services::instance_io::worlds::list_world_backups(&inst_dir, world_folder.as_deref())
+}
+
+#[tauri::command]
+async fn restore_instance_world(
+    state: State<'_, AppState>,
+    instance_id: String,
+    backup_file_name: String,
+) -> AppResult<()> {
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    crate::services::instance_io::worlds::restore_world_backup_by_name(&inst_dir, &backup_file_name)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn update_instance(
+    state: State<'_, AppState>,
+    instance_id: String,
+    name: Option<String>,
+    ram_mb: Option<u32>,
+    jvm_preset: Option<JvmPreset>,
+    java_path: Option<String>,
+    custom_jvm_args: Option<Vec<String>>,
+    resolution_width: Option<u32>,
+    resolution_height: Option<u32>,
+    auto_tune_options_on_launch: Option<bool>,
+) -> AppResult<InstanceConfig> {
+    let updated = {
+        let mut instances = state.instances.lock().unwrap();
+        let target = instances
+            .iter_mut()
+            .find(|i| i.id == instance_id)
+            .ok_or_else(|| AppError::from(format!("Instance '{}' not found", instance_id)))?;
+        if let Some(n) = name.map(|s| s.trim().to_string()).filter(|s| !s.is_empty()) {
+            target.name = n;
+        }
+        if let Some(ram) = ram_mb {
+            target.ram_mb = ram.max(512);
+        }
+        if let Some(preset) = jvm_preset {
+            target.jvm_preset = preset;
+        }
+        if let Some(jp) = java_path {
+            target.java_path = if jp.trim().is_empty() { None } else { Some(jp.trim().to_string()) };
+        }
+        if let Some(args) = custom_jvm_args {
+            target.custom_jvm_args = args;
+        }
+        if let Some(w) = resolution_width {
+            target.resolution_width = w.max(640);
+        }
+        if let Some(h) = resolution_height {
+            target.resolution_height = h.max(480);
+        }
+        if let Some(auto_opts) = auto_tune_options_on_launch {
+            target.perf_config.auto_tune_options_on_launch = auto_opts;
+        }
+        target.clone()
+    };
+    state.save_all()?;
+    Ok(updated)
+}
+
+fn copy_dir_recursive_sync(src: &std::path::Path, dst: &std::path::Path) -> AppResult<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let p = entry.path();
+        let out = dst.join(entry.file_name());
+        if p.is_dir() {
+            copy_dir_recursive_sync(&p, &out)?;
+        } else if p.is_file() {
+            std::fs::copy(&p, &out)?;
+        }
     }
+    Ok(())
+}
+
+#[tauri::command]
+async fn duplicate_instance(
+    state: State<'_, AppState>,
+    instance_id: String,
+    new_name: Option<String>,
+) -> AppResult<InstanceConfig> {
+    let source = state.get_instance(&instance_id)?;
+    let suffix = &uuid::Uuid::new_v4().simple().to_string()[..6];
+    let final_name = new_name
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| format!("{} (Copy)", source.name));
+    let new_id = format!("{}-{}", source.id, suffix);
+
+    let src_dir = instance_dir_for(&state, &source.id)?;
+    let dst_dir = instance_dir_for(&state, &new_id)?;
+    if src_dir.is_dir() {
+        copy_dir_recursive_sync(&src_dir, &dst_dir)?;
+    } else {
+        std::fs::create_dir_all(dst_dir.join(".minecraft"))?;
+    }
+
+    let cloned = InstanceConfig {
+        id: new_id,
+        name: final_name,
+        mc_version: source.mc_version,
+        loader: source.loader,
+        loader_version: source.loader_version,
+        icon: source.icon,
+        java_path: source.java_path,
+        ram_mb: source.ram_mb,
+        jvm_preset: source.jvm_preset,
+        custom_jvm_args: source.custom_jvm_args,
+        resolution_width: source.resolution_width,
+        resolution_height: source.resolution_height,
+        last_played: None,
+        play_time_seconds: 0,
+        created_at: chrono::Utc::now().to_rfc3339(),
+        perf_config: source.perf_config,
+    };
+
+    {
+        let mut instances = state.instances.lock().unwrap();
+        instances.insert(0, cloned.clone());
+    }
+    state.save_all()?;
+    Ok(cloned)
+}
+
+#[tauri::command]
+async fn export_instance_mrpack(
+    state: State<'_, AppState>,
+    instance_id: String,
+) -> AppResult<String> {
+    let instance = state.get_instance(&instance_id)?;
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    let export_dir = state.data_root().join("exports");
+    let raw_safe: String = instance
+        .name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let safe_name = if raw_safe.trim_matches('_').is_empty() {
+        "exported_modpack".to_string()
+    } else {
+        raw_safe
+    };
+    let out_path = export_dir.join(format!("{}.mrpack", safe_name));
+    crate::services::content::modpack::export_instance_mrpack(&inst_dir, &instance, &out_path)
+}
+
+#[tauri::command]
+async fn stop_running_instance(state: State<'_, AppState>, pid: u32) -> AppResult<()> {
+    let is_tracked = state.active_game_pids.lock().unwrap().contains(&pid);
+    if !is_tracked {
+        return Err(AppError::from(format!(
+            "Refusing to terminate PID {}: process was not launched by Aetherium Launcher",
+            pid
+        )));
+    }
+    let res = crate::services::minecraft::telemetry::stop_process_by_pid(pid);
+    if res.is_ok() {
+        state.active_game_pids.lock().unwrap().remove(&pid);
+    }
+    res
+}
+
+#[tauri::command]
+async fn get_process_telemetry(pid: u32) -> AppResult<ProcessTelemetry> {
+    Ok(crate::services::minecraft::telemetry::get_process_telemetry(pid))
+}
+
+#[tauri::command]
+async fn record_instance_playtime(
+    state: State<'_, AppState>,
+    instance_id: String,
+    elapsed_seconds: u64,
+) -> AppResult<u64> {
+    let total = {
+        let mut instances = state.instances.lock().unwrap();
+        let target = instances
+            .iter_mut()
+            .find(|i| i.id == instance_id)
+            .ok_or_else(|| AppError::from(format!("Instance '{}' not found", instance_id)))?;
+        target.play_time_seconds = target.play_time_seconds.saturating_add(elapsed_seconds);
+        target.play_time_seconds
+    };
+    state.save_all()?;
+    Ok(total)
+}
+
+#[tauri::command]
+async fn scan_instance_mods(
+    state: State<'_, AppState>,
+    instance_id: String,
+) -> AppResult<ModScanReport> {
+    let instance = state.get_instance(&instance_id)?;
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    crate::services::minecraft::mod_scanner::scan_instance_mods(&inst_dir, &instance.loader)
+}
+
+#[tauri::command]
+async fn install_performance_preset(
+    state: State<'_, AppState>,
+    instance_id: String,
+) -> AppResult<Vec<InstalledModFile>> {
+    let instance = state.get_instance(&instance_id)?;
+    let (data_root, concurrency) = {
+        let s = state.settings.lock().unwrap();
+        (PathBuf::from(&s.data_root), s.concurrent_downloads.clamp(1, 64))
+    };
+    crate::services::content::modrinth::install_performance_preset(&data_root, &instance, concurrency)
+        .await
+}
+
+#[tauri::command]
+async fn list_installed_packs(
+    state: State<'_, AppState>,
+    instance_id: String,
+    pack_type: String,
+) -> AppResult<Vec<InstalledModFile>> {
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    crate::services::content::modpack::list_installed_packs(&inst_dir, &pack_type)
+}
+
+#[tauri::command]
+async fn toggle_pack_file(
+    state: State<'_, AppState>,
+    instance_id: String,
+    pack_type: String,
+    file_name: String,
+) -> AppResult<InstalledModFile> {
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    crate::services::content::modpack::toggle_pack_file(&inst_dir, &pack_type, &file_name)
+}
+
+#[tauri::command]
+async fn delete_instance_content_file(
+    state: State<'_, AppState>,
+    instance_id: String,
+    pack_type: String,
+    file_name: String,
+) -> AppResult<()> {
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    crate::services::content::modpack::delete_instance_content_file(&inst_dir, &pack_type, &file_name)
+}
+
+#[tauri::command]
+async fn open_instance_folder(
+    state: State<'_, AppState>,
+    instance_id: String,
+    subpath: Option<String>,
+) -> AppResult<()> {
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    let target = match subpath.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        Some("backups") => inst_dir.join("backups"),
+        Some("exports") => state.data_root().join("exports"),
+        Some(sub) => {
+            let clean_rel = sanitize_relative_subpath(sub)?;
+            inst_dir.join(".minecraft").join(clean_rel)
+        }
+        None => inst_dir,
+    };
+    std::fs::create_dir_all(&target)?;
+
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("explorer")
+            .arg(&target)
+            .spawn()
+            .map_err(|e| AppError::from(format!("Failed to open Explorer: {}", e)))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open").arg(&target).spawn()?;
+    }
+    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
+    {
+        std::process::Command::new("xdg-open").arg(&target).spawn()?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn read_instance_options(
+    state: State<'_, AppState>,
+    instance_id: String,
+) -> AppResult<MinecraftOptionsSummary> {
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    crate::services::instance_io::options::read_instance_options(&inst_dir)
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+async fn write_instance_options(
+    state: State<'_, AppState>,
+    instance_id: String,
+    fov: f32,
+    gamma: f32,
+    render_distance: u32,
+    simulation_distance: u32,
+    max_fps: u32,
+    gui_scale: u32,
+    vsync: bool,
+    master_volume: f32,
+) -> AppResult<MinecraftOptionsSummary> {
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    crate::services::instance_io::options::write_instance_options(
+        &inst_dir,
+        fov,
+        gamma,
+        render_distance,
+        simulation_distance,
+        max_fps,
+        gui_scale,
+        vsync,
+        master_volume,
+    )
+}
+
+#[tauri::command]
+async fn copy_instance_keybinds(
+    state: State<'_, AppState>,
+    source_instance_id: String,
+    target_instance_id: String,
+) -> AppResult<usize> {
+    let src_dir = instance_dir_for(&state, &source_instance_id)?;
+    let dst_dir = instance_dir_for(&state, &target_instance_id)?;
+    crate::services::instance_io::options::copy_instance_keybinds(&src_dir, &dst_dir)
+}
+
+#[tauri::command]
+async fn mc_tools_generate_avatar(
+    skin_base64: String,
+    style: String,
+    size: u32,
+) -> AppResult<String> {
+    crate::services::mc_tools::generate_avatar_png(&skin_base64, &style, size)
+}
+
+#[tauri::command]
+async fn mc_tools_build_totem_pack(
+    state: State<'_, AppState>,
+    skin_base64: String,
+    pack_name: String,
+    pack_format: u32,
+    hd_32: bool,
+    target_instance_id: Option<String>,
+) -> AppResult<String> {
+    let raw_safe: String = pack_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let safe_name = if raw_safe.trim_matches('_').is_empty() {
+        "CustomTotem".to_string()
+    } else {
+        raw_safe
+    };
+    let out_path = if let Some(inst_id) = target_instance_id.filter(|s| !s.trim().is_empty()) {
+        instance_dir_for(&state, &inst_id)?
+            .join(".minecraft")
+            .join("resourcepacks")
+            .join(format!("{}_totem.zip", safe_name))
+    } else {
+        state
+            .data_root()
+            .join("exports")
+            .join(format!("{}_totem.zip", safe_name))
+    };
+    crate::services::mc_tools::build_custom_totem_pack(
+        &skin_base64,
+        &pack_name,
+        pack_format,
+        hd_32,
+        &out_path,
+    )
+}
+
+#[tauri::command]
+async fn mc_tools_convert_pack_format(
+    state: State<'_, AppState>,
+    instance_id: String,
+    file_name: String,
+    target_pack_format: u32,
+) -> AppResult<String> {
+    let rp_dir = instance_dir_for(&state, &instance_id)?
+        .join(".minecraft")
+        .join("resourcepacks");
+    let safe_file = validate_single_segment(&file_name, "resource pack file name")?;
+    let in_path = rp_dir.join(&safe_file);
+    let stem = safe_file.trim_end_matches(".zip");
+    let out_path = rp_dir.join(format!("{}_fmt{}.zip", stem, target_pack_format));
+    crate::services::mc_tools::convert_resource_pack_format(&in_path, &out_path, target_pack_format)
+}
+
+#[tauri::command]
+async fn mc_tools_merge_packs(
+    state: State<'_, AppState>,
+    instance_id: String,
+    file_names: Vec<String>,
+    output_name: String,
+    pack_format: u32,
+) -> AppResult<String> {
+    let rp_dir = instance_dir_for(&state, &instance_id)?
+        .join(".minecraft")
+        .join("resourcepacks");
+    let mut inputs: Vec<PathBuf> = Vec::with_capacity(file_names.len());
+    for raw_name in file_names {
+        let safe_file = validate_single_segment(&raw_name, "resource pack file name")?;
+        inputs.push(rp_dir.join(safe_file));
+    }
+    let raw_out: String = output_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let safe_out = if raw_out.trim_matches('_').is_empty() {
+        "MergedPack".to_string()
+    } else {
+        raw_out
+    };
+    let out_path = rp_dir.join(format!("{}.zip", safe_out));
+    crate::services::mc_tools::merge_resource_packs(&inputs, &out_path, &output_name, pack_format)
+}
+
+#[tauri::command]
+async fn mc_tools_build_paintings_pack(
+    state: State<'_, AppState>,
+    paintings: Vec<PaintingInput>,
+    pack_name: String,
+    pack_format: u32,
+    target_instance_id: Option<String>,
+) -> AppResult<String> {
+    let raw_safe: String = pack_name
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
+        .collect();
+    let safe_name = if raw_safe.trim_matches('_').is_empty() {
+        "CustomPaintings".to_string()
+    } else {
+        raw_safe
+    };
+    let out_path = if let Some(inst_id) = target_instance_id.filter(|s| !s.trim().is_empty()) {
+        instance_dir_for(&state, &inst_id)?
+            .join(".minecraft")
+            .join("resourcepacks")
+            .join(format!("{}_paintings.zip", safe_name))
+    } else {
+        state
+            .data_root()
+            .join("exports")
+            .join(format!("{}_paintings.zip", safe_name))
+    };
+    crate::services::mc_tools::build_custom_paintings_pack(
+        paintings,
+        &pack_name,
+        pack_format,
+        &out_path,
+    )
+}
+
+#[tauri::command]
+async fn open_external_url(url: String) -> AppResult<()> {
+    let validated = validate_external_http_url(&url)?;
 
     #[cfg(target_os = "windows")]
     {
         std::process::Command::new("rundll32")
-            .args(["url.dll,FileProtocolHandler", trimmed])
+            .args(["url.dll,FileProtocolHandler", &validated])
             .spawn()
             .map_err(|e| AppError::from(format!("Failed to open browser URL: {}", e)))?;
     }
@@ -778,7 +1637,7 @@ async fn open_external_url(url: String) -> AppResult<()> {
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("open")
-            .arg(trimmed)
+            .arg(&validated)
             .spawn()
             .map_err(|e| AppError::from(format!("Failed to open browser URL: {}", e)))?;
     }
@@ -786,7 +1645,7 @@ async fn open_external_url(url: String) -> AppResult<()> {
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
     {
         std::process::Command::new("xdg-open")
-            .arg(trimmed)
+            .arg(&validated)
             .spawn()
             .map_err(|e| AppError::from(format!("Failed to open browser URL: {}", e)))?;
     }
@@ -826,20 +1685,279 @@ async fn window_close(window: tauri::Window) -> AppResult<()> {
         .map_err(|e| AppError::from(format!("Failed to close window: {}", e)))
 }
 
+#[tauri::command]
+async fn check_launcher_update(
+    state: State<'_, AppState>,
+    repo: Option<String>,
+    preferred_kind: Option<String>,
+) -> AppResult<UpdateCheckResult> {
+    let current_version = env!("CARGO_PKG_VERSION");
+    let (target_repo, target_kind) = {
+        let settings = state.settings.lock().unwrap();
+        (
+            repo.unwrap_or_else(|| settings.update_repo.clone()),
+            preferred_kind.unwrap_or_else(|| settings.preferred_installer_type.clone()),
+        )
+    };
+
+    check_github_release_update(current_version, &target_repo, &target_kind).await
+}
+
+#[tauri::command]
+async fn install_launcher_update(
+    app: tauri::AppHandle,
+    download_url: String,
+    file_name: String,
+    kind: String,
+    relaunch: Option<bool>,
+) -> AppResult<String> {
+    download_and_apply_update(
+        &app,
+        &download_url,
+        &file_name,
+        &kind,
+        relaunch.unwrap_or(true),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn get_hardware_profile(
+    state: State<'_, AppState>,
+    force_refresh: Option<bool>,
+) -> AppResult<HardwareProfile> {
+    if !force_refresh.unwrap_or(false) {
+        if let Some(cached) = state.hardware_profile.lock().unwrap().clone() {
+            return Ok(cached);
+        }
+    }
+    let profile = tokio::task::spawn_blocking(crate::services::system::hardware::detect_hardware_profile)
+        .await
+        .map_err(|e| AppError::from(format!("Hardware detection task failed: {}", e)))?;
+    *state.hardware_profile.lock().unwrap() = Some(profile.clone());
+    Ok(profile)
+}
+
+#[tauri::command]
+async fn compute_auto_tune(
+    state: State<'_, AppState>,
+    instance_id: Option<String>,
+    preset: PerfPresetId,
+) -> AppResult<AutoTuneRecommendation> {
+    let cached = { state.hardware_profile.lock().unwrap().clone() };
+    let profile = match cached {
+        Some(p) => p,
+        None => {
+            let detected =
+                tokio::task::spawn_blocking(crate::services::system::hardware::detect_hardware_profile)
+                    .await
+                    .map_err(|e| AppError::from(format!("Hardware detection failed: {}", e)))?;
+            *state.hardware_profile.lock().unwrap() = Some(detected.clone());
+            detected
+        }
+    };
+
+    let (mc_version, mod_count) = if let Some(ref id) = instance_id {
+        if let Ok(inst) = state.get_instance(id) {
+            let inst_dir = instance_dir_for(&state, id)?;
+            let mods = crate::services::content::modpack::list_installed_mods(&inst_dir)
+                .unwrap_or_default();
+            (inst.mc_version, mods.iter().filter(|m| m.enabled).count())
+        } else {
+            ("1.21.4".to_string(), 0)
+        }
+    } else {
+        ("1.21.4".to_string(), 0)
+    };
+
+    Ok(crate::services::system::hardware::compute_auto_tune(
+        &profile,
+        preset,
+        &mc_version,
+        mod_count,
+    ))
+}
+
+#[tauri::command]
+async fn apply_perf_preset_to_instance(
+    state: State<'_, AppState>,
+    instance_id: String,
+    preset: PerfPresetId,
+    apply_options_txt: Option<bool>,
+) -> AppResult<InstanceConfig> {
+    let rec = compute_auto_tune(state.clone(), Some(instance_id.clone()), preset).await?;
+
+    let updated = {
+        let mut instances = state.instances.lock().unwrap();
+        let target = instances
+            .iter_mut()
+            .find(|i| i.id == instance_id)
+            .ok_or_else(|| AppError::from(format!("Instance '{}' not found", instance_id)))?;
+        target.ram_mb = rec.recommended_ram_mb;
+        target.jvm_preset = rec.recommended_jvm_preset.clone();
+        target.perf_config.perf_preset = Some(preset);
+        target.perf_config.safe_fallback_pending = false;
+        target.perf_config.last_fallback_reason = None;
+        target.clone()
+    };
+
+    if apply_options_txt.unwrap_or(true) {
+        let inst_dir = instance_dir_for(&state, &instance_id)?;
+        let _ = crate::services::instance_io::options::apply_options_fps_preset(
+            &inst_dir,
+            &updated.mc_version,
+            preset,
+        );
+    }
+
+    {
+        let mut settings = state.settings.lock().unwrap();
+        settings.os_boost.prefer_discrete_gpu = rec.recommended_prefer_dgpu;
+        settings.os_boost.process_priority = rec.recommended_priority;
+        settings.os_boost.pin_p_cores = rec.recommended_pin_p_cores;
+    }
+
+    state.save_all()?;
+    Ok(updated)
+}
+
+#[tauri::command]
+async fn apply_instance_options_preset(
+    state: State<'_, AppState>,
+    instance_id: String,
+    preset: PerfPresetId,
+) -> AppResult<MinecraftOptionsSummary> {
+    let instance = state.get_instance(&instance_id)?;
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    crate::services::instance_io::options::apply_options_fps_preset(
+        &inst_dir,
+        &instance.mc_version,
+        preset,
+    )
+}
+
+#[tauri::command]
+async fn restore_instance_options_backup(
+    state: State<'_, AppState>,
+    instance_id: String,
+    target: Option<String>,
+) -> AppResult<MinecraftOptionsSummary> {
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    crate::services::instance_io::options::restore_instance_options(
+        &inst_dir,
+        target.as_deref().unwrap_or("original"),
+    )
+}
+
+#[tauri::command]
+async fn get_os_boost_status(state: State<'_, AppState>) -> AppResult<OsBoostStatus> {
+    let data_root = state.data_root();
+    Ok(crate::services::system::os_boost::get_os_boost_status(&data_root))
+}
+
+#[tauri::command]
+async fn restore_os_gpu_preferences(state: State<'_, AppState>) -> AppResult<usize> {
+    let data_root = state.data_root();
+    let _ = crate::services::system::os_boost::restore_power_plan(&data_root);
+    crate::services::system::os_boost::restore_gpu_preferences(&data_root)
+}
+
+#[tauri::command]
+async fn get_instance_perf_metrics(
+    state: State<'_, AppState>,
+    instance_id: String,
+) -> AppResult<PerfComparisonSummary> {
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    Ok(crate::services::minecraft::perf_metrics::compute_perf_comparison(&inst_dir))
+}
+
+#[tauri::command]
+async fn clear_safe_fallback(
+    state: State<'_, AppState>,
+    instance_id: String,
+) -> AppResult<InstanceConfig> {
+    let updated = {
+        let mut instances = state.instances.lock().unwrap();
+        let target = instances
+            .iter_mut()
+            .find(|i| i.id == instance_id)
+            .ok_or_else(|| AppError::from(format!("Instance '{}' not found", instance_id)))?;
+        target.perf_config.safe_fallback_pending = false;
+        target.perf_config.last_fallback_reason = None;
+        target.clone()
+    };
+    state.save_all()?;
+    Ok(updated)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app_state = AppState::load_or_init();
     let data_root = app_state.data_root();
+    // Auto-recover Windows Power Plan if a previous session exited abnormally.
+    let _ = crate::services::system::os_boost::restore_power_plan(&data_root);
+
     if let Ok(handle) =
-        crate::services::auth::local_skin_server::start_local_skin_server(data_root)
+        crate::services::auth::local_skin_server::start_local_skin_server(data_root.clone())
     {
         *app_state.local_skin_port.lock().unwrap() = handle.port;
         app_state.settings.lock().unwrap().local_skin_server_port = handle.port;
         let _ = app_state.save_all();
     }
 
+    let data_root_for_tray = data_root.clone();
     tauri::Builder::default()
         .manage(app_state)
+        .setup(move |app| {
+            if let (Ok(show_item), Ok(quit_item)) = (
+                MenuItem::with_id(app, "show", "Mở Aetherium Launcher / Show", true, None::<&str>),
+                MenuItem::with_id(app, "quit", "Thoát / Quit", true, None::<&str>),
+            ) {
+                if let Ok(menu) = Menu::with_items(app, &[&show_item, &quit_item]) {
+                    let mut builder = TrayIconBuilder::new()
+                        .menu(&menu)
+                        .tooltip("Aetherium Launcher (FPS Booster)");
+                    if let Some(icon) = app.default_window_icon().cloned() {
+                        builder = builder.icon(icon);
+                    }
+                    let dr = data_root_for_tray.clone();
+                    let _ = builder
+                        .on_menu_event(move |app_handle, event| match event.id.as_ref() {
+                            "show" => {
+                                let _ = app_handle.emit("launcher-hibernate-state", false);
+                                if let Some(win) = app_handle.get_webview_window("main") {
+                                    let _ = win.show();
+                                    let _ = win.unminimize();
+                                    let _ = win.set_focus();
+                                }
+                            }
+                            "quit" => {
+                                let _ = crate::services::system::os_boost::restore_power_plan(&dr);
+                                app_handle.exit(0);
+                            }
+                            _ => {}
+                        })
+                        .on_tray_icon_event(|tray, event| {
+                            if let TrayIconEvent::Click {
+                                button: MouseButton::Left,
+                                button_state: MouseButtonState::Up,
+                                ..
+                            } = event
+                            {
+                                let app_handle = tray.app_handle();
+                                let _ = app_handle.emit("launcher-hibernate-state", false);
+                                if let Some(win) = app_handle.get_webview_window("main") {
+                                    let _ = win.show();
+                                    let _ = win.unminimize();
+                                    let _ = win.set_focus();
+                                }
+                            }
+                        })
+                        .build(app);
+                }
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             get_settings,
             update_settings,
@@ -854,6 +1972,7 @@ pub fn run() {
             clone_mojang_skin,
             scan_java_installations,
             install_java_runtime,
+            preview_jvm_flags,
             list_mc_versions,
             list_loader_versions,
             list_instances,
@@ -862,21 +1981,130 @@ pub fn run() {
             launch_instance,
             analyze_latest_crash,
             search_content,
+            get_content_project_details,
+            list_content_project_versions,
             install_content_item,
+            install_modpack_as_instance,
             list_installed_mods,
             toggle_mod_file,
+            set_mod_files_enabled,
+            delete_mod_files_batch,
             check_instance_updates,
+            update_instance_mods,
             import_mrpack,
             list_instance_worlds,
             backup_instance_world,
             list_instance_screenshots,
             list_instance_servers,
             ping_mc_server,
+            ping_servers_batch,
+            save_instance_servers,
+            list_world_backups,
+            restore_instance_world,
+            update_instance,
+            duplicate_instance,
+            export_instance_mrpack,
+            stop_running_instance,
+            get_process_telemetry,
+            record_instance_playtime,
+            scan_instance_mods,
+            install_performance_preset,
+            list_installed_packs,
+            toggle_pack_file,
+            delete_instance_content_file,
+            open_instance_folder,
+            read_instance_options,
+            write_instance_options,
+            copy_instance_keybinds,
+            apply_instance_options_preset,
+            restore_instance_options_backup,
+            mc_tools_generate_avatar,
+            mc_tools_build_totem_pack,
+            mc_tools_convert_pack_format,
+            mc_tools_merge_packs,
+            mc_tools_build_paintings_pack,
             open_external_url,
             window_minimize,
             window_toggle_maximize,
             window_close,
+            check_launcher_update,
+            install_launcher_update,
+            get_hardware_profile,
+            compute_auto_tune,
+            apply_perf_preset_to_instance,
+            get_os_boost_status,
+            restore_os_gpu_preferences,
+            get_instance_perf_metrics,
+            clear_safe_fallback,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod security_tests {
+    use super::*;
+
+    #[test]
+    fn test_validate_single_segment_blocks_traversal_and_separators() {
+        assert_eq!(
+            validate_single_segment("fabric-1.21.4", "id").unwrap(),
+            "fabric-1.21.4"
+        );
+        for bad in [
+            "",
+            "   ",
+            ".",
+            "..",
+            "../evil",
+            "a/b",
+            "a\\b",
+            "C:evil",
+            "foo\0bar",
+            "foo\nbar",
+        ] {
+            assert!(
+                validate_single_segment(bad, "id").is_err(),
+                "expected error for {:?}",
+                bad
+            );
+        }
+    }
+
+    #[test]
+    fn test_sanitize_relative_subpath_blocks_escape() {
+        let ok = sanitize_relative_subpath("mods/sodium.jar").unwrap();
+        assert_eq!(ok, PathBuf::from("mods").join("sodium.jar"));
+
+        for bad in ["", "../secret", "mods/../../secret", "/etc/passwd", "C:\\foo", "a\0b"] {
+            assert!(
+                sanitize_relative_subpath(bad).is_err(),
+                "expected subpath rejection for {:?}",
+                bad
+            );
+        }
+    }
+
+    #[test]
+    fn test_validate_external_http_url_allows_only_http_https() {
+        assert!(validate_external_http_url("https://modrinth.com/mods").is_ok());
+        assert!(validate_external_http_url("http://127.0.0.1:8080/test").is_ok());
+
+        for bad in [
+            "",
+            "javascript:alert(1)",
+            "file:///C:/Windows/System32/calc.exe",
+            "cmd://calc",
+            "ms-msdt:/id",
+            "https://example.com/a\"b",
+            "https://example.com/a b",
+            "https://example.com/\n",
+        ] {
+            assert!(
+                validate_external_http_url(bad).is_err(),
+                "expected URL rejection for {:?}",
+                bad
+            );
+        }
+    }
 }
