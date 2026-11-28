@@ -710,6 +710,11 @@ async fn analyze_latest_crash(
 }
 
 #[tauri::command]
+fn has_builtin_curseforge_key() -> bool {
+    crate::services::content::curseforge::has_builtin_api_key()
+}
+
+#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn search_content(
     state: State<'_, AppState>,
@@ -2117,6 +2122,7 @@ pub fn run() {
             delete_instance,
             launch_instance,
             analyze_latest_crash,
+            has_builtin_curseforge_key,
             search_content,
             get_content_project_details,
             list_content_project_versions,

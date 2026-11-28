@@ -215,15 +215,31 @@ struct CfModpackManifestFile {
     required: Option<bool>,
 }
 
-fn require_api_key(api_key: Option<&str>) -> AppResult<&str> {
+fn builtin_api_key() -> Option<&'static str> {
+    option_env!("AETHERIUM_CURSEFORGE_API_KEY")
+        .or(option_env!("CURSEFORGE_API_KEY"))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+}
+
+pub fn has_builtin_api_key() -> bool {
+    builtin_api_key().is_some()
+}
+
+fn resolve_api_key<'a>(api_key: Option<&'a str>, builtin: Option<&'a str>) -> AppResult<&'a str> {
     api_key
         .map(str::trim)
         .filter(|s| !s.is_empty())
+        .or_else(|| builtin.map(str::trim).filter(|s| !s.is_empty()))
         .ok_or_else(|| {
             AppError::from(
                 "CurseForge API Key chưa được cấu hình. Vui lòng nhập x-api-key trong Cài đặt hoặc chuyển sang Modrinth (không cần API Key). / CurseForge API Key is not configured; enter it in Settings or use Modrinth.",
             )
         })
+}
+
+fn require_api_key(api_key: Option<&str>) -> AppResult<&str> {
+    resolve_api_key(api_key, builtin_api_key())
 }
 
 fn validate_curseforge_numeric_id(raw: &str) -> AppResult<u64> {
@@ -1318,10 +1334,27 @@ mod tests {
 
     #[test]
     fn test_require_api_key_rejects_empty_and_whitespace() {
-        assert!(require_api_key(None).is_err());
-        assert!(require_api_key(Some("")).is_err());
-        assert!(require_api_key(Some("   \t\n ")).is_err());
-        assert_eq!(require_api_key(Some("  test-key-value  ")).unwrap(), "test-key-value");
+        assert!(resolve_api_key(None, None).is_err());
+        assert!(resolve_api_key(Some(""), None).is_err());
+        assert!(resolve_api_key(Some("   \t\n "), Some("  ")).is_err());
+        assert_eq!(resolve_api_key(Some("  test-key-value  "), None).unwrap(), "test-key-value");
+    }
+
+    #[test]
+    fn test_resolve_api_key_prefers_settings_over_builtin() {
+        assert_eq!(
+            resolve_api_key(Some("custom-key"), Some("builtin-key")).unwrap(),
+            "custom-key"
+        );
+        assert_eq!(
+            resolve_api_key(None, Some("  builtin-key  ")).unwrap(),
+            "builtin-key"
+        );
+        assert_eq!(
+            resolve_api_key(Some("   "), Some("builtin-key")).unwrap(),
+            "builtin-key"
+        );
+        assert!(resolve_api_key(None, None).is_err());
     }
 
     #[test]

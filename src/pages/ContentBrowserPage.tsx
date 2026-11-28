@@ -237,7 +237,21 @@ export const ContentBrowserPage: React.FC = () => {
 
   const [source, setSource] = useState<'Modrinth' | 'CurseForge'>('Modrinth');
   const [category, setCategory] = useState<ContentCategory>('mod');
-  const hasCurseForgeKey = Boolean(settings.curseforge_api_key?.trim());
+  const [hasBuiltinCfKey, setHasBuiltinCfKey] = useState(false);
+  const hasCurseForgeKey = Boolean(settings.curseforge_api_key?.trim()) || hasBuiltinCfKey;
+
+  useEffect(() => {
+    let active = true;
+    tauriClient
+      .hasBuiltinCurseForgeKey()
+      .then((v) => {
+        if (active) setHasBuiltinCfKey(v);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const [modpackMode, setModpackMode] = useState<'new' | 'existing'>('new');
   const [targetInstanceId, setTargetInstanceId] = useState<string>(
     selectedInstanceId ?? instances[0]?.id ?? '',

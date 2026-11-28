@@ -98,6 +98,20 @@ export const SettingsPage: React.FC = () => {
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [copiedFlags, setCopiedFlags] = useState(false);
   const [settingsSection, setSettingsSection] = useState<'system' | 'theme'>('system');
+  const [hasBuiltinCfKey, setHasBuiltinCfKey] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    tauriClient
+      .hasBuiltinCurseForgeKey()
+      .then((v) => {
+        if (active) setHasBuiltinCfKey(v);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     setDataRootInput(settings.data_root);
@@ -970,15 +984,19 @@ export const SettingsPage: React.FC = () => {
                 CurseForge Core API Key (x-api-key)
               </span>
               <UiverseBadge
-                tone={settings.curseforge_api_key ? 'success' : 'neutral'}
+                tone={settings.curseforge_api_key || hasBuiltinCfKey ? 'success' : 'neutral'}
               >
                 {settings.curseforge_api_key
                   ? language === 'vi'
-                    ? 'Đã cấu hình'
-                    : 'Configured'
-                  : language === 'vi'
-                    ? 'Chưa đặt'
-                    : 'Not Set'}
+                    ? 'Đã cấu hình (Custom)'
+                    : 'Configured (Custom)'
+                  : hasBuiltinCfKey
+                    ? language === 'vi'
+                      ? 'Tích hợp sẵn (Build)'
+                      : 'Built-in (Local Build)'
+                    : language === 'vi'
+                      ? 'Chưa đặt'
+                      : 'Not Set'}
               </UiverseBadge>
             </div>
             <input

@@ -68,6 +68,8 @@ npm run tauri dev
 npm run tauri build
 ```
 
+> Lưu ý cho bản build nội bộ/cá nhân: Nếu muốn tích hợp CurseForge API key lúc biên dịch qua `option_env!`, có thể đặt biến môi trường `$env:AETHERIUM_CURSEFORGE_API_KEY` trên máy build trước khi chạy `npm run tauri build`. Không đưa API key vào Git và không phát hành công khai bản nhị phân đã nhúng key.
+
 ## Đóng góp và Giấy phép
 
 Mọi đóng góp qua Pull Request đều được hoan nghênh. Dự án được phân phối dưới giấy phép MIT.

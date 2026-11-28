@@ -1371,6 +1371,13 @@ export async function searchContent(
   return filtered.slice(offset, offset + limit);
 }
 
+export async function hasBuiltinCurseForgeKey(): Promise<boolean> {
+  if (isTauriRuntime()) {
+    return invoke<boolean>('has_builtin_curseforge_key');
+  }
+  return false;
+}
+
 export async function getContentProjectDetails(
   projectIdOrSlug: string,
   fallbackItem?: ContentItem,
@@ -2744,6 +2751,7 @@ export const tauriClient = {
   deleteInstance,
   launchInstance,
   analyzeLatestCrash,
+  hasBuiltinCurseForgeKey,
   searchContent,
   getContentProjectDetails,
   listContentProjectVersions,
