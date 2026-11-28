@@ -103,8 +103,18 @@ function isSafeHttpUrl(raw?: string | null): string | null {
   return null;
 }
 
-function normalizeBodyHtmlToMarkdown(raw: string): string {
+function decodeBasicHtmlEntities(raw: string): string {
   return raw
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&nbsp;/gi, ' ');
+}
+
+function normalizeBodyHtmlToMarkdown(raw: string): string {
+  const cleaned = raw
     .replace(/\r\n/g, '\n')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<hr\s*\/?>/gi, '\n---\n')
@@ -118,6 +128,7 @@ function normalizeBodyHtmlToMarkdown(raw: string): string {
     .replace(/<code[^>]*>([\s\S]*?)<\/code>/gi, '`$1`')
     .replace(/<\/?(p|div|span|center|ul|ol|details|summary|blockquote|table|thead|tbody|tr|td|th)[^>]*>/gi, '\n')
     .replace(/<[^>]+>/g, '');
+  return decodeBasicHtmlEntities(cleaned);
 }
 
 function renderInlineMarkdown(text: string): React.ReactNode[] {
@@ -141,7 +152,9 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
           <button
             key={`badgelink-${keyIdx++}`}
             type="button"
-            onClick={() => tauriClient.openExternalUrl(safeHref)}
+            onClick={() => {
+              void tauriClient.openExternalUrl(safeHref).catch(() => {});
+            }}
             className="inline-block mr-1.5 my-1 cursor-pointer hover:opacity-85"
             title={match[2] || safeHref}
           >
@@ -188,7 +201,9 @@ function renderInlineMarkdown(text: string): React.ReactNode[] {
           <button
             key={`lnk-${keyIdx++}`}
             type="button"
-            onClick={() => tauriClient.openExternalUrl(safeLink)}
+            onClick={() => {
+              void tauriClient.openExternalUrl(safeLink).catch(() => {});
+            }}
             className="underline font-medium inline items-center gap-1 hover:opacity-80 cursor-pointer text-left"
             style={{ color: 'var(--ui-accent)' }}
           >
@@ -403,6 +418,7 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
   const [loadingDetails, setLoadingDetails] = useState(true);
   const [loadingVersions, setLoadingVersions] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [versionsError, setVersionsError] = useState<string | null>(null);
 
   // Version filtering controls
   const [verGameFilter, setVerGameFilter] = useState<string>('all');
@@ -426,6 +442,7 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
     setLoadingDetails(true);
     setLoadingVersions(true);
     setLoadError(null);
+    setVersionsError(null);
     setVerGameFilter('all');
     setVerLoaderFilter('all');
     setVerChannelFilter('all');
@@ -452,8 +469,11 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
       .then((list) => {
         if (active) setVersions(list);
       })
-      .catch(() => {
-        if (active) setVersions([]);
+      .catch((err) => {
+        if (active) {
+          setVersions([]);
+          setVersionsError(err instanceof Error ? err.message : String(err));
+        }
       })
       .finally(() => {
         if (active) setLoadingVersions(false);
@@ -984,6 +1004,13 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
               </UiverseCard>
 
               {/* Versions List */}
+              {versionsError && (
+                <UiverseCard padding="sm" style={{ borderColor: 'var(--ui-danger)' }}>
+                  <span className="text-xs" style={{ color: 'var(--ui-danger)' }}>
+                    {versionsError}
+                  </span>
+                </UiverseCard>
+              )}
               {loadingVersions ? (
                 <UiverseCard padding="lg" className="text-center py-10 text-xs">
                   {language === 'vi'
@@ -1319,7 +1346,9 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
                 <button
                   key={lnk.label}
                   type="button"
-                  onClick={() => tauriClient.openExternalUrl(lnk.url)}
+                  onClick={() => {
+                    void tauriClient.openExternalUrl(lnk.url).catch(() => {});
+                  }}
                   className="ui-panel px-3 py-2 flex items-center justify-between gap-2 text-xs hover:border-[var(--ui-accent)] transition-colors cursor-pointer"
                   style={{ borderRadius: 'var(--ui-radius-control)' }}
                 >

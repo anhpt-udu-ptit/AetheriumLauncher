@@ -2,7 +2,6 @@ use std::cmp::Ordering;
 use std::path::Path;
 use std::time::Instant;
 
-use base64::{engine::general_purpose::STANDARD, Engine as _};
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
 use tauri::Emitter;
@@ -205,6 +204,22 @@ pub fn sanitize_installer_filename(file_name: &str, kind: &str) -> AppResult<Str
     Ok(trimmed.to_string())
 }
 
+fn detect_installed_installer_kind(current_exe: &Path) -> Option<&'static str> {
+    if let Some(parent) = current_exe.parent() {
+        if parent.join("uninstall.exe").is_file() {
+            return Some("exe");
+        }
+    }
+    let lower = current_exe.to_string_lossy().to_ascii_lowercase();
+    if lower.contains(r"\appdata\local\") || lower.contains("/appdata/local/") {
+        return Some("exe");
+    }
+    if lower.contains(r"\program files") || lower.contains("/program files") {
+        return Some("msi");
+    }
+    None
+}
+
 /// Check GitHub Releases for launcher updates
 pub async fn check_github_release_update(
     current_version: &str,
@@ -284,14 +299,19 @@ pub async fn check_github_release_update(
         })
         .collect();
 
-    // Select preferred asset (.msi or .exe)
-    let pref = preferred_kind.to_lowercase();
+    // Auto-match active installation type (NSIS per-user vs MSI Program Files) before user preference
+    let detected_kind = std::env::current_exe()
+        .ok()
+        .as_deref()
+        .and_then(detect_installed_installer_kind);
+    let user_pref = preferred_kind.to_lowercase();
+    let effective_pref = detected_kind.unwrap_or(user_pref.as_str());
     let selected_asset = assets
         .iter()
-        .find(|a| a.kind == pref)
+        .find(|a| a.kind == effective_pref)
+        .or_else(|| assets.iter().find(|a| a.kind == user_pref))
         .or_else(|| {
-            // Fallback: if preferred msi, fallback to exe; if preferred exe, fallback to msi
-            let fallback_kind = if pref == "msi" { "exe" } else { "msi" };
+            let fallback_kind = if effective_pref == "msi" { "exe" } else { "msi" };
             assets.iter().find(|a| a.kind == fallback_kind)
         })
         .cloned();
@@ -519,6 +539,10 @@ if (Get-Process -Id $parentPid -ErrorAction SilentlyContinue) {{
   Stop-Process -Id $parentPid -Force -ErrorAction SilentlyContinue
   Start-Sleep -Milliseconds 500
 }}
+Get-Process -ErrorAction SilentlyContinue | Where-Object {{ $_.Path -and $_.Path.Equals($currentExe, [System.StringComparison]::OrdinalIgnoreCase) }} | ForEach-Object {{
+  Write-Log ("Stopping lingering launcher instance pid=" + $_.Id)
+  Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+}}
 Start-Sleep -Milliseconds 400
 function Test-IsAdmin {{
   $id = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -613,8 +637,11 @@ function Resolve-TargetExe {{
   $cands = New-Object System.Collections.Generic.List[string]
   $regRoots = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*')
   Get-ItemProperty -Path $regRoots -ErrorAction SilentlyContinue | Where-Object {{ $_.DisplayName -match 'Aetherium Launcher|^MC Launcher$' -and $_.InstallLocation }} | ForEach-Object {{
-    $cands.Add((Join-Path $_.InstallLocation $exeName))
-    $cands.Add((Join-Path $_.InstallLocation 'mc-launcher.exe'))
+    $loc = ($_.InstallLocation -as [string]).Trim().Trim('"')
+    if ($loc) {{
+      $cands.Add((Join-Path $loc $exeName))
+      $cands.Add((Join-Path $loc 'mc-launcher.exe'))
+    }}
   }}
   if ($env:ProgramFiles) {{
     $cands.Add((Join-Path $env:ProgramFiles ('Aetherium Launcher\' + $exeName)))
@@ -677,16 +704,27 @@ if ($exitCode -in @(0, 3010, 1641)) {{
 }
 
 #[cfg(windows)]
-fn spawn_detached_installer(ps_script: &str, _installer_path: &Path) -> AppResult<()> {
+fn spawn_detached_installer(ps_script: &str, installer_path: &Path) -> AppResult<()> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x08000000;
     const CREATE_NEW_PROCESS_GROUP: u32 = 0x00000200;
 
-    let utf16_bytes: Vec<u8> = ps_script
-        .encode_utf16()
-        .flat_map(|u| u.to_le_bytes())
-        .collect();
-    let encoded = STANDARD.encode(utf16_bytes);
+    let temp_dir = std::env::temp_dir().join("aetherium-launcher-updater");
+    let script_dir = installer_path.parent().unwrap_or(&temp_dir);
+    std::fs::create_dir_all(script_dir)?;
+    let script_path = script_dir.join("apply_update.ps1");
+
+    // Prepend UTF-8 BOM so Windows PowerShell 5.1 parses Unicode text cleanly under -File
+    let mut content = Vec::with_capacity(ps_script.len() + 3);
+    content.extend_from_slice(&[0xEF, 0xBB, 0xBF]);
+    content.extend_from_slice(ps_script.as_bytes());
+    std::fs::write(&script_path, content).map_err(|e| {
+        AppError::from(format!(
+            "Failed to write updater script {}: {}",
+            script_path.display(),
+            e
+        ))
+    })?;
 
     std::process::Command::new("powershell.exe")
         .args([
@@ -696,9 +734,9 @@ fn spawn_detached_installer(ps_script: &str, _installer_path: &Path) -> AppResul
             "Bypass",
             "-WindowStyle",
             "Hidden",
-            "-EncodedCommand",
-            &encoded,
+            "-File",
         ])
+        .arg(&script_path)
         .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
         .spawn()
         .map_err(|e| AppError::from(format!("Failed to spawn updater process: {}", e)))?;
@@ -775,6 +813,19 @@ mod tests {
         assert!(sanitize_installer_filename("..\\..\\startup\\evil.exe", "exe").is_err());
         assert!(sanitize_installer_filename("evil.bat", "exe").is_err());
 
+        assert_eq!(
+            detect_installed_installer_kind(Path::new(
+                r"C:\Users\Test\AppData\Local\Aetherium Launcher\mc-launcher.exe"
+            )),
+            Some("exe")
+        );
+        assert_eq!(
+            detect_installed_installer_kind(Path::new(
+                r"C:\Program Files\Aetherium Launcher\mc-launcher.exe"
+            )),
+            Some("msi")
+        );
+
         let msi_ps = build_windows_updater_ps_script(
             Path::new(r"C:\Temp\aetherium & whoami.msi"),
             "msi",
@@ -787,6 +838,8 @@ mod tests {
         assert!(msi_ps.contains("-Verb RunAs"));
         assert!(msi_ps.contains("REINSTALL=ALL"));
         assert!(msi_ps.contains("Resolve-TargetExe"));
+        assert!(msi_ps.contains(".Trim('\"')"));
+        assert!(msi_ps.contains("$_.Path.Equals($currentExe"));
 
         let exe_ps = build_windows_updater_ps_script(
             Path::new(r"C:\Temp\Aetherium-Setup.exe"),

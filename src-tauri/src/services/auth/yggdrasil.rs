@@ -1,6 +1,7 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 
 use crate::error::{AppError, AppResult};
@@ -85,6 +86,121 @@ fn format_hyphenated_uuid(raw: &str) -> String {
         .unwrap_or_else(|_| raw.trim().to_string())
 }
 
+fn is_loopback_host(host: &str) -> bool {
+    if host.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    let clean = host.trim_start_matches('[').trim_end_matches(']');
+    clean
+        .parse::<IpAddr>()
+        .map(|ip| ip.is_loopback())
+        .unwrap_or(false)
+}
+
+fn is_disallowed_ip(ip: IpAddr, allow_loopback: bool) -> bool {
+    if ip.is_loopback() {
+        return !allow_loopback;
+    }
+    if ip.is_unspecified() {
+        return true;
+    }
+    match ip {
+        IpAddr::V4(v4) => {
+            v4.is_link_local() || (!allow_loopback && v4.is_private())
+        }
+        IpAddr::V6(v6) => {
+            let seg0 = v6.segments()[0];
+            let is_link_local = (seg0 & 0xffc0) == 0xfe80;
+            let is_unique_local = (seg0 & 0xfe00) == 0xfc00;
+            is_link_local || (!allow_loopback && is_unique_local)
+        }
+    }
+}
+
+/// Validates a Yggdrasil server base URL: requires HTTPS for public hosts, allows HTTP only for loopback,
+/// and blocks link-local / cloud metadata / unspecified IP targets.
+pub(crate) fn validate_yggdrasil_url(raw: &str) -> AppResult<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(AppError::from("Invalid Yggdrasil URL"));
+    }
+    let parsed = reqwest::Url::parse(trimmed)
+        .map_err(|e| AppError::from(format!("Invalid Yggdrasil URL: {}", e)))?;
+    let Some(host) = parsed.host_str() else {
+        return Err(AppError::from("Yggdrasil URL must contain a valid host"));
+    };
+    let loopback = is_loopback_host(host);
+    match parsed.scheme() {
+        "https" => {}
+        "http" if loopback => {}
+        _ => {
+            return Err(AppError::from(
+                "Yggdrasil URL must use https:// (http:// is only allowed for localhost/127.0.0.1)",
+            ));
+        }
+    }
+    let clean_host = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = clean_host.parse::<IpAddr>() {
+        if is_disallowed_ip(ip, true) {
+            return Err(AppError::from(
+                "Yggdrasil URL cannot target link-local or unspecified IP addresses",
+            ));
+        }
+    }
+    Ok(parsed.as_str().trim_end_matches('/').to_string())
+}
+
+fn validate_public_https_url(raw: &str, label: &str) -> AppResult<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(AppError::from(format!("Invalid {}", label)));
+    }
+    let parsed = reqwest::Url::parse(trimmed)
+        .map_err(|e| AppError::from(format!("Invalid {}: {}", label, e)))?;
+    if parsed.scheme() != "https" {
+        return Err(AppError::from(format!("{} must use https://", label)));
+    }
+    let Some(host) = parsed.host_str() else {
+        return Err(AppError::from(format!("{} must have a valid host", label)));
+    };
+    if host.eq_ignore_ascii_case("localhost") {
+        return Err(AppError::from(format!("{} cannot target localhost", label)));
+    }
+    let clean_host = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = clean_host.parse::<IpAddr>() {
+        if is_disallowed_ip(ip, false) {
+            return Err(AppError::from(format!(
+                "{} cannot target private, loopback, or link-local IP addresses",
+                label
+            )));
+        }
+    }
+    Ok(parsed.as_str().to_string())
+}
+
+fn sanitize_texture_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
+    }
+    let parsed = reqwest::Url::parse(trimmed).ok()?;
+    if !matches!(parsed.scheme(), "https" | "http") {
+        return None;
+    }
+    let host = parsed.host_str()?;
+    let clean_host = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = clean_host.parse::<IpAddr>() {
+        if is_disallowed_ip(ip, true) {
+            return None;
+        }
+    }
+    Some(parsed.as_str().to_string())
+}
+
 /// Resolves the Authlib Injector root URL (following `X-Authlib-Injector-API-Location` if advertised).
 async fn resolve_ali_root(client: &reqwest::Client, base_url: &str) -> String {
     let trimmed = base_url.trim().trim_end_matches('/');
@@ -92,12 +208,16 @@ async fn resolve_ali_root(client: &reqwest::Client, base_url: &str) -> String {
         if let Some(ali_loc) = resp.headers().get("x-authlib-injector-api-location") {
             if let Ok(loc_str) = ali_loc.to_str() {
                 let loc = loc_str.trim();
-                if loc.starts_with("http://") || loc.starts_with("https://") {
-                    return loc.trim_end_matches('/').to_string();
-                }
-                if let Ok(parsed) = reqwest::Url::parse(trimmed) {
-                    if let Ok(joined) = parsed.join(loc) {
-                        return joined.as_str().trim_end_matches('/').to_string();
+                let candidate = if loc.starts_with("http://") || loc.starts_with("https://") {
+                    Some(loc.to_string())
+                } else if let Ok(parsed) = reqwest::Url::parse(trimmed) {
+                    parsed.join(loc).ok().map(|u| u.as_str().to_string())
+                } else {
+                    None
+                };
+                if let Some(cand) = candidate {
+                    if let Ok(safe) = validate_yggdrasil_url(&cand) {
+                        return safe;
                     }
                 }
             }
@@ -140,7 +260,7 @@ async fn fetch_yggdrasil_textures(
                     let skin_url = skin_obj
                         .and_then(|s| s.get("url"))
                         .and_then(|u| u.as_str())
-                        .map(|s| s.to_string());
+                        .and_then(sanitize_texture_url);
                     let is_slim = skin_obj
                         .and_then(|s| s.get("metadata"))
                         .and_then(|m| m.get("model"))
@@ -151,7 +271,7 @@ async fn fetch_yggdrasil_textures(
                         .and_then(|t| t.get("CAPE"))
                         .and_then(|c| c.get("url"))
                         .and_then(|u| u.as_str())
-                        .map(|s| s.to_string());
+                        .and_then(sanitize_texture_url);
                     return (
                         skin_url,
                         cape_url,
@@ -206,7 +326,8 @@ pub async fn authenticate_yggdrasil(
                     AppError::from("Custom Yggdrasil URL is required for CustomYggdrasil provider")
                 })?;
 
-            let trimmed = raw.trim_end_matches('/');
+            let validated = validate_yggdrasil_url(raw)?;
+            let trimmed = validated.trim_end_matches('/');
             if let Some(root) = trimmed.strip_suffix("/authserver/authenticate") {
                 (
                     root.to_string(),
@@ -321,8 +442,9 @@ pub async fn ensure_authlib_injector(data_root: &Path) -> AppResult<PathBuf> {
         .json()
         .await?;
 
+    let safe_download_url = validate_public_https_url(&meta.download_url, "authlib-injector download URL")?;
     let jar_bytes = client
-        .get(&meta.download_url)
+        .get(&safe_download_url)
         .send()
         .await?
         .error_for_status()?
@@ -344,4 +466,61 @@ pub async fn ensure_authlib_injector(data_root: &Path) -> AppResult<PathBuf> {
     std::fs::rename(&tmp_path, &target_jar)?;
 
     Ok(target_jar)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_validate_yggdrasil_url_guards() {
+        assert_eq!(
+            validate_yggdrasil_url("https://auth.example.com/api/").unwrap(),
+            "https://auth.example.com/api"
+        );
+        assert_eq!(
+            validate_yggdrasil_url("http://127.0.0.1:8080/yggdrasil").unwrap(),
+            "http://127.0.0.1:8080/yggdrasil"
+        );
+        assert_eq!(
+            validate_yggdrasil_url("http://localhost:8080").unwrap(),
+            "http://localhost:8080"
+        );
+
+        for bad in [
+            "",
+            "http://evil.com/yggdrasil",
+            "http://169.254.169.254/latest/meta-data/",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://0.0.0.0/api",
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "https://example.com/a\nb",
+        ] {
+            assert!(
+                validate_yggdrasil_url(bad).is_err(),
+                "expected validate_yggdrasil_url rejection for {:?}",
+                bad
+            );
+        }
+    }
+
+    #[test]
+    fn test_validate_public_https_url_blocks_private_and_http() {
+        assert!(validate_public_https_url("https://authlib-injector.yushi.moe/artifact.jar", "url").is_ok());
+        for bad in [
+            "http://authlib-injector.yushi.moe/artifact.jar",
+            "https://localhost/artifact.jar",
+            "https://127.0.0.1/artifact.jar",
+            "https://10.0.0.5/artifact.jar",
+            "https://192.168.1.1/artifact.jar",
+            "https://169.254.169.254/meta",
+        ] {
+            assert!(
+                validate_public_https_url(bad, "url").is_err(),
+                "expected validate_public_https_url rejection for {:?}",
+                bad
+            );
+        }
+    }
 }

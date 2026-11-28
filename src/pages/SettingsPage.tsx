@@ -91,6 +91,9 @@ export const SettingsPage: React.FC = () => {
   const [msClientIdInput, setMsClientIdInput] = useState(
     settings.microsoft_client_id ?? '',
   );
+  const [cfApiKeyInput, setCfApiKeyInput] = useState(
+    settings.curseforge_api_key ?? '',
+  );
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [copiedFlags, setCopiedFlags] = useState(false);
@@ -100,10 +103,12 @@ export const SettingsPage: React.FC = () => {
     setDataRootInput(settings.data_root);
     setUpdateRepoInput(settings.update_repo || 'anhpt-udu-ptit/AetheriumLauncher');
     setMsClientIdInput(settings.microsoft_client_id ?? '');
+    setCfApiKeyInput(settings.curseforge_api_key ?? '');
   }, [
     settings.data_root,
     settings.update_repo,
     settings.microsoft_client_id,
+    settings.curseforge_api_key,
   ]);
 
   const jvmPreviewFlags = useMemo(
@@ -175,11 +180,12 @@ export const SettingsPage: React.FC = () => {
     try {
       await updateSettings({
         microsoft_client_id: msClientIdInput.trim() || null,
+        curseforge_api_key: cfApiKeyInput.trim() || null,
       });
       setSavedNotice(
         language === 'vi'
-          ? 'Đã lưu cấu hình Client ID!'
-          : 'Saved Client ID configuration!',
+          ? 'Đã lưu cấu hình API Keys!'
+          : 'Saved API Keys configuration!',
       );
       setTimeout(() => setSavedNotice(null), 2200);
     } catch (err) {
@@ -957,11 +963,40 @@ export const SettingsPage: React.FC = () => {
               className="ui-input font-mono-tech text-xs"
             />
           </div>
+
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-semibold">
+                CurseForge Core API Key (x-api-key)
+              </span>
+              <UiverseBadge
+                tone={settings.curseforge_api_key ? 'success' : 'neutral'}
+              >
+                {settings.curseforge_api_key
+                  ? language === 'vi'
+                    ? 'Đã cấu hình'
+                    : 'Configured'
+                  : language === 'vi'
+                    ? 'Chưa đặt'
+                    : 'Not Set'}
+              </UiverseBadge>
+            </div>
+            <input
+              id="settings-cf-api-key"
+              name="curseforgeApiKey"
+              type="password"
+              value={cfApiKeyInput}
+              onChange={(e) => setCfApiKeyInput(e.target.value)}
+              placeholder="$2a$10$..."
+              aria-label="CurseForge Core API Key"
+              className="ui-input font-mono-tech text-xs"
+            />
+          </div>
         </div>
 
         <div className="flex justify-end">
           <TactileButton variant="primary" size="sm" onClick={handleSaveApiKeys}>
-            {language === 'vi' ? 'Lưu Client ID' : 'Save Client ID'}
+            {language === 'vi' ? 'Lưu API Keys' : 'Save API Keys'}
           </TactileButton>
         </div>
       </UiverseCard>
@@ -1267,7 +1302,7 @@ export const SettingsPage: React.FC = () => {
             subtitleText={translate(language, 'app.subtitle')}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <UiverseBadge tone="accent">v{updateInfo?.current_version || '0.2.1'}</UiverseBadge>
+            <UiverseBadge tone="accent">v{updateInfo?.current_version || '0.2.2'}</UiverseBadge>
             <UiverseBadge tone="secondary">Multi-Kit Morphing Engine</UiverseBadge>
             <TactileButton
               variant="secondary"

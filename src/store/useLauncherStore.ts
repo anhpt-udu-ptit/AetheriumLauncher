@@ -758,10 +758,17 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
         settings.update_repo,
         settings.preferred_installer_type,
       );
+      const skippedVersion =
+        typeof window !== 'undefined'
+          ? window.localStorage.getItem('aetherium_skipped_update_version')
+          : null;
+      const shouldOpenModal =
+        showModalIfNoUpdate ||
+        (res.update_available && skippedVersion !== res.latest_version);
       set({
         updateInfo: res,
         checkingUpdate: false,
-        updateModalOpen: res.update_available || showModalIfNoUpdate,
+        updateModalOpen: shouldOpenModal,
       });
       if (res.update_available) {
         get().appendLog(`[Updater] Phát hiện bản cập nhật mới: v${res.latest_version}`);
@@ -782,6 +789,14 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     const asset = overrideAsset || info?.selected_asset;
     if (!asset) {
       throw new Error('Không tìm thấy tệp cài đặt phù hợp.');
+    }
+
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem('aetherium_skipped_update_version');
+      } catch {
+        // ignore storage failures
+      }
     }
 
     set({ installingUpdate: true, updateProgress: null });

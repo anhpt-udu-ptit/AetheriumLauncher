@@ -147,7 +147,13 @@ fn nbt_read_string(data: &[u8], pos: &mut usize) -> AppResult<String> {
     Ok(s)
 }
 
-fn nbt_skip_payload(tag: u8, data: &[u8], pos: &mut usize) -> AppResult<()> {
+const MAX_NBT_DEPTH: usize = 64;
+const MAX_NBT_LIST_ITEMS: usize = 10_000;
+
+fn nbt_skip_payload(tag: u8, data: &[u8], pos: &mut usize, depth: usize) -> AppResult<()> {
+    if depth > MAX_NBT_DEPTH {
+        return Err(AppError::from("NBT nesting depth exceeds safety limit"));
+    }
     match tag {
         TAG_END => Ok(()),
         TAG_BYTE => {
@@ -167,8 +173,13 @@ fn nbt_skip_payload(tag: u8, data: &[u8], pos: &mut usize) -> AppResult<()> {
             Ok(())
         }
         TAG_BYTE_ARRAY => {
-            let len = nbt_read_i32(data, pos)?.max(0) as usize;
-            *pos = (*pos + len).min(data.len());
+            let count = nbt_read_i32(data, pos)?;
+            let byte_len = usize::try_from(count)
+                .map_err(|_| AppError::from("Invalid NBT byte array length"))?;
+            if byte_len > data.len().saturating_sub(*pos) {
+                return Err(AppError::from("Unexpected EOF reading NBT byte array"));
+            }
+            *pos += byte_len;
             Ok(())
         }
         TAG_STRING => {
@@ -181,9 +192,16 @@ fn nbt_skip_payload(tag: u8, data: &[u8], pos: &mut usize) -> AppResult<()> {
             }
             let elem_tag = data[*pos];
             *pos += 1;
-            let count = nbt_read_i32(data, pos)?.max(0) as usize;
+            let count_raw = nbt_read_i32(data, pos)?;
+            let count = usize::try_from(count_raw.max(0))
+                .map_err(|_| AppError::from("Invalid NBT list length"))?;
+            if count > MAX_NBT_LIST_ITEMS
+                || (elem_tag != TAG_END && count > data.len().saturating_sub(*pos))
+            {
+                return Err(AppError::from("NBT list exceeds safety limit"));
+            }
             for _ in 0..count {
-                nbt_skip_payload(elem_tag, data, pos)?;
+                nbt_skip_payload(elem_tag, data, pos, depth + 1)?;
             }
             Ok(())
         }
@@ -198,18 +216,34 @@ fn nbt_skip_payload(tag: u8, data: &[u8], pos: &mut usize) -> AppResult<()> {
                     break;
                 }
                 let _name = nbt_read_string(data, pos)?;
-                nbt_skip_payload(child_tag, data, pos)?;
+                nbt_skip_payload(child_tag, data, pos, depth + 1)?;
             }
             Ok(())
         }
         TAG_INT_ARRAY => {
-            let len = nbt_read_i32(data, pos)?.max(0) as usize;
-            *pos = (*pos + len * 4).min(data.len());
+            let count = nbt_read_i32(data, pos)?;
+            let elems = usize::try_from(count)
+                .map_err(|_| AppError::from("Invalid NBT int array length"))?;
+            let byte_len = elems
+                .checked_mul(4)
+                .ok_or_else(|| AppError::from("NBT int array size overflow"))?;
+            if byte_len > data.len().saturating_sub(*pos) {
+                return Err(AppError::from("Unexpected EOF reading NBT int array"));
+            }
+            *pos += byte_len;
             Ok(())
         }
         TAG_LONG_ARRAY => {
-            let len = nbt_read_i32(data, pos)?.max(0) as usize;
-            *pos = (*pos + len * 8).min(data.len());
+            let count = nbt_read_i32(data, pos)?;
+            let elems = usize::try_from(count)
+                .map_err(|_| AppError::from("Invalid NBT long array length"))?;
+            let byte_len = elems
+                .checked_mul(8)
+                .ok_or_else(|| AppError::from("NBT long array size overflow"))?;
+            if byte_len > data.len().saturating_sub(*pos) {
+                return Err(AppError::from("Unexpected EOF reading NBT long array"));
+            }
+            *pos += byte_len;
             Ok(())
         }
         _ => Err(AppError::from(format!("Unknown NBT tag {}", tag))),
@@ -243,10 +277,17 @@ pub fn decode_servers_dat_nbt(data: &[u8]) -> AppResult<Vec<ServerEntry>> {
             }
             let elem_tag = data[pos];
             pos += 1;
-            let count = nbt_read_i32(data, &mut pos)?.max(0) as usize;
+            let count_raw = nbt_read_i32(data, &mut pos)?;
+            let count = usize::try_from(count_raw.max(0))
+                .map_err(|_| AppError::from("Invalid NBT servers list length"))?;
+            if count > MAX_NBT_LIST_ITEMS
+                || (elem_tag != TAG_END && count > data.len().saturating_sub(pos))
+            {
+                return Err(AppError::from("servers.dat list exceeds safety limit"));
+            }
             if elem_tag != TAG_COMPOUND {
                 for _ in 0..count {
-                    nbt_skip_payload(elem_tag, data, &mut pos)?;
+                    nbt_skip_payload(elem_tag, data, &mut pos, 1)?;
                 }
                 continue;
             }
@@ -277,7 +318,7 @@ pub fn decode_servers_dat_nbt(data: &[u8]) -> AppResult<Vec<ServerEntry>> {
                             _ => {}
                         }
                     } else {
-                        nbt_skip_payload(c_tag, data, &mut pos)?;
+                        nbt_skip_payload(c_tag, data, &mut pos, 1)?;
                     }
                 }
 
@@ -300,7 +341,7 @@ pub fn decode_servers_dat_nbt(data: &[u8]) -> AppResult<Vec<ServerEntry>> {
                 }
             }
         } else {
-            nbt_skip_payload(tag, data, &mut pos)?;
+            nbt_skip_payload(tag, data, &mut pos, 1)?;
         }
     }
 
@@ -585,7 +626,8 @@ pub async fn ping_server(address: &str) -> AppResult<ServerEntry> {
             let favicon_base64 = parsed
                 .get("favicon")
                 .and_then(|v| v.as_str())
-                .filter(|s| s.starts_with("data:image/"))
+                .map(str::trim)
+                .filter(|s| s.starts_with("data:image/png;base64,") && s.len() <= 256 * 1024)
                 .map(|s| s.to_string());
 
             Ok(SlpPayload {
@@ -630,7 +672,7 @@ pub async fn ping_server(address: &str) -> AppResult<ServerEntry> {
 /// Concurrently pings multiple Minecraft server addresses using a bounded Tokio Semaphore.
 pub async fn ping_servers_batch(addresses: Vec<String>) -> Vec<ServerEntry> {
     let sem = Arc::new(Semaphore::new(10));
-    let tasks = addresses.into_iter().map(|addr| {
+    let tasks = addresses.into_iter().take(100).map(|addr| {
         let permit_sem = sem.clone();
         async move {
             let _permit = permit_sem.acquire().await;
@@ -693,5 +735,24 @@ mod tests {
         );
         assert_eq!(decoded[1].name, "Local SMP");
         assert_eq!(decoded[1].address, "127.0.0.1:25565");
+    }
+
+    #[test]
+    fn test_decode_servers_dat_nbt_blocks_dos_and_deep_nesting() {
+        // 1. Huge list count in empty/short payload
+        let mut huge_list = vec![TAG_COMPOUND, 0, 0, TAG_LIST, 0, 7];
+        huge_list.extend_from_slice(b"servers");
+        huge_list.push(TAG_COMPOUND);
+        huge_list.extend_from_slice(&(100_000i32).to_be_bytes());
+        assert!(decode_servers_dat_nbt(&huge_list).is_err());
+
+        // 2. Deeply nested compound exceeding MAX_NBT_DEPTH
+        let mut deep = vec![TAG_COMPOUND, 0, 0];
+        for _ in 0..(MAX_NBT_DEPTH + 5) {
+            deep.push(TAG_COMPOUND);
+            deep.extend_from_slice(&[0, 1, b'a']);
+        }
+        deep.push(TAG_END);
+        assert!(decode_servers_dat_nbt(&deep).is_err());
     }
 }

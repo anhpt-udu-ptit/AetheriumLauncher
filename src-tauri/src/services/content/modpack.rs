@@ -656,13 +656,7 @@ pub async fn import_mrpack(
                 .downloads
                 .into_iter()
                 .map(|u| u.trim().to_string())
-                .filter(|u| {
-                    reqwest::Url::parse(u)
-                        .ok()
-                        .is_some_and(|parsed| {
-                            matches!(parsed.scheme(), "https" | "http") && parsed.host_str().is_some()
-                        })
-                })
+                .filter(|u| crate::services::content::modrinth::validate_modrinth_download_url(u).is_ok())
                 .collect();
             if urls.is_empty() {
                 continue;

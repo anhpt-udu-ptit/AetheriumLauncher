@@ -167,7 +167,13 @@ async fn update_settings(
 #[tauri::command]
 async fn list_accounts(state: State<'_, AppState>) -> AppResult<Vec<AccountProfile>> {
     let active_id = state.active_account_id.lock().unwrap().clone();
-    let mut accounts = state.accounts.lock().unwrap().clone();
+    let mut accounts: Vec<AccountProfile> = state
+        .accounts
+        .lock()
+        .unwrap()
+        .iter()
+        .map(AccountProfile::redacted_for_ipc)
+        .collect();
     if let Some(active) = active_id {
         if let Some(pos) = accounts.iter().position(|a| a.id == active) {
             if pos > 0 {
@@ -191,7 +197,7 @@ async fn create_offline_account(
         skin_variant,
         local_skin_enabled,
     )?;
-    upsert_account(&state, profile)
+    upsert_account(&state, profile).map(|p| p.redacted_for_ipc())
 }
 
 #[tauri::command]
@@ -235,7 +241,7 @@ async fn poll_microsoft_device_login(
         &device_code,
     )
     .await?;
-    upsert_account(&state, profile)
+    upsert_account(&state, profile).map(|p| p.redacted_for_ipc())
 }
 
 #[tauri::command]
@@ -253,7 +259,7 @@ async fn login_yggdrasil(
         &password,
     )
     .await?;
-    upsert_account(&state, profile)
+    upsert_account(&state, profile).map(|p| p.redacted_for_ipc())
 }
 
 #[tauri::command]
@@ -332,7 +338,7 @@ async fn update_account_skin(
         if let Some(variant) = skin_variant {
             target.skin_variant = variant;
         }
-        target.clone()
+        target.redacted_for_ipc()
     };
 
     state.save_all()?;
@@ -393,7 +399,7 @@ async fn clone_mojang_skin(
         }
         target.skin_variant = variant;
         target.local_skin_enabled = true;
-        target.clone()
+        target.redacted_for_ipc()
     };
 
     state.save_all()?;
@@ -1064,6 +1070,16 @@ async fn import_mrpack(
 
         let candidate_path = PathBuf::from(&mrpack_path);
         let (resolved_path, temp_cleanup) = if candidate_path.is_file() {
+            let ext_ok = candidate_path
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(|ext| matches!(ext.to_ascii_lowercase().as_str(), "mrpack" | "zip"))
+                .unwrap_or(false);
+            if !ext_ok {
+                return Err(AppError::from(
+                    "Modpack import file must have a .mrpack or .zip extension",
+                ));
+            }
             (candidate_path, None)
         } else {
             let b64_part = if let Some(idx) = mrpack_path.find("base64,") {
@@ -1242,6 +1258,9 @@ fn copy_dir_recursive_sync(src: &std::path::Path, dst: &std::path::Path) -> AppR
     std::fs::create_dir_all(dst)?;
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
+        if entry.file_type()?.is_symlink() {
+            continue;
+        }
         let p = entry.path();
         let out = dst.join(entry.file_name());
         if p.is_dir() {
@@ -1265,7 +1284,13 @@ async fn duplicate_instance(
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| format!("{} (Copy)", source.name));
-    let new_id = format!("{}-{}", source.id, suffix);
+    let raw_prefix: String = source.id.chars().take(40).collect();
+    let trimmed_prefix = raw_prefix.trim_end_matches('-');
+    let new_id = if trimmed_prefix.is_empty() {
+        format!("instance-{}", suffix)
+    } else {
+        format!("{}-{}", trimmed_prefix, suffix)
+    };
 
     let src_dir = instance_dir_for(&state, &source.id)?;
     let dst_dir = instance_dir_for(&state, &new_id)?;

@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::net::IpAddr;
 use std::path::Path;
 
 use serde::Deserialize;
@@ -605,7 +606,8 @@ async fn fetch_compatible_version(
     is_mod_like: bool,
     is_modpack: bool,
 ) -> AppResult<ModrinthVersion> {
-    let url = format!("{}/project/{}/version", MODRINTH_API_BASE, project_id);
+    let safe_project_id = validate_modrinth_id(project_id)?;
+    let url = format!("{}/project/{}/version", MODRINTH_API_BASE, safe_project_id);
     let clean_mc = mc_version.trim();
     let loader_opt = if is_mod_like {
         loader_slug(loader)
@@ -757,12 +759,46 @@ fn sanitize_mod_filename(raw: &str, fallback: &str) -> AppResult<String> {
     Ok(chosen.to_string())
 }
 
-fn validate_modrinth_download_url(raw: &str) -> AppResult<String> {
+fn is_disallowed_download_ip(ip: IpAddr) -> bool {
+    if ip.is_loopback() || ip.is_unspecified() {
+        return true;
+    }
+    match ip {
+        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local(),
+        IpAddr::V6(v6) => {
+            let seg0 = v6.segments()[0];
+            let is_link_local = (seg0 & 0xffc0) == 0xfe80;
+            let is_unique_local = (seg0 & 0xfe00) == 0xfc00;
+            is_link_local || is_unique_local
+        }
+    }
+}
+
+pub(crate) fn validate_modrinth_download_url(raw: &str) -> AppResult<String> {
     let trimmed = raw.trim();
+    if trimmed.is_empty()
+        || trimmed.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(AppError::from("Invalid Modrinth download URL"));
+    }
     let parsed = reqwest::Url::parse(trimmed)
         .map_err(|e| AppError::from(format!("Invalid Modrinth download URL: {}", e)))?;
-    if !matches!(parsed.scheme(), "https" | "http") || parsed.host_str().is_none() {
-        return Err(AppError::from("Modrinth download URL must use HTTP/HTTPS"));
+    if parsed.scheme() != "https" {
+        return Err(AppError::from("Modrinth download URL must use HTTPS"));
+    }
+    let Some(host) = parsed.host_str() else {
+        return Err(AppError::from("Modrinth download URL must contain a valid host"));
+    };
+    if host.eq_ignore_ascii_case("localhost") {
+        return Err(AppError::from("Modrinth download URL cannot target localhost"));
+    }
+    let clean_host = host.trim_start_matches('[').trim_end_matches(']');
+    if let Ok(ip) = clean_host.parse::<IpAddr>() {
+        if is_disallowed_download_ip(ip) {
+            return Err(AppError::from(
+                "Modrinth download URL cannot target private, loopback, or link-local IP addresses",
+            ));
+        }
     }
     Ok(trimmed.to_string())
 }
@@ -1394,7 +1430,21 @@ mod tests {
         assert!(sanitize_mod_filename("../../evil.jar", "fallback.jar").is_err());
         assert!(sanitize_mod_filename("sub\\evil.jar", "fallback.jar").is_err());
         assert!(validate_modrinth_download_url("https://cdn.modrinth.com/data/x/mod.jar").is_ok());
-        assert!(validate_modrinth_download_url("file:///C:/Windows/System32/calc.exe").is_err());
+        for bad_url in [
+            "file:///C:/Windows/System32/calc.exe",
+            "http://cdn.modrinth.com/data/x/mod.jar",
+            "https://localhost/mod.jar",
+            "https://127.0.0.1/mod.jar",
+            "https://169.254.169.254/latest/meta-data/",
+            "https://10.0.0.1/mod.jar",
+            "https://192.168.1.50/mod.jar",
+        ] {
+            assert!(
+                validate_modrinth_download_url(bad_url).is_err(),
+                "expected URL rejection for {:?}",
+                bad_url
+            );
+        }
         assert!(validate_modrinth_id("AANobbMI").is_ok());
         assert!(validate_modrinth_id("fabulously-optimized").is_ok());
         assert!(validate_modrinth_id("../etc/passwd").is_err());

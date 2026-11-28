@@ -356,6 +356,26 @@ export const UpdateModal: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {updateInfo?.update_available && !installingUpdate && (
+              <TactileButton
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  try {
+                    window.localStorage.setItem(
+                      'aetherium_skipped_update_version',
+                      updateInfo.latest_version,
+                    );
+                  } catch {
+                    // ignore storage failures
+                  }
+                  setUpdateModalOpen(false);
+                }}
+              >
+                {isVietnamese ? 'Bỏ qua bản này' : 'Skip this version'}
+              </TactileButton>
+            )}
+
             <TactileButton
               variant="secondary"
               size="sm"
