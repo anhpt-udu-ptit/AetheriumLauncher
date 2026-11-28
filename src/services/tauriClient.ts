@@ -2466,29 +2466,29 @@ export async function checkLauncherUpdate(
 ): Promise<UpdateCheckResult> {
   if (!isTauriRuntime()) {
     return {
-      current_version: '0.4.0',
-      latest_version: '0.4.0',
+      current_version: '0.4.1',
+      latest_version: '0.4.1',
       update_available: false,
-      release_title: 'v0.4.0 (Bản mới nhất)',
+      release_title: 'v0.4.1 (Bản mới nhất)',
       release_notes: 'Bạn đang sử dụng phiên bản mới nhất của Aetherium Launcher.',
       published_at: new Date().toISOString(),
       assets: [
         {
-          name: 'Aetherium-Launcher-v0.4.0-windows-x64.msi',
-          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.4.0/Aetherium-Launcher-v0.4.0-windows-x64.msi',
+          name: 'Aetherium-Launcher-v0.4.1-windows-x64.msi',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.4.1/Aetherium-Launcher-v0.4.1-windows-x64.msi',
           size: 78500000,
           kind: 'msi',
         },
         {
-          name: 'Aetherium-Launcher-v0.4.0-windows-x64-setup.exe',
-          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.4.0/Aetherium-Launcher-v0.4.0-windows-x64-setup.exe',
+          name: 'Aetherium-Launcher-v0.4.1-windows-x64-setup.exe',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.4.1/Aetherium-Launcher-v0.4.1-windows-x64-setup.exe',
           size: 82300000,
           kind: 'exe',
         },
       ],
       selected_asset: {
-        name: 'Aetherium-Launcher-v0.4.0-windows-x64.msi',
-        download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.4.0/Aetherium-Launcher-v0.4.0-windows-x64.msi',
+        name: 'Aetherium-Launcher-v0.4.1-windows-x64.msi',
+        download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.4.1/Aetherium-Launcher-v0.4.1-windows-x64.msi',
         size: 78500000,
         kind: 'msi',
       },

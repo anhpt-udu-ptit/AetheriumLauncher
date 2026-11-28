@@ -421,6 +421,80 @@ fn run_install_profile_processors(
     Ok(())
 }
 
+fn forge_installer_entry(maven_ver: &str) -> (String, String) {
+    (
+        format!(
+            "https://maven.minecraftforge.net/net/minecraftforge/forge/{}/forge-{}-installer.jar",
+            maven_ver, maven_ver
+        ),
+        format!("forge-{}-installer.jar", maven_ver),
+    )
+}
+
+fn build_forge_installer_candidates(mc_version: &str, loader_version: &str) -> Vec<(String, String)> {
+    let trimmed = loader_version.trim();
+    let prefix = format!("{}-", mc_version);
+    let full_ver = if trimmed.starts_with(&prefix) {
+        trimmed.to_string()
+    } else {
+        format!("{}-{}", mc_version, trimmed)
+    };
+    let mut candidates = vec![forge_installer_entry(&full_ver)];
+    let branch_suffix = format!("-{}", mc_version);
+    if !full_ver.ends_with(&branch_suffix) {
+        candidates.push(forge_installer_entry(&format!(
+            "{}{}",
+            full_ver, branch_suffix
+        )));
+    }
+    candidates
+}
+
+fn find_matching_forge_maven_version(xml: &str, full_ver: &str) -> Option<String> {
+    let prefix = format!("{}-", full_ver);
+    let versions = extract_xml_versions(xml);
+    versions
+        .iter()
+        .find(|v| v.as_str() == full_ver)
+        .cloned()
+        .or_else(|| versions.into_iter().find(|v| v.starts_with(&prefix)))
+}
+
+fn build_mirrored_library_downloads(
+    pending: Vec<DownloadItem>,
+    libraries_dir: &Path,
+) -> Vec<crate::services::downloader::MirroredDownloadItem> {
+    pending
+        .into_iter()
+        .map(|d| {
+            let mut urls = Vec::with_capacity(4);
+            if !d.url.is_empty() {
+                urls.push(d.url);
+            }
+            if let Ok(rel_path) = d.dest.strip_prefix(libraries_dir) {
+                let rel = rel_path.to_string_lossy().replace('\\', "/");
+                if !rel.is_empty() {
+                    for mirror in [
+                        format!("https://maven.minecraftforge.net/{}", rel),
+                        format!("https://libraries.minecraft.net/{}", rel),
+                        format!("https://repo1.maven.org/maven2/{}", rel),
+                    ] {
+                        if !urls.contains(&mirror) {
+                            urls.push(mirror);
+                        }
+                    }
+                }
+            }
+            crate::services::downloader::MirroredDownloadItem {
+                urls,
+                dest: d.dest,
+                sha1: d.sha1,
+                size: d.size,
+            }
+        })
+        .collect()
+}
+
 /// Downloads the Forge or NeoForge installer `.jar`, extracts `version.json` & `install_profile.json`,
 /// downloads all required libraries, and executes installer processor steps.
 pub async fn install_forge_or_neoforge(
@@ -437,25 +511,31 @@ pub async fn install_forge_or_neoforge(
         return Err(AppError::from("Loader version cannot be empty"));
     }
 
-    let (installer_url, installer_filename, fallback_version_id) = match loader {
+    let (candidates, full_forge_ver, fallback_version_id) = match loader {
         ModLoaderType::NeoForge => {
             if mc_version == "1.20.1" && trimmed_ver.starts_with("1.20.1-") {
                 let short = trimmed_ver.strip_prefix("1.20.1-").unwrap_or(trimmed_ver);
                 (
-                    format!(
-                        "https://maven.neoforged.net/releases/net/neoforged/forge/{}/forge-{}-installer.jar",
-                        trimmed_ver, trimmed_ver
-                    ),
-                    format!("neoforge-{}-installer.jar", trimmed_ver),
+                    vec![(
+                        format!(
+                            "https://maven.neoforged.net/releases/net/neoforged/forge/{}/forge-{}-installer.jar",
+                            trimmed_ver, trimmed_ver
+                        ),
+                        format!("neoforge-{}-installer.jar", trimmed_ver),
+                    )],
+                    None,
                     format!("1.20.1-forge-{}", short),
                 )
             } else {
                 (
-                    format!(
-                        "https://maven.neoforged.net/releases/net/neoforged/neoforge/{}/neoforge-{}-installer.jar",
-                        trimmed_ver, trimmed_ver
-                    ),
-                    format!("neoforge-{}-installer.jar", trimmed_ver),
+                    vec![(
+                        format!(
+                            "https://maven.neoforged.net/releases/net/neoforged/neoforge/{}/neoforge-{}-installer.jar",
+                            trimmed_ver, trimmed_ver
+                        ),
+                        format!("neoforge-{}-installer.jar", trimmed_ver),
+                    )],
+                    None,
                     format!("neoforge-{}", trimmed_ver),
                 )
             }
@@ -471,11 +551,8 @@ pub async fn install_forge_or_neoforge(
                 .unwrap_or(&full_ver)
                 .to_string();
             (
-                format!(
-                    "https://maven.minecraftforge.net/net/minecraftforge/forge/{}/forge-{}-installer.jar",
-                    full_ver, full_ver
-                ),
-                format!("forge-{}-installer.jar", full_ver),
+                build_forge_installer_candidates(mc_version, trimmed_ver),
+                Some(full_ver),
                 format!("{}-forge-{}", mc_version, short),
             )
         }
@@ -489,14 +566,66 @@ pub async fn install_forge_or_neoforge(
     let shared_dir = data_root.join("shared");
     let tools_dir = shared_dir.join("tools");
     tokio::fs::create_dir_all(&tools_dir).await?;
-    let installer_path = tools_dir.join(&installer_filename);
 
     let engine = DownloadEngine::new(16);
-    if !installer_path.is_file() {
-        engine
-            .download_file(&installer_url, &installer_path, None, None)
-            .await?;
-    }
+    let installer_path = if let Some((_, cached_name)) = candidates
+        .iter()
+        .find(|(_, fname)| tools_dir.join(fname).is_file())
+    {
+        tools_dir.join(cached_name)
+    } else {
+        let mut resolved_path = None;
+        let mut last_err: Option<AppError> = None;
+
+        for (url, fname) in &candidates {
+            let dest = tools_dir.join(fname);
+            match engine.download_file(url, &dest, None, None).await {
+                Ok(_) => {
+                    resolved_path = Some(dest);
+                    break;
+                }
+                Err(e) => {
+                    let _ = tokio::fs::remove_file(&dest).await;
+                    last_err = Some(e);
+                }
+            }
+        }
+
+        if resolved_path.is_none() {
+            if let Some(ref full_ver) = full_forge_ver {
+                if let Ok(client) = build_client() {
+                    if let Ok(resp) = client.get(FORGE_METADATA_XML_URL).send().await {
+                        if let Ok(xml) = resp.text().await {
+                            if let Some(matched_ver) = find_matching_forge_maven_version(&xml, full_ver) {
+                                let (meta_url, meta_fname) = forge_installer_entry(&matched_ver);
+                                let meta_dest = tools_dir.join(&meta_fname);
+                                if meta_dest.is_file() {
+                                    resolved_path = Some(meta_dest);
+                                } else {
+                                    match engine.download_file(&meta_url, &meta_dest, None, None).await {
+                                        Ok(_) => resolved_path = Some(meta_dest),
+                                        Err(e) => {
+                                            let _ = tokio::fs::remove_file(&meta_dest).await;
+                                            last_err = Some(e);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        match resolved_path {
+            Some(p) => p,
+            None => {
+                return Err(last_err.unwrap_or_else(|| {
+                    AppError::from("Failed to download Forge/NeoForge installer jar")
+                }));
+            }
+        }
+    };
 
     let inst_clone = installer_path.clone();
     let (version_json, install_profile) = tokio::task::spawn_blocking(
@@ -603,9 +732,10 @@ pub async fn install_forge_or_neoforge(
         .collect();
 
     if !pending_downloads.is_empty() {
+        let mirrored_downloads = build_mirrored_library_downloads(pending_downloads, &libraries_dir);
         engine
-            .download_all(
-                pending_downloads,
+            .download_all_mirrored(
+                mirrored_downloads,
                 None,
                 &format!("loader-{}", version_id),
                 &format!("Downloading {:?} libraries", loader),
@@ -640,4 +770,55 @@ pub async fn install_forge_or_neoforge(
     }
 
     Ok(version_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_build_forge_installer_candidates_handles_legacy_suffixes() {
+        let cands = build_forge_installer_candidates("1.7.10", "10.13.4.1614");
+        assert_eq!(cands.len(), 2);
+        assert_eq!(
+            cands[0].0,
+            "https://maven.minecraftforge.net/net/minecraftforge/forge/1.7.10-10.13.4.1614/forge-1.7.10-10.13.4.1614-installer.jar"
+        );
+        assert_eq!(
+            cands[1].0,
+            "https://maven.minecraftforge.net/net/minecraftforge/forge/1.7.10-10.13.4.1614-1.7.10/forge-1.7.10-10.13.4.1614-1.7.10-installer.jar"
+        );
+        assert_eq!(
+            cands[1].1,
+            "forge-1.7.10-10.13.4.1614-1.7.10-installer.jar"
+        );
+
+        let already_suffixed =
+            build_forge_installer_candidates("1.7.10", "1.7.10-10.13.4.1614-1.7.10");
+        assert_eq!(already_suffixed.len(), 1);
+    }
+
+    #[test]
+    fn test_find_matching_forge_maven_version() {
+        let xml = r#"
+            <metadata><versioning><versions>
+                <version>1.7.10-10.13.4.1614-1.7.10</version>
+                <version>1.10.2-12.18.3.2511-1.10.0</version>
+                <version>1.20.1-47.3.0</version>
+            </versions></versioning></metadata>
+        "#;
+        assert_eq!(
+            find_matching_forge_maven_version(xml, "1.7.10-10.13.4.1614").as_deref(),
+            Some("1.7.10-10.13.4.1614-1.7.10")
+        );
+        assert_eq!(
+            find_matching_forge_maven_version(xml, "1.10.2-12.18.3.2511").as_deref(),
+            Some("1.10.2-12.18.3.2511-1.10.0")
+        );
+        assert_eq!(
+            find_matching_forge_maven_version(xml, "1.20.1-47.3.0").as_deref(),
+            Some("1.20.1-47.3.0")
+        );
+        assert!(find_matching_forge_maven_version(xml, "1.12.2-99.99.99").is_none());
+    }
 }

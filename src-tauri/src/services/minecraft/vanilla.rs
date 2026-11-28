@@ -256,6 +256,9 @@ pub(crate) fn collect_library_downloads(
     let arch_bits = if target_arch == "x86" { "32" } else { "64" };
 
     for lib in libs {
+        if lib.get("clientreq").and_then(|v| v.as_bool()) == Some(false) {
+            continue;
+        }
         if !rules_allow_windows_for_arch(lib.get("rules"), target_arch)
             || !library_matches_windows_arch(lib, target_arch)
         {
@@ -266,6 +269,9 @@ pub(crate) fn collect_library_downloads(
             if let Some(artifact) = downloads.get("artifact") {
                 if let Some(url) = artifact.get("url").and_then(|v| v.as_str()) {
                     if !url.is_empty() {
+                        let clean_url = url
+                            .replace("http://files.minecraftforge.net/maven/", "https://maven.minecraftforge.net/")
+                            .replace("https://files.minecraftforge.net/maven/", "https://maven.minecraftforge.net/");
                         let rel_path = artifact
                             .get("path")
                             .and_then(|v| v.as_str())
@@ -278,7 +284,7 @@ pub(crate) fn collect_library_downloads(
 
                         if let Some(rel) = rel_path {
                             out.push(DownloadItem {
-                                url: url.to_string(),
+                                url: clean_url,
                                 dest: libraries_dir.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR)),
                                 sha1: artifact
                                     .get("sha1")
@@ -328,10 +334,13 @@ pub(crate) fn collect_library_downloads(
                     .and_then(|v| v.as_str())
                     .filter(|s| !s.trim().is_empty())
                     .unwrap_or("https://libraries.minecraft.net/");
-                let norm_base = if base_url.ends_with('/') {
-                    base_url.to_string()
+                let clean_base = base_url
+                    .replace("http://files.minecraftforge.net/maven/", "https://maven.minecraftforge.net/")
+                    .replace("https://files.minecraftforge.net/maven/", "https://maven.minecraftforge.net/");
+                let norm_base = if clean_base.ends_with('/') {
+                    clean_base
                 } else {
-                    format!("{}/", base_url)
+                    format!("{}/", clean_base)
                 };
                 out.push(DownloadItem {
                     url: format!("{}{}", norm_base, rel),
