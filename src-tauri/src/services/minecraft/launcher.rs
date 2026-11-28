@@ -239,6 +239,9 @@ where
         "javaInstallation".to_string(),
         Value::Number(serde_json::Number::from(selected_idx as u64)),
     );
+    // Keep launcher stdout/stderr connected across the lwjgl3ify relaunch so logs, crash reports,
+    // playtime tracking, and the real exit code are not lost when the Java 8 bootstrap exits.
+    obj.insert("forwardLogs".to_string(), Value::Bool(true));
     if !obj.contains_key("minMemoryMB") {
         obj.insert(
             "minMemoryMB".to_string(),
@@ -1182,6 +1185,10 @@ pub async fn prepare_and_launch_instance(
     vars.insert("auth_uuid", uuid_nodash);
     vars.insert("auth_access_token", access_token);
     vars.insert("user_type", user_type);
+    vars.insert("user_properties", "{}".to_string());
+    vars.insert("auth_xuid", "0".to_string());
+    vars.insert("clientid", "0".to_string());
+    vars.insert("game_assets", assets_dir.to_string_lossy().to_string());
     vars.insert("version_type", "MC-Launcher".to_string());
     vars.insert("natives_directory", natives_dir.to_string_lossy().to_string());
     vars.insert("launcher_name", "MC-Launcher".to_string());
@@ -1760,7 +1767,26 @@ mod tests {
         assert_eq!(cache[0].as_str().unwrap(), j17_exe.to_string_lossy());
         assert_eq!(repaired["javaInstallation"].as_u64(), Some(0));
         assert_eq!(repaired["maxMemoryMB"].as_u64(), Some(7168));
+        assert_eq!(repaired["forwardLogs"].as_bool(), Some(true));
 
         let _ = std::fs::remove_dir_all(&temp_root);
+    }
+
+    #[test]
+    fn test_substitute_placeholders_resolves_legacy_user_properties() {
+        let mut vars = HashMap::new();
+        vars.insert("auth_player_name", "Steve".to_string());
+        vars.insert("user_properties", "{}".to_string());
+        vars.insert("user_type", "msa".to_string());
+
+        let resolved: Vec<String> = "--username ${auth_player_name} --userProperties ${user_properties} --userType ${user_type}"
+            .split_whitespace()
+            .map(|token| substitute_placeholders(token, &vars))
+            .collect();
+
+        assert_eq!(
+            resolved,
+            vec!["--username", "Steve", "--userProperties", "{}", "--userType", "msa"]
+        );
     }
 }
