@@ -17,6 +17,13 @@ export interface ContentSearchFilters {
   limit?: number;
 }
 
+export interface CurseForgeCategoryItem {
+  id: number;
+  name: string;
+  slug: string;
+  class_id: number;
+}
+
 export interface ContentItem {
   id: string;
   slug: string;

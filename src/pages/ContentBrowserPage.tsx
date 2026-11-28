@@ -149,6 +149,83 @@ const SHADER_PERFORMANCE: FacetOption[] = [
   { id: 'screenshot', labelVi: 'Screenshot (Siêu nét)', labelEn: 'Screenshot' },
 ];
 
+const CURSEFORGE_FALLBACK_CATEGORIES: Record<ContentCategory, FacetOption[]> = {
+  mod: [
+    { id: '412', labelVi: 'Công nghệ (Technology)', labelEn: 'Technology' },
+    { id: '419', labelVi: 'Phép thuật (Magic)', labelEn: 'Magic' },
+    { id: '422', labelVi: 'Phiêu lưu & RPG', labelEn: 'Adventure and RPG' },
+    { id: '406', labelVi: 'Tạo thế giới (World Gen)', labelEn: 'World Gen' },
+    { id: '420', labelVi: 'Lưu trữ (Storage)', labelEn: 'Storage' },
+    { id: '421', labelVi: 'Thư viện & API', labelEn: 'API and Library' },
+    { id: '424', labelVi: 'Trang trí (Cosmetic)', labelEn: 'Cosmetic' },
+    { id: '434', labelVi: 'Giáp, Vũ khí & Công cụ', labelEn: 'Armor, Tools, and Weapons' },
+    { id: '435', labelVi: 'Tiện ích & Server', labelEn: 'Server Utility' },
+    { id: '436', labelVi: 'Thực phẩm (Food)', labelEn: 'Food' },
+    { id: '411', labelVi: 'Sinh vật (Mobs)', labelEn: 'Mobs' },
+    { id: '423', labelVi: 'Bản đồ & Thông tin', labelEn: 'Map and Information' },
+  ],
+  modpack: [
+    { id: '4472', labelVi: 'Công nghệ (Tech)', labelEn: 'Tech' },
+    { id: '4473', labelVi: 'Phép thuật (Magic)', labelEn: 'Magic' },
+    { id: '4475', labelVi: 'Phiêu lưu & RPG', labelEn: 'Adventure and RPG' },
+    { id: '4476', labelVi: 'Khám phá (Exploration)', labelEn: 'Exploration' },
+    { id: '4478', labelVi: 'Nhiệm vụ (Quests)', labelEn: 'Quests' },
+    { id: '4483', labelVi: 'Chiến đấu / PvP', labelEn: 'Combat / PvP' },
+    { id: '4479', labelVi: 'Hardcore', labelEn: 'Hardcore' },
+    { id: '4480', labelVi: 'Khoa học viễn tưởng', labelEn: 'Sci-Fi' },
+    { id: '4484', labelVi: 'Đa người chơi', labelEn: 'Multiplayer' },
+    { id: '4487', labelVi: 'Vanilla+', labelEn: 'Vanilla+' },
+    { id: '5128', labelVi: 'Skyblock', labelEn: 'Skyblock' },
+  ],
+  resourcepack: [
+    { id: '393', labelVi: '16x', labelEn: '16x' },
+    { id: '394', labelVi: '32x', labelEn: '32x' },
+    { id: '395', labelVi: '64x', labelEn: '64x' },
+    { id: '396', labelVi: '128x', labelEn: '128x' },
+    { id: '397', labelVi: '256x', labelEn: '256x' },
+    { id: '398', labelVi: '512x & cao hơn', labelEn: '512x and Higher' },
+    { id: '400', labelVi: 'Truyền thống (Traditional)', labelEn: 'Traditional' },
+    { id: '403', labelVi: 'Hỗ trợ Mod', labelEn: 'Mod Support' },
+    { id: '404', labelVi: 'Hiệu ứng động (Animated)', labelEn: 'Animated' },
+  ],
+  shader: [
+    { id: '6553', labelVi: 'Chân thực (Realistic)', labelEn: 'Realistic' },
+    { id: '6554', labelVi: 'Giả tưởng (Fantasy)', labelEn: 'Fantasy' },
+    { id: '6555', labelVi: 'Vanilla', labelEn: 'Vanilla' },
+  ],
+};
+
+const CF_CATEGORY_VI_BY_SLUG: Record<string, string> = {
+  technology: 'Công nghệ (Technology)',
+  tech: 'Công nghệ (Tech)',
+  magic: 'Phép thuật (Magic)',
+  'adventure-rpg': 'Phiêu lưu & RPG',
+  'world-gen': 'Tạo thế giới (World Gen)',
+  storage: 'Lưu trữ (Storage)',
+  'library-api': 'Thư viện & API',
+  cosmetic: 'Trang trí (Cosmetic)',
+  'armor-weapons-tools': 'Giáp, Vũ khí & Công cụ',
+  'server-utility': 'Tiện ích & Server',
+  'utility-qol': 'Tiện ích & QoL',
+  performance: 'Tối ưu FPS',
+  food: 'Thực phẩm (Food)',
+  'world-mobs': 'Sinh vật (Mobs)',
+  'map-information': 'Bản đồ & Thông tin',
+  exploration: 'Khám phá (Exploration)',
+  quests: 'Nhiệm vụ (Quests)',
+  'combat-pvp': 'Chiến đấu / PvP',
+  hardcore: 'Hardcore',
+  'sci-fi': 'Khoa học viễn tưởng',
+  multiplayer: 'Đa người chơi',
+  'vanilla-plus': 'Vanilla+',
+  skyblock: 'Skyblock',
+  traditional: 'Truyền thống',
+  'mod-support': 'Hỗ trợ Mod',
+  animated: 'Hiệu ứng động',
+  realistic: 'Chân thực',
+  fantasy: 'Giả tưởng',
+};
+
 const SORT_OPTIONS: Array<{
   id: ModrinthSortIndex;
   labelVi: string;
@@ -239,6 +316,10 @@ export const ContentBrowserPage: React.FC = () => {
   const [category, setCategory] = useState<ContentCategory>('mod');
   const [hasBuiltinCfKey, setHasBuiltinCfKey] = useState(false);
   const hasCurseForgeKey = Boolean(settings.curseforge_api_key?.trim()) || hasBuiltinCfKey;
+  const [cfCategoriesByType, setCfCategoriesByType] = useState<
+    Partial<Record<ContentCategory, FacetOption[]>>
+  >({});
+  const [loadingCfCategories, setLoadingCfCategories] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -252,6 +333,36 @@ export const ContentBrowserPage: React.FC = () => {
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    if (source !== 'CurseForge' || !hasCurseForgeKey) return;
+    if (cfCategoriesByType[category]) return;
+    let active = true;
+    setLoadingCfCategories(true);
+    tauriClient
+      .listCurseForgeCategories(category)
+      .then((items) => {
+        if (!active || items.length === 0) return;
+        const mapped: FacetOption[] = items.map((c) => {
+          const slugLower = c.slug.toLowerCase();
+          return {
+            id: String(c.id),
+            labelVi: CF_CATEGORY_VI_BY_SLUG[slugLower] ?? c.name,
+            labelEn: c.name,
+          };
+        });
+        setCfCategoriesByType((prev) => ({ ...prev, [category]: mapped }));
+      })
+      .catch(() => {
+        // Keep curated CurseForge fallback categories if request fails
+      })
+      .finally(() => {
+        if (active) setLoadingCfCategories(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [source, hasCurseForgeKey, category, cfCategoriesByType]);
   const [modpackMode, setModpackMode] = useState<'new' | 'existing'>('new');
   const [targetInstanceId, setTargetInstanceId] = useState<string>(
     selectedInstanceId ?? instances[0]?.id ?? '',
@@ -403,7 +514,7 @@ export const ContentBrowserPage: React.FC = () => {
           {
             mcVersions: selectedVersions,
             loaders: selectedLoaders,
-            categories: source === 'Modrinth' ? selectedCategories : [],
+            categories: selectedCategories,
             environment: source === 'Modrinth' ? environment : 'all',
             sortBy,
             offset: pageIndex * pageSize,
@@ -560,13 +671,15 @@ export const ContentBrowserPage: React.FC = () => {
     if (isModpack) {
       try {
         const useExisting = modpackMode === 'existing' && targetInstance;
+        const explicitMc = version?.game_versions?.[0] ?? null;
+        const explicitLoader = version?.loaders?.[0]
+          ? resolvePreferredLoader(version.loaders[0])
+          : null;
         const resultInst = await installModpackAsInstance(
           effectiveItem,
           useExisting ? targetInstance.id : null,
-          version?.game_versions?.[0] ?? selectedVersions[0] ?? null,
-          resolvePreferredLoader(
-            version?.loaders?.[0] ?? selectedLoaders[0] ?? item.loaders?.[0],
-          ),
+          explicitMc,
+          explicitLoader,
         );
         setTargetInstanceId(resultInst.id);
         await loadInstalled();
@@ -719,7 +832,10 @@ export const ContentBrowserPage: React.FC = () => {
         ? SHADER_LOADERS
         : [];
 
-  const activeCategoryOptions = CATEGORIES_BY_TYPE[category];
+  const activeCategoryOptions =
+    source === 'CurseForge'
+      ? (cfCategoriesByType[category] ?? CURSEFORGE_FALLBACK_CATEGORIES[category])
+      : CATEGORIES_BY_TYPE[category];
   const extraFacetOptions =
     category === 'resourcepack'
       ? RESOURCEPACK_RESOLUTIONS
@@ -734,6 +850,14 @@ export const ContentBrowserPage: React.FC = () => {
       ...CATEGORIES_BY_TYPE.modpack,
       ...CATEGORIES_BY_TYPE.resourcepack,
       ...CATEGORIES_BY_TYPE.shader,
+      ...CURSEFORGE_FALLBACK_CATEGORIES.mod,
+      ...CURSEFORGE_FALLBACK_CATEGORIES.modpack,
+      ...CURSEFORGE_FALLBACK_CATEGORIES.resourcepack,
+      ...CURSEFORGE_FALLBACK_CATEGORIES.shader,
+      ...(cfCategoriesByType.mod ?? []),
+      ...(cfCategoriesByType.modpack ?? []),
+      ...(cfCategoriesByType.resourcepack ?? []),
+      ...(cfCategoriesByType.shader ?? []),
       ...RESOURCEPACK_RESOLUTIONS,
       ...SHADER_PERFORMANCE,
       ...MOD_LOADERS,
@@ -743,7 +867,7 @@ export const ContentBrowserPage: React.FC = () => {
       map.set(opt.id, language === 'vi' ? opt.labelVi : opt.labelEn);
     }
     return map;
-  }, [language]);
+  }, [language, cfCategoriesByType]);
 
   const hasActiveFilters =
     selectedVersions.length > 0 ||
@@ -895,6 +1019,7 @@ export const ContentBrowserPage: React.FC = () => {
                   onClick={() => {
                     if (source === src) return;
                     setSource(src);
+                    setSelectedCategories([]);
                     setSearchError(null);
                     setPageIndex(0);
                   }}
@@ -1287,12 +1412,21 @@ export const ContentBrowserPage: React.FC = () => {
             </div>
           )}
 
-          {/* 3. Dynamic Categories Facet (Modrinth) */}
-          {source === 'Modrinth' && (
+          {/* 3. Dynamic Categories Facet (Modrinth & CurseForge) */}
           <div className="flex flex-col gap-2 pt-3 border-t border-[var(--ui-border-color)]">
-            <span className="text-xs font-bold">
-              {language === 'vi' ? 'Danh mục (Categories)' : 'Categories'}
-            </span>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-bold">
+                {language === 'vi' ? 'Danh mục (Categories)' : 'Categories'}
+              </span>
+              {source === 'CurseForge' && loadingCfCategories && (
+                <span
+                  className="font-mono-tech text-[10px]"
+                  style={{ color: 'var(--ui-text-muted)' }}
+                >
+                  {language === 'vi' ? 'Đang tải...' : 'Loading...'}
+                </span>
+              )}
+            </div>
             <div className="max-h-56 overflow-y-auto grid grid-cols-2 lg:grid-cols-1 gap-1 pr-1">
               {activeCategoryOptions.map((cat) => {
                 const checked = selectedCategories.includes(cat.id);
@@ -1326,7 +1460,6 @@ export const ContentBrowserPage: React.FC = () => {
               })}
             </div>
           </div>
-          )}
 
           {/* 4. Resolution (ResourcePack) or Performance Impact (Shader) */}
           {source === 'Modrinth' && extraFacetOptions.length > 0 && (

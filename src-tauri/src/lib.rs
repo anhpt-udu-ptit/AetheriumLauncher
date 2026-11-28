@@ -765,6 +765,13 @@ async fn search_content(
             }
         }
 
+        let resolved_categories: Vec<String> = categories
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+
         if source.trim().eq_ignore_ascii_case("CurseForge") {
             let api_key = state.settings.lock().unwrap().curseforge_api_key.clone();
             let cf_params = crate::services::content::curseforge::CurseForgeSearchParams {
@@ -772,6 +779,7 @@ async fn search_content(
                 project_type,
                 mc_versions: resolved_versions,
                 loaders: resolved_loaders,
+                categories: resolved_categories,
                 sort_by,
                 offset: offset.unwrap_or(0),
                 limit,
@@ -782,13 +790,6 @@ async fn search_content(
             )
             .await;
         }
-
-        let resolved_categories: Vec<String> = categories
-            .unwrap_or_default()
-            .into_iter()
-            .map(|s| s.trim().to_ascii_lowercase())
-            .filter(|s| !s.is_empty())
-            .collect();
 
         let params = crate::services::content::modrinth::ModrinthSearchParams {
             query,
@@ -803,6 +804,23 @@ async fn search_content(
         };
         crate::services::content::modrinth::search_modrinth(&params).await
     })
+    .await
+}
+
+#[tauri::command]
+async fn list_curseforge_categories(
+    state: State<'_, AppState>,
+    project_type: String,
+) -> AppResult<Vec<crate::services::content::curseforge::CurseForgeCategoryItem>> {
+    let (data_root, api_key) = {
+        let s = state.settings.lock().unwrap();
+        (PathBuf::from(&s.data_root), s.curseforge_api_key.clone())
+    };
+    crate::services::content::curseforge::list_curseforge_categories(
+        api_key.as_deref(),
+        &data_root,
+        &project_type,
+    )
     .await
 }
 
@@ -1003,14 +1021,12 @@ async fn install_modpack_as_instance(
             .filter(|s| !s.is_empty())
             .unwrap_or_default();
 
-        let initial_loader = preferred_loader.unwrap_or_else(|| {
-            parse_loader_str_for_modpack(item.loaders.first().map(|s| s.as_str()))
-        });
+        let initial_loader = preferred_loader.clone().unwrap_or(ModLoaderType::Vanilla);
 
         let mut new_instance = InstanceConfig {
             id,
             name: final_name,
-            mc_version: initial_mc,
+            mc_version: initial_mc.clone(),
             loader: initial_loader,
             loader_version: None,
             icon: item.icon_url.clone(),
@@ -1026,23 +1042,28 @@ async fn install_modpack_as_instance(
             perf_config: InstancePerfConfig::default(),
         };
 
+        let filter_mc = (!initial_mc.is_empty()).then_some(initial_mc.as_str());
         let install_res = if is_curseforge {
-            crate::services::content::curseforge::install_curseforge_item(
+            crate::services::content::curseforge::install_curseforge_item_with_filter(
                 Some(&app),
                 cf_api_key.as_deref(),
                 &data_root,
                 &mut new_instance,
                 &item,
                 concurrency,
+                filter_mc,
+                preferred_loader.as_ref(),
             )
             .await
         } else {
-            crate::services::content::modrinth::install_modrinth_item(
+            crate::services::content::modrinth::install_modrinth_item_with_filter(
                 Some(&app),
                 &data_root,
                 &mut new_instance,
                 &item,
                 concurrency,
+                filter_mc,
+                preferred_loader.as_ref(),
             )
             .await
         };
@@ -2167,6 +2188,7 @@ pub fn run() {
             launch_instance,
             analyze_latest_crash,
             has_builtin_curseforge_key,
+            list_curseforge_categories,
             search_content,
             get_content_project_details,
             list_content_project_versions,

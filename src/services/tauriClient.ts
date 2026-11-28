@@ -27,6 +27,7 @@ import type {
   ContentProjectDetails,
   ContentProjectVersion,
   ContentSearchFilters,
+  CurseForgeCategoryItem,
   UpdateAssetInfo,
   UpdateCheckResult,
   UpdaterProgressPayload,
@@ -1382,6 +1383,55 @@ export async function hasBuiltinCurseForgeKey(): Promise<boolean> {
   return false;
 }
 
+export async function listCurseForgeCategories(
+  projectType: 'mod' | 'modpack' | 'resourcepack' | 'shader',
+): Promise<CurseForgeCategoryItem[]> {
+  if (isTauriRuntime()) {
+    return invoke<CurseForgeCategoryItem[]>('list_curseforge_categories', {
+      projectType,
+    });
+  }
+  const classIdMap: Record<typeof projectType, number> = {
+    mod: 6,
+    modpack: 4471,
+    resourcepack: 12,
+    shader: 6552,
+  };
+  const classId = classIdMap[projectType];
+  if (projectType === 'modpack') {
+    return [
+      { id: 4472, name: 'Tech', slug: 'tech', class_id: classId },
+      { id: 4473, name: 'Magic', slug: 'magic', class_id: classId },
+      { id: 4475, name: 'Adventure and RPG', slug: 'adventure-rpg', class_id: classId },
+      { id: 4478, name: 'Quests', slug: 'quests', class_id: classId },
+      { id: 4480, name: 'Sci-Fi', slug: 'sci-fi', class_id: classId },
+    ];
+  }
+  if (projectType === 'resourcepack') {
+    return [
+      { id: 393, name: '16x', slug: '16x', class_id: classId },
+      { id: 394, name: '32x', slug: '32x', class_id: classId },
+      { id: 395, name: '64x', slug: '64x', class_id: classId },
+      { id: 400, name: 'Traditional', slug: 'traditional', class_id: classId },
+    ];
+  }
+  if (projectType === 'shader') {
+    return [
+      { id: 6553, name: 'Realistic', slug: 'realistic', class_id: classId },
+      { id: 6554, name: 'Fantasy', slug: 'fantasy', class_id: classId },
+      { id: 6555, name: 'Vanilla', slug: 'vanilla', class_id: classId },
+    ];
+  }
+  return [
+    { id: 412, name: 'Technology', slug: 'technology', class_id: classId },
+    { id: 419, name: 'Magic', slug: 'magic', class_id: classId },
+    { id: 422, name: 'Adventure and RPG', slug: 'adventure-rpg', class_id: classId },
+    { id: 406, name: 'World Gen', slug: 'world-gen', class_id: classId },
+    { id: 420, name: 'Storage', slug: 'storage', class_id: classId },
+    { id: 421, name: 'API and Library', slug: 'library-api', class_id: classId },
+  ];
+}
+
 export async function getContentProjectDetails(
   projectIdOrSlug: string,
   fallbackItem?: ContentItem,
@@ -2466,29 +2516,29 @@ export async function checkLauncherUpdate(
 ): Promise<UpdateCheckResult> {
   if (!isTauriRuntime()) {
     return {
-      current_version: '0.4.2',
-      latest_version: '0.4.2',
+      current_version: '0.5.0',
+      latest_version: '0.5.0',
       update_available: false,
-      release_title: 'v0.4.2 (Bản mới nhất)',
+      release_title: 'v0.5.0 (Bản mới nhất)',
       release_notes: 'Bạn đang sử dụng phiên bản mới nhất của Aetherium Launcher.',
       published_at: new Date().toISOString(),
       assets: [
         {
-          name: 'Aetherium-Launcher-v0.4.2-windows-x64.msi',
-          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.4.2/Aetherium-Launcher-v0.4.2-windows-x64.msi',
+          name: 'Aetherium-Launcher-v0.5.0-windows-x64.msi',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.5.0/Aetherium-Launcher-v0.5.0-windows-x64.msi',
           size: 78500000,
           kind: 'msi',
         },
         {
-          name: 'Aetherium-Launcher-v0.4.2-windows-x64-setup.exe',
-          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.4.2/Aetherium-Launcher-v0.4.2-windows-x64-setup.exe',
+          name: 'Aetherium-Launcher-v0.5.0-windows-x64-setup.exe',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.5.0/Aetherium-Launcher-v0.5.0-windows-x64-setup.exe',
           size: 82300000,
           kind: 'exe',
         },
       ],
       selected_asset: {
-        name: 'Aetherium-Launcher-v0.4.2-windows-x64.msi',
-        download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.4.2/Aetherium-Launcher-v0.4.2-windows-x64.msi',
+        name: 'Aetherium-Launcher-v0.5.0-windows-x64.msi',
+        download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.5.0/Aetherium-Launcher-v0.5.0-windows-x64.msi',
         size: 78500000,
         kind: 'msi',
       },
@@ -2847,6 +2897,7 @@ export const tauriClient = {
   launchInstance,
   analyzeLatestCrash,
   hasBuiltinCurseForgeKey,
+  listCurseForgeCategories,
   searchContent,
   getContentProjectDetails,
   listContentProjectVersions,

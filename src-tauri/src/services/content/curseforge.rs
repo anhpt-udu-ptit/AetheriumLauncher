@@ -3,7 +3,7 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::Emitter;
 
 use crate::error::{AppError, AppResult};
@@ -25,14 +25,28 @@ pub struct CurseForgeSearchParams {
     pub project_type: String,
     pub mc_versions: Vec<String>,
     pub loaders: Vec<String>,
+    pub categories: Vec<String>,
     pub sort_by: Option<String>,
     pub offset: u32,
     pub limit: u32,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CurseForgeCategoryItem {
+    pub id: u32,
+    pub name: String,
+    pub slug: String,
+    pub class_id: u32,
+}
+
 #[derive(Deserialize, Debug)]
 struct CfSearchResponse {
     data: Vec<CfMod>,
+}
+
+#[derive(Deserialize, Debug)]
+struct CfCategoriesResponse {
+    data: Vec<CfCategory>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -122,9 +136,20 @@ struct CfAuthor {
     name: String,
 }
 
-#[derive(Deserialize, Debug)]
+#[derive(Deserialize, Debug, Default)]
+#[serde(rename_all = "camelCase")]
 struct CfCategory {
+    #[serde(default)]
+    id: Option<u32>,
     name: String,
+    #[serde(default)]
+    slug: Option<String>,
+    #[serde(default)]
+    class_id: Option<u32>,
+    #[serde(default)]
+    is_class: Option<bool>,
+    #[serde(default)]
+    display_index: Option<i32>,
 }
 
 #[derive(Deserialize, Debug, Default)]
@@ -194,6 +219,8 @@ struct CfModpackMinecraft {
     version: String,
     #[serde(default)]
     mod_loaders: Vec<CfModpackLoader>,
+    #[serde(default)]
+    recommended_ram: Option<u32>,
 }
 
 #[derive(Deserialize, Debug, Default)]
@@ -207,7 +234,6 @@ struct CfModpackLoader {
 #[derive(Deserialize, Debug)]
 struct CfModpackManifestFile {
     #[serde(rename = "projectID")]
-    #[allow(dead_code)]
     project_id: u64,
     #[serde(rename = "fileID")]
     file_id: u64,
@@ -257,7 +283,13 @@ fn validate_curseforge_numeric_id(raw: &str) -> AppResult<u64> {
 }
 
 pub(crate) fn validate_curseforge_download_url(raw: &str) -> AppResult<String> {
-    validate_modrinth_download_url(raw)
+    let trimmed = raw.trim();
+    if trimmed.chars().any(|c| c.is_control() || matches!(c, '\t' | '\r' | '\n')) {
+        return Err(AppError::from("Invalid CurseForge download URL"));
+    }
+    // Many older CurseForge CDN URLs return literal spaces in filenames (e.g. `Mod 1.7.10.jar`)
+    let encoded_spaces = trimmed.replace(' ', "%20");
+    validate_modrinth_download_url(&encoded_spaces)
 }
 
 fn sanitize_curseforge_filename(raw: &str, fallback: &str) -> AppResult<String> {
@@ -482,6 +514,146 @@ fn map_cf_http_error(status: reqwest::StatusCode, body: &str, context: &str) -> 
     AppError::from(format!("{} (HTTP {}): {}", context, status.as_u16(), body))
 }
 
+fn parse_curseforge_category_ids(raw: &[String]) -> Vec<u32> {
+    let mut out = Vec::new();
+    for s in raw {
+        if let Ok(id) = validate_curseforge_numeric_id(s) {
+            if let Ok(id_u32) = u32::try_from(id) {
+                if !out.contains(&id_u32) {
+                    out.push(id_u32);
+                    if out.len() >= 10 {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn filter_and_sort_cf_categories(
+    raw: Vec<CfCategory>,
+    class_id: u32,
+) -> Vec<CurseForgeCategoryItem> {
+    let mut seen = HashSet::new();
+    let mut indexed: Vec<(i32, CurseForgeCategoryItem)> = raw
+        .into_iter()
+        .filter_map(|c| {
+            let id = c.id?;
+            if id == 0 || id == class_id || c.is_class == Some(true) {
+                return None;
+            }
+            if c.class_id.is_some_and(|cid| cid != class_id) {
+                return None;
+            }
+            let name = c.name.trim().to_string();
+            if name.is_empty() || !seen.insert(id) {
+                return None;
+            }
+            let slug = c
+                .slug
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .unwrap_or_else(|| name.to_ascii_lowercase().replace(' ', "-"));
+            Some((
+                c.display_index.unwrap_or(i32::MAX),
+                CurseForgeCategoryItem {
+                    id,
+                    name,
+                    slug,
+                    class_id,
+                },
+            ))
+        })
+        .collect();
+
+    indexed.sort_by(|(idx_a, a), (idx_b, b)| {
+        idx_a
+            .cmp(idx_b)
+            .then_with(|| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()))
+    });
+    indexed.into_iter().map(|(_, item)| item).collect()
+}
+
+/// Lists CurseForge categories for the requested Minecraft project type (`mod`, `modpack`, `resourcepack`, `shader`),
+/// cached for 24 hours in `data_root/shared/cache`.
+pub async fn list_curseforge_categories(
+    api_key: Option<&str>,
+    data_root: &Path,
+    project_type: &str,
+) -> AppResult<Vec<CurseForgeCategoryItem>> {
+    let class_id = class_id_for_type(project_type);
+    let cache_key = format!("cf_categories_{}", class_id);
+    if let Some(cached) = crate::services::cache::read_cached_json::<Vec<CurseForgeCategoryItem>>(
+        data_root,
+        &cache_key,
+        86_400,
+        false,
+    ) {
+        return Ok(cached);
+    }
+
+    let key = require_api_key(api_key)?;
+    let client = api_client();
+    let class_str = class_id.to_string();
+    let res = tokio::time::timeout(
+        std::time::Duration::from_secs(15),
+        client
+            .get(format!("{}/categories", CURSEFORGE_API_BASE))
+            .header("x-api-key", key)
+            .header("Accept", "application/json")
+            .query(&[("gameId", MINECRAFT_GAME_ID), ("classId", class_str.as_str())])
+            .send(),
+    )
+    .await;
+
+    match res {
+        Ok(Ok(resp)) => {
+            if !resp.status().is_success() {
+                let status = resp.status();
+                let err = resp.text().await.unwrap_or_default();
+                if status != reqwest::StatusCode::UNAUTHORIZED
+                    && status != reqwest::StatusCode::FORBIDDEN
+                {
+                    if let Some(stale) = crate::services::cache::read_cached_json::<
+                        Vec<CurseForgeCategoryItem>,
+                    >(data_root, &cache_key, 86_400, true)
+                    {
+                        return Ok(stale);
+                    }
+                }
+                return Err(map_cf_http_error(
+                    status,
+                    &err,
+                    "Failed to load CurseForge categories",
+                ));
+            }
+            let parsed: CfCategoriesResponse = resp.json().await?;
+            let list = filter_and_sort_cf_categories(parsed.data, class_id);
+            crate::services::cache::write_cached_json(data_root, &cache_key, &list);
+            Ok(list)
+        }
+        Ok(Err(e)) => {
+            if let Some(stale) = crate::services::cache::read_cached_json::<
+                Vec<CurseForgeCategoryItem>,
+            >(data_root, &cache_key, 86_400, true)
+            {
+                return Ok(stale);
+            }
+            Err(AppError::from(e))
+        }
+        Err(_) => {
+            if let Some(stale) = crate::services::cache::read_cached_json::<
+                Vec<CurseForgeCategoryItem>,
+            >(data_root, &cache_key, 86_400, true)
+            {
+                return Ok(stale);
+            }
+            Err(AppError::from("CurseForge categories request timed out"))
+        }
+    }
+}
+
 /// Searches CurseForge Core API v1 (`/v1/mods/search`) using the configured `x-api-key`.
 pub async fn search_curseforge(
     api_key: Option<&str>,
@@ -521,6 +693,18 @@ pub async fn search_curseforge(
         if let Some(lid) = params.loaders.iter().find_map(|l| loader_id_from_slug(l)) {
             query_params.push(("modLoaderType", lid.to_string()));
         }
+    }
+
+    let category_ids = parse_curseforge_category_ids(&params.categories);
+    if category_ids.len() == 1 {
+        query_params.push(("categoryId", category_ids[0].to_string()));
+    } else if category_ids.len() > 1 {
+        let joined = category_ids
+            .iter()
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>()
+            .join(",");
+        query_params.push(("categoryIds", joined));
     }
 
     let resp = tokio::time::timeout(
@@ -790,7 +974,14 @@ pub async fn list_curseforge_project_versions(
         ));
     }
 
-    let parsed: CfFilesResponse = resp.json().await?;
+    let mut parsed: CfFilesResponse = resp.json().await?;
+    parsed.data.sort_by(|a, b| {
+        b.file_date
+            .as_deref()
+            .unwrap_or("")
+            .cmp(a.file_date.as_deref().unwrap_or(""))
+            .then_with(|| b.id.cmp(&a.id))
+    });
     Ok(parsed
         .data
         .into_iter()
@@ -829,46 +1020,20 @@ async fn fetch_cf_file_by_id(
     Ok(parsed.data)
 }
 
-async fn fetch_compatible_cf_file(
+async fn query_cf_files(
     client: &reqwest::Client,
     key: &str,
     mod_id: u64,
-    mc_version: &str,
-    loader: &ModLoaderType,
-    is_mod_like: bool,
-) -> AppResult<CfFile> {
+    game_version: Option<&str>,
+    loader_type_id: Option<u32>,
+) -> AppResult<Vec<CfFile>> {
     let url = format!("{}/mods/{}/files", CURSEFORGE_API_BASE, mod_id);
-    let clean_mc = mc_version.trim();
-
-    if !clean_mc.is_empty() {
-        let mut params: Vec<(&str, String)> = vec![
-            ("gameVersion", clean_mc.to_string()),
-            ("pageSize", "20".to_string()),
-        ];
-        if is_mod_like {
-            if let Some(lid) = mod_loader_type_id(loader) {
-                params.push(("modLoaderType", lid.to_string()));
-            }
-        }
-        if let Ok(Ok(resp)) = tokio::time::timeout(
-            std::time::Duration::from_secs(20),
-            client
-                .get(&url)
-                .header("x-api-key", key)
-                .header("Accept", "application/json")
-                .query(&params)
-                .send(),
-        )
-        .await
-        {
-            if resp.status().is_success() {
-                if let Ok(files) = resp.json::<CfFilesResponse>().await {
-                    if let Some(best) = pick_best_cf_file(files.data) {
-                        return Ok(best);
-                    }
-                }
-            }
-        }
+    let mut params: Vec<(&str, String)> = vec![("pageSize", "50".to_string())];
+    if let Some(gv) = game_version.map(str::trim).filter(|s| !s.is_empty()) {
+        params.push(("gameVersion", gv.to_string()));
+    }
+    if let Some(lid) = loader_type_id {
+        params.push(("modLoaderType", lid.to_string()));
     }
 
     let resp = tokio::time::timeout(
@@ -877,7 +1042,7 @@ async fn fetch_compatible_cf_file(
             .get(&url)
             .header("x-api-key", key)
             .header("Accept", "application/json")
-            .query(&[("pageSize", "20")])
+            .query(&params)
             .send(),
     )
     .await
@@ -894,7 +1059,78 @@ async fn fetch_compatible_cf_file(
     }
 
     let parsed: CfFilesResponse = resp.json().await?;
-    pick_best_cf_file(parsed.data).ok_or_else(|| {
+    Ok(parsed.data)
+}
+
+async fn fetch_compatible_cf_file(
+    client: &reqwest::Client,
+    key: &str,
+    mod_id: u64,
+    mc_version: &str,
+    loader: Option<&ModLoaderType>,
+    is_mod_like: bool,
+    is_modpack: bool,
+) -> AppResult<CfFile> {
+    let clean_mc = mc_version.trim();
+    let loader_id = if is_mod_like {
+        loader.and_then(mod_loader_type_id)
+    } else {
+        None
+    };
+
+    if !clean_mc.is_empty() {
+        if let Some(lid) = loader_id {
+            if let Ok(files) = query_cf_files(client, key, mod_id, Some(clean_mc), Some(lid)).await {
+                if let Some(best) =
+                    pick_best_cf_file_for(files, Some(clean_mc), loader, is_modpack)
+                {
+                    return Ok(best);
+                }
+            }
+            // Quilt is largely backwards-compatible with Fabric mods on CurseForge
+            if matches!(loader, Some(ModLoaderType::Quilt)) {
+                if let Ok(files) =
+                    query_cf_files(client, key, mod_id, Some(clean_mc), Some(4)).await
+                {
+                    if let Some(best) =
+                        pick_best_cf_file_for(files, Some(clean_mc), loader, is_modpack)
+                    {
+                        return Ok(best);
+                    }
+                }
+            }
+        }
+
+        if let Ok(files) = query_cf_files(client, key, mod_id, Some(clean_mc), None).await {
+            if let Some(best) = pick_best_cf_file_for(files, Some(clean_mc), loader, is_modpack) {
+                return Ok(best);
+            }
+        }
+
+        if is_mod_like && !is_modpack {
+            return Err(AppError::from(format!(
+                "Không tìm thấy phiên bản khả dụng trên CurseForge cho project '{}' khớp Minecraft {} (hoặc tác giả đã tắt tải qua API bên thứ ba). / No compatible downloadable CurseForge file found for mod '{}' on Minecraft {}.",
+                mod_id, clean_mc, mod_id, clean_mc
+            )));
+        }
+    }
+
+    if let Some(lid) = loader_id {
+        if let Ok(files) = query_cf_files(client, key, mod_id, None, Some(lid)).await {
+            if let Some(best) = pick_best_cf_file_for(files, None, loader, is_modpack) {
+                return Ok(best);
+            }
+        }
+    }
+
+    let files = query_cf_files(client, key, mod_id, None, None).await?;
+    pick_best_cf_file_for(
+        files,
+        (!clean_mc.is_empty()).then_some(clean_mc),
+        loader,
+        is_modpack,
+    )
+    .ok_or_else(|| {
         AppError::from(format!(
             "Không tìm thấy file khả dụng trên CurseForge cho project '{}' (tác giả có thể đã tắt tải qua API bên thứ ba). / No downloadable CurseForge file available for mod '{}'.",
             mod_id, mod_id
@@ -902,7 +1138,30 @@ async fn fetch_compatible_cf_file(
     })
 }
 
-fn pick_best_cf_file(files: Vec<CfFile>) -> Option<CfFile> {
+fn cf_loader_tag(loader: &ModLoaderType) -> Option<&'static str> {
+    match loader {
+        ModLoaderType::Forge => Some("forge"),
+        ModLoaderType::Fabric => Some("fabric"),
+        ModLoaderType::Quilt => Some("quilt"),
+        ModLoaderType::NeoForge => Some("neoforge"),
+        ModLoaderType::Vanilla => None,
+    }
+}
+
+fn is_standard_release_mc(v: &str) -> bool {
+    let clean = v.trim();
+    clean.starts_with("1.") && clean.split('.').all(|seg| seg.chars().all(|c| c.is_ascii_digit()))
+}
+
+fn pick_best_cf_file_for(
+    files: Vec<CfFile>,
+    preferred_mc: Option<&str>,
+    preferred_loader: Option<&ModLoaderType>,
+    is_modpack: bool,
+) -> Option<CfFile> {
+    let target_mc = preferred_mc.map(str::trim).filter(|s| !s.is_empty());
+    let target_loader = preferred_loader.and_then(cf_loader_tag);
+
     files
         .into_iter()
         .filter(|f| {
@@ -911,11 +1170,121 @@ fn pick_best_cf_file(files: Vec<CfFile>) -> Option<CfFile> {
                 .map(|u| !u.trim().is_empty())
                 .unwrap_or(false)
         })
-        .max_by_key(|f| match f.release_type {
-            Some(1) => 30,
-            Some(2) => 20,
-            _ => 10,
+        .enumerate()
+        .max_by(|(idx_a, a), (idx_b, b)| {
+            let score = |f: &CfFile| -> (i32, i32, i32) {
+                let (gvs, ldrs) = f
+                    .game_versions
+                    .as_deref()
+                    .map(split_game_versions_and_loaders)
+                    .unwrap_or_default();
+
+                let mc_score = if let Some(mc) = target_mc {
+                    if gvs.iter().any(|v| v.eq_ignore_ascii_case(mc)) {
+                        2
+                    } else {
+                        0
+                    }
+                } else if gvs.iter().any(|v| is_standard_release_mc(v)) {
+                    1
+                } else {
+                    0
+                };
+
+                let ldr_score = if let Some(tl) = target_loader {
+                    let has_exact = ldrs.iter().any(|l| l == tl);
+                    let has_quilt_compat =
+                        tl == "quilt" && ldrs.iter().any(|l| l == "fabric");
+                    let has_conflict =
+                        !has_exact && !has_quilt_compat && !ldrs.is_empty();
+                    if has_exact {
+                        2
+                    } else if has_quilt_compat {
+                        1
+                    } else if has_conflict {
+                        -2
+                    } else {
+                        0
+                    }
+                } else {
+                    0
+                };
+
+                let archive_score = if is_modpack {
+                    if f.file_name.to_ascii_lowercase().ends_with(".zip") {
+                        1
+                    } else {
+                        0
+                    }
+                } else {
+                    0
+                };
+
+                let release_rank = match f.release_type {
+                    Some(1) => 30,
+                    Some(2) => 20,
+                    _ => 10,
+                };
+
+                (mc_score + ldr_score + archive_score, release_rank, 0)
+            };
+
+            let key_a = (
+                score(a),
+                a.file_date.as_deref().unwrap_or(""),
+                a.id,
+                std::cmp::Reverse(*idx_a),
+            );
+            let key_b = (
+                score(b),
+                b.file_date.as_deref().unwrap_or(""),
+                b.id,
+                std::cmp::Reverse(*idx_b),
+            );
+            key_a.cmp(&key_b)
         })
+        .map(|(_, f)| f)
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn pick_best_cf_file(files: Vec<CfFile>) -> Option<CfFile> {
+    pick_best_cf_file_for(files, None, None, false)
+}
+
+async fn fetch_cf_mods_batch(
+    client: &reqwest::Client,
+    key: &str,
+    mod_ids: &[u64],
+) -> AppResult<Vec<CfMod>> {
+    let mut results = Vec::new();
+    for chunk in mod_ids.chunks(100) {
+        let body = serde_json::json!({ "modIds": chunk });
+        let resp = tokio::time::timeout(
+            std::time::Duration::from_secs(25),
+            client
+                .post(format!("{}/mods", CURSEFORGE_API_BASE))
+                .header("x-api-key", key)
+                .header("Accept", "application/json")
+                .json(&body)
+                .send(),
+        )
+        .await
+        .map_err(|_| AppError::from("CurseForge batch mods request timed out"))??;
+
+        if !resp.status().is_success() {
+            let status = resp.status();
+            let err = resp.text().await.unwrap_or_default();
+            return Err(map_cf_http_error(
+                status,
+                &err,
+                "Failed to fetch CurseForge modpack project metadata",
+            ));
+        }
+
+        let parsed: CfSearchResponse = resp.json().await?;
+        results.extend(parsed.data);
+    }
+    Ok(results)
 }
 
 async fn fetch_cf_files_batch(
@@ -954,10 +1323,35 @@ async fn fetch_cf_files_batch(
     Ok(results)
 }
 
+fn strip_cf_overrides_prefix<'a>(raw_name: &'a str, overrides_dir: &str) -> Option<&'a str> {
+    let trimmed = raw_name.trim_start_matches("./");
+    let clean_overrides = overrides_dir.trim_start_matches("./");
+    for prefix in [clean_overrides, "client-overrides/"] {
+        if prefix.is_empty() {
+            continue;
+        }
+        if trimmed.len() >= prefix.len()
+            && trimmed
+                .get(..prefix.len())
+                .map(|p| p.eq_ignore_ascii_case(prefix))
+                .unwrap_or(false)
+        {
+            return Some(&trimmed[prefix.len()..]);
+        }
+    }
+    None
+}
+
 fn apply_cf_modpack_loader(instance: &mut InstanceConfig, manifest: &CfModpackManifest) {
     let mc_ver = manifest.minecraft.version.trim();
     if !mc_ver.is_empty() {
         instance.mc_version = mc_ver.to_string();
+    }
+    if let Some(ram) = manifest.minecraft.recommended_ram {
+        if ram >= 512 {
+            let clamped = ram.clamp(512, 16384);
+            instance.ram_mb = instance.ram_mb.max(clamped);
+        }
     }
     let chosen_loader = manifest
         .minecraft
@@ -979,11 +1373,14 @@ fn apply_cf_modpack_loader(instance: &mut InstanceConfig, manifest: &CfModpackMa
             if let Some(loader_type) = parsed_kind {
                 instance.loader = loader_type;
                 let clean_ver = ver.trim();
-                if !clean_ver.is_empty() {
-                    instance.loader_version = Some(clean_ver.to_string());
-                }
+                instance.loader_version = (!clean_ver.is_empty()).then(|| clean_ver.to_string());
+                return;
             }
         }
+    }
+    if manifest.minecraft.mod_loaders.is_empty() {
+        instance.loader = ModLoaderType::Vanilla;
+        instance.loader_version = None;
     }
 }
 
@@ -1074,7 +1471,13 @@ async fn install_curseforge_modpack_archive(
         }
         let manifest: CfModpackManifest = serde_json::from_str(&manifest_str)?;
         let overrides_prefix = {
-            let raw = manifest.overrides.as_deref().unwrap_or("overrides").trim().trim_matches('/');
+            let raw = manifest
+                .overrides
+                .as_deref()
+                .unwrap_or("overrides")
+                .trim()
+                .trim_start_matches("./")
+                .trim_matches('/');
             if raw.is_empty() {
                 "overrides/".to_string()
             } else {
@@ -1087,7 +1490,7 @@ async fn install_curseforge_modpack_archive(
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i)?;
             let raw_name = entry.name().replace('\\', "/");
-            let Some(rel_raw) = raw_name.strip_prefix(&overrides_prefix) else {
+            let Some(rel_raw) = strip_cf_overrides_prefix(&raw_name, &overrides_prefix) else {
                 continue;
             };
             let Some(rel) = sanitize_relative_path(rel_raw) else {
@@ -1128,21 +1531,66 @@ async fn install_curseforge_modpack_archive(
 
     apply_cf_modpack_loader(instance, &manifest);
 
-    let file_ids: Vec<u64> = manifest
+    let required_entries: Vec<(u64, u64)> = manifest
         .files
         .iter()
         .filter(|f| f.required.unwrap_or(true))
-        .map(|f| f.file_id)
+        .map(|f| (f.project_id, f.file_id))
         .collect();
+    let file_to_project: std::collections::HashMap<u64, u64> = required_entries
+        .iter()
+        .map(|(pid, fid)| (*fid, *pid))
+        .collect();
+    let file_ids: Vec<u64> = required_entries.iter().map(|(_, fid)| *fid).collect();
 
     if !file_ids.is_empty() {
         let resolved_files = fetch_cf_files_batch(client, key, &file_ids).await?;
+
+        // Look up class_id for non-JAR entries (.zip resourcepacks / shaders referenced in manifest.files)
+        let mut non_jar_project_ids: Vec<u64> = Vec::new();
+        for cf_file in &resolved_files {
+            let lower_name = cf_file.file_name.to_ascii_lowercase();
+            if !lower_name.ends_with(".jar") && !lower_name.ends_with(".litemod") {
+                if let Some(pid) = cf_file
+                    .mod_id
+                    .or_else(|| file_to_project.get(&cf_file.id).copied())
+                {
+                    if !non_jar_project_ids.contains(&pid) {
+                        non_jar_project_ids.push(pid);
+                    }
+                }
+            }
+        }
+        let mut project_classes: std::collections::HashMap<u64, u32> =
+            std::collections::HashMap::new();
+        if !non_jar_project_ids.is_empty() {
+            if let Ok(mods_meta) = fetch_cf_mods_batch(client, key, &non_jar_project_ids).await {
+                for m in mods_meta {
+                    if let Some(cid) = m.class_id {
+                        project_classes.insert(m.id, cid);
+                    }
+                }
+            }
+        }
+
         let mods_dir = mc_dir.join("mods");
+        let resourcepacks_dir = mc_dir.join("resourcepacks");
+        let shaderpacks_dir = mc_dir.join("shaderpacks");
         tokio::fs::create_dir_all(&mods_dir).await?;
 
         let mut download_items = Vec::new();
+        let mut skipped_third_party: Vec<String> = Vec::new();
         for cf_file in resolved_files {
+            let pid = cf_file
+                .mod_id
+                .or_else(|| file_to_project.get(&cf_file.id).copied());
             let Some(raw_url) = cf_file.download_url.as_deref() else {
+                skipped_third_party.push(format!(
+                    "{} (projectID={}, fileID={})",
+                    cf_file.file_name,
+                    pid.unwrap_or(0),
+                    cf_file.id
+                ));
                 continue;
             };
             let Ok(safe_url) = validate_curseforge_download_url(raw_url) else {
@@ -1151,13 +1599,40 @@ async fn install_curseforge_modpack_archive(
             let Ok(safe_name) = sanitize_curseforge_filename(&cf_file.file_name, "mod.jar") else {
                 continue;
             };
-            let dest = mods_dir.join(&safe_name);
+            let target_dir = match pid.and_then(|id| project_classes.get(&id).copied()) {
+                Some(12) => {
+                    tokio::fs::create_dir_all(&resourcepacks_dir).await?;
+                    &resourcepacks_dir
+                }
+                Some(6552) => {
+                    tokio::fs::create_dir_all(&shaderpacks_dir).await?;
+                    &shaderpacks_dir
+                }
+                _ => &mods_dir,
+            };
+            let dest = target_dir.join(&safe_name);
             download_items.push(DownloadItem {
                 url: safe_url,
                 dest,
                 sha1: extract_sha1(&cf_file),
                 size: cf_file.file_length,
             });
+        }
+
+        if !skipped_third_party.is_empty() {
+            eprintln!(
+                "[CurseForge/WARN] Modpack '{}' skipped {} file(s) with 3rd-party distribution disabled: {}",
+                item.title,
+                skipped_third_party.len(),
+                skipped_third_party.join(", ")
+            );
+            let note_path = mc_dir.join("CURSEFORGE_MANUAL_DOWNLOADS.txt");
+            let note_body = format!(
+                "The following files in CurseForge modpack '{}' have 3rd-party API downloads disabled by their authors and must be downloaded manually from CurseForge if needed:\n\n{}\n",
+                item.title,
+                skipped_third_party.join("\n")
+            );
+            let _ = tokio::fs::write(&note_path, note_body).await;
         }
 
         if !download_items.is_empty() {
@@ -1194,6 +1669,33 @@ pub async fn install_curseforge_item(
     item: &ContentItem,
     concurrency: usize,
 ) -> AppResult<InstalledModFile> {
+    let mc_owned = instance.mc_version.clone();
+    let loader_owned = instance.loader.clone();
+    install_curseforge_item_with_filter(
+        app,
+        api_key,
+        data_root,
+        instance,
+        item,
+        concurrency,
+        Some(mc_owned.as_str()),
+        Some(&loader_owned),
+    )
+    .await
+}
+
+pub async fn install_curseforge_item_with_filter(
+    app: Option<&tauri::AppHandle>,
+    api_key: Option<&str>,
+    data_root: &Path,
+    instance: &mut InstanceConfig,
+    item: &ContentItem,
+    concurrency: usize,
+    filter_mc: Option<&str>,
+    filter_loader: Option<&ModLoaderType>,
+) -> AppResult<InstalledModFile> {
+    let filter_mc_owned = filter_mc.map(str::to_string);
+    let filter_loader_owned = filter_loader.cloned();
     Box::pin(async move {
         let key = require_api_key(api_key)?;
         let mod_id = validate_curseforge_numeric_id(&item.id)?;
@@ -1214,9 +1716,10 @@ pub async fn install_curseforge_item(
                 &client,
                 key,
                 mod_id,
-                &instance.mc_version,
-                &instance.loader,
+                filter_mc_owned.as_deref().unwrap_or(""),
+                filter_loader_owned.as_ref(),
                 is_mod_like,
+                is_modpack,
             )
             .await?
         };
@@ -1263,35 +1766,46 @@ pub async fn install_curseforge_item(
 
         if project_type_lower == "mod" {
             if let Some(deps) = &primary_file.dependencies {
+                let mods_dir = mc_dir.join("mods");
+                tokio::fs::create_dir_all(&mods_dir).await?;
                 for dep in deps {
                     if dep.relation_type != 3 || !visited.insert(dep.mod_id) {
                         continue;
                     }
-                    if let Ok(df) = fetch_compatible_cf_file(
+                    match fetch_compatible_cf_file(
                         &client,
                         key,
                         dep.mod_id,
                         &instance.mc_version,
-                        &instance.loader,
+                        Some(&instance.loader),
                         true,
+                        false,
                     )
                     .await
                     {
-                        if let Some(raw_dep_url) = df.download_url.as_deref() {
-                            if let (Ok(dep_url), Ok(dep_name)) = (
-                                validate_curseforge_download_url(raw_dep_url),
-                                sanitize_curseforge_filename(&df.file_name, "dep.jar"),
-                            ) {
-                                let dep_dest = mc_dir.join("mods").join(&dep_name);
-                                if !dep_dest.exists() {
-                                    downloads.push(DownloadItem {
-                                        url: dep_url,
-                                        dest: dep_dest,
-                                        sha1: extract_sha1(&df),
-                                        size: df.file_length,
-                                    });
+                        Ok(df) => {
+                            if let Some(raw_dep_url) = df.download_url.as_deref() {
+                                if let (Ok(dep_url), Ok(dep_name)) = (
+                                    validate_curseforge_download_url(raw_dep_url),
+                                    sanitize_curseforge_filename(&df.file_name, "dep.jar"),
+                                ) {
+                                    let dep_dest = mods_dir.join(&dep_name);
+                                    if !dep_dest.exists() {
+                                        downloads.push(DownloadItem {
+                                            url: dep_url,
+                                            dest: dep_dest,
+                                            sha1: extract_sha1(&df),
+                                            size: df.file_length,
+                                        });
+                                    }
                                 }
                             }
+                        }
+                        Err(e) => {
+                            eprintln!(
+                                "[CurseForge/WARN] Failed to resolve required dependency {} for '{}': {}",
+                                dep.mod_id, item.title, e
+                            );
                         }
                     }
                 }
@@ -1422,5 +1936,155 @@ mod tests {
         let (versions, loaders) = split_game_versions_and_loaders(&raw);
         assert_eq!(versions, vec!["1.21.1".to_string(), "1.20.1".to_string()]);
         assert_eq!(loaders, vec!["neoforge".to_string(), "fabric".to_string()]);
+    }
+
+    #[test]
+    fn test_parse_curseforge_category_ids_dedups_and_caps_at_ten() {
+        let input: Vec<String> = vec![
+            "412", "invalid", "0", "419", "412", "422", "406", "420",
+            "421", "424", "434", "435", "436", "411",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect();
+        let parsed = parse_curseforge_category_ids(&input);
+        assert_eq!(parsed, vec![412, 419, 422, 406, 420, 421, 424, 434, 435, 436]);
+    }
+
+    #[test]
+    fn test_filter_and_sort_cf_categories() {
+        let raw = vec![
+            CfCategory {
+                id: Some(6),
+                name: "Mods".to_string(),
+                slug: Some("mc-mods".to_string()),
+                class_id: Some(6),
+                is_class: Some(true),
+                display_index: Some(0),
+            },
+            CfCategory {
+                id: Some(412),
+                name: "Technology".to_string(),
+                slug: Some("technology".to_string()),
+                class_id: Some(6),
+                is_class: Some(false),
+                display_index: Some(2),
+            },
+            CfCategory {
+                id: Some(419),
+                name: "Magic".to_string(),
+                slug: Some("magic".to_string()),
+                class_id: Some(6),
+                is_class: Some(false),
+                display_index: Some(1),
+            },
+            CfCategory {
+                id: Some(4472),
+                name: "Tech Modpack".to_string(),
+                slug: Some("tech".to_string()),
+                class_id: Some(4471),
+                is_class: Some(false),
+                display_index: Some(1),
+            },
+        ];
+        let filtered = filter_and_sort_cf_categories(raw, 6);
+        assert_eq!(filtered.len(), 2);
+        assert_eq!(filtered[0].id, 419);
+        assert_eq!(filtered[1].id, 412);
+    }
+
+    #[test]
+    fn test_pick_best_cf_file_prefers_newest_release() {
+        let older = CfFile {
+            id: 5000,
+            file_name: "modpack-1.0.zip".to_string(),
+            release_type: Some(1),
+            file_date: Some("2024-05-01T00:00:00Z".to_string()),
+            download_url: Some("https://edge.forgecdn.net/files/5000/1/modpack-1.0.zip".to_string()),
+            game_versions: Some(vec!["1.20.1".to_string(), "Forge".to_string()]),
+            ..Default::default()
+        };
+        let newer = CfFile {
+            id: 6200,
+            file_name: "modpack-2.0.zip".to_string(),
+            release_type: Some(1),
+            file_date: Some("2025-10-12T18:30:00Z".to_string()),
+            download_url: Some("https://edge.forgecdn.net/files/6200/1/modpack-2.0.zip".to_string()),
+            game_versions: Some(vec!["1.21.1".to_string(), "NeoForge".to_string()]),
+            ..Default::default()
+        };
+        let newest_no_url = CfFile {
+            id: 6300,
+            file_name: "modpack-2.1.zip".to_string(),
+            release_type: Some(1),
+            file_date: Some("2025-11-01T00:00:00Z".to_string()),
+            download_url: None,
+            game_versions: Some(vec!["1.21.1".to_string(), "NeoForge".to_string()]),
+            ..Default::default()
+        };
+
+        let picked = pick_best_cf_file(vec![newest_no_url, newer.clone(), older.clone()])
+            .expect("should pick newer downloadable release");
+        assert_eq!(picked.id, 6200);
+
+        let picked_reversed = pick_best_cf_file(vec![older, newer])
+            .expect("should pick newer regardless of list order");
+        assert_eq!(picked_reversed.id, 6200);
+    }
+
+    #[test]
+    fn test_apply_cf_modpack_loader_sets_recommended_ram() {
+        let mut instance = InstanceConfig {
+            id: "inst-1".to_string(),
+            name: "Pack".to_string(),
+            mc_version: String::new(),
+            loader: ModLoaderType::Vanilla,
+            loader_version: None,
+            icon: None,
+            java_path: None,
+            ram_mb: 2048,
+            jvm_preset: crate::models::instance::JvmPreset::Standard,
+            custom_jvm_args: vec![],
+            resolution_width: 1280,
+            resolution_height: 720,
+            last_played: None,
+            play_time_seconds: 0,
+            created_at: String::new(),
+            perf_config: crate::models::performance::InstancePerfConfig::default(),
+        };
+        let manifest = CfModpackManifest {
+            minecraft: CfModpackMinecraft {
+                version: "1.21.1".to_string(),
+                mod_loaders: vec![CfModpackLoader {
+                    id: "neoforge-21.1.77".to_string(),
+                    primary: true,
+                }],
+                recommended_ram: Some(6144),
+            },
+            overrides: Some("overrides".to_string()),
+            files: vec![],
+        };
+        apply_cf_modpack_loader(&mut instance, &manifest);
+        assert_eq!(instance.mc_version, "1.21.1");
+        assert_eq!(instance.loader, ModLoaderType::NeoForge);
+        assert_eq!(instance.loader_version.as_deref(), Some("21.1.77"));
+        assert_eq!(instance.ram_mb, 6144);
+    }
+
+    #[test]
+    fn test_strip_cf_overrides_prefix_and_url_spaces() {
+        assert_eq!(
+            strip_cf_overrides_prefix("./Overrides/config/jei.toml", "overrides/"),
+            Some("config/jei.toml")
+        );
+        assert_eq!(
+            strip_cf_overrides_prefix("client-overrides/options.txt", "overrides/"),
+            Some("options.txt")
+        );
+        assert!(strip_cf_overrides_prefix("manifest.json", "overrides/").is_none());
+        assert_eq!(
+            validate_curseforge_download_url("https://edge.forgecdn.net/files/2234/Mod 1.7.10.jar").unwrap(),
+            "https://edge.forgecdn.net/files/2234/Mod%201.7.10.jar"
+        );
     }
 }

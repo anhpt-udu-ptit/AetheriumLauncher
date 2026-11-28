@@ -588,6 +588,18 @@ pub(crate) fn copy_zip_entry_with_ratio_guard<R: io::Read, W: io::Write>(
     Ok(entry_extracted)
 }
 
+fn strip_overrides_prefix(raw_name: &str) -> Option<&str> {
+    let trimmed = raw_name.trim_start_matches("./");
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("overrides/") {
+        Some(&trimmed["overrides/".len()..])
+    } else if lower.starts_with("client-overrides/") {
+        Some(&trimmed["client-overrides/".len()..])
+    } else {
+        None
+    }
+}
+
 /// Imports a `.mrpack` (Modrinth Modpack archive): reads `modrinth.index.json`, updates
 /// the instance's MC version & loader metadata, downloads all client mods/assets with fallback mirrors,
 /// and extracts `overrides/` & `client-overrides/`.
@@ -633,17 +645,11 @@ pub async fn import_mrpack(
 
             let mut total_compressed: u64 = 0;
             let mut total_extracted: u64 = 0;
-            // Extract `overrides/` and `client-overrides/`
+            // Extract `overrides/` and `client-overrides/` (supports `./` prefix and mixed casing)
             for i in 0..archive.len() {
                 let mut entry = archive.by_index(i)?;
                 let raw_name = entry.name().replace('\\', "/");
-                let rel_str = if let Some(r) = raw_name.strip_prefix("overrides/") {
-                    Some(r)
-                } else {
-                    raw_name.strip_prefix("client-overrides/")
-                };
-
-                let Some(rel_raw) = rel_str else {
+                let Some(rel_raw) = strip_overrides_prefix(&raw_name) else {
                     continue;
                 };
                 let Some(rel) = sanitize_relative_path(rel_raw) else {
@@ -1055,5 +1061,23 @@ mod tests {
         )
         .expect_err("zip-bomb should be blocked by compression ratio guard");
         assert!(err.to_string().contains("Suspected zip-bomb"));
+    }
+
+    #[test]
+    fn test_strip_overrides_prefix_handles_case_and_dot_slash() {
+        assert_eq!(
+            strip_overrides_prefix("overrides/config/sodium-options.json"),
+            Some("config/sodium-options.json")
+        );
+        assert_eq!(
+            strip_overrides_prefix("./Overrides/defaultconfigs/common.toml"),
+            Some("defaultconfigs/common.toml")
+        );
+        assert_eq!(
+            strip_overrides_prefix("client-overrides/options.txt"),
+            Some("options.txt")
+        );
+        assert!(strip_overrides_prefix("modrinth.index.json").is_none());
+        assert!(strip_overrides_prefix("server-overrides/config/server.properties").is_none());
     }
 }

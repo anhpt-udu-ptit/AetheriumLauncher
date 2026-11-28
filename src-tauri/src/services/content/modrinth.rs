@@ -63,6 +63,8 @@ struct ModrinthVersion {
     #[allow(dead_code)]
     version_number: Option<String>,
     #[serde(default)]
+    date_published: Option<String>,
+    #[serde(default)]
     version_type: Option<String>,
     #[serde(default)]
     game_versions: Vec<String>,
@@ -554,55 +556,72 @@ fn select_best_version(
         return None;
     }
 
-    candidates.into_iter().max_by_key(|v| {
-        let mut score: i32 = 0;
+    candidates
+        .into_iter()
+        .enumerate()
+        .max_by(|(idx_a, a), (idx_b, b)| {
+            let score = |v: &ModrinthVersion| -> i32 {
+                let mut s: i32 = 0;
 
-        if let Some(loader) = preferred_loader {
-            let l_lower = loader.to_ascii_lowercase();
-            let has_loader = v.loaders.iter().any(|x| x.eq_ignore_ascii_case(&l_lower));
-            if has_loader {
-                score += 100;
-            }
-            if let Some(primary) = pick_primary_file(v, is_modpack) {
-                let fname = primary.filename.to_ascii_lowercase();
-                if fname.contains(&l_lower) {
-                    score += 40;
+                if let Some(loader) = preferred_loader {
+                    let l_lower = loader.to_ascii_lowercase();
+                    let has_loader = v.loaders.iter().any(|x| x.eq_ignore_ascii_case(&l_lower));
+                    if has_loader {
+                        s += 100;
+                    }
+                    if let Some(primary) = pick_primary_file(v, is_modpack) {
+                        let fname = primary.filename.to_ascii_lowercase();
+                        if fname.contains(&l_lower) {
+                            s += 40;
+                        }
+                        // Guard against projects that tag both "fabric" and "neoforge" on a single file
+                        let conflicting = ["neoforge", "forge", "quilt", "fabric"]
+                            .iter()
+                            .any(|other| *other != l_lower && fname.contains(other));
+                        if conflicting && !fname.contains(&l_lower) {
+                            s -= 60;
+                        }
+                    }
                 }
-                // Guard against projects that tag both "fabric" and "neoforge" on a single file
-                let conflicting = ["neoforge", "forge", "quilt", "fabric"]
-                    .iter()
-                    .any(|other| *other != l_lower && fname.contains(other));
-                if conflicting && !fname.contains(&l_lower) {
-                    score -= 60;
+
+                if v.version_type.as_deref() == Some("release") {
+                    s += 30;
+                } else if v.version_type.as_deref() == Some("beta") {
+                    s += 10;
                 }
-            }
-        }
 
-        if v.version_type.as_deref() == Some("release") {
-            score += 30;
-        } else if v.version_type.as_deref() == Some("beta") {
-            score += 10;
-        }
+                // When no specific MC version was matched/requested, prefer stable 1.x releases over April Fools snapshots like 26.3
+                if !strict_mc_version
+                    && v.game_versions
+                        .iter()
+                        .any(|gv| is_standard_release_mc_version(gv))
+                {
+                    s += 50;
+                }
 
-        // When no specific MC version was matched/requested, prefer stable 1.x releases over April Fools snapshots like 26.3
-        if !strict_mc_version {
-            if v.game_versions
-                .iter()
-                .any(|gv| is_standard_release_mc_version(gv))
-            {
-                score += 50;
-            }
-        }
+                s
+            };
 
-        score
-    })
+            let key_a = (
+                score(a),
+                a.date_published.as_deref().unwrap_or(""),
+                std::cmp::Reverse(*idx_a),
+            );
+            let key_b = (
+                score(b),
+                b.date_published.as_deref().unwrap_or(""),
+                std::cmp::Reverse(*idx_b),
+            );
+            key_a.cmp(&key_b)
+        })
+        .map(|(_, v)| v)
 }
 
 async fn fetch_compatible_version(
     client: &reqwest::Client,
     project_id: &str,
     mc_version: &str,
-    loader: &ModLoaderType,
+    loader: Option<&ModLoaderType>,
     is_mod_like: bool,
     is_modpack: bool,
 ) -> AppResult<ModrinthVersion> {
@@ -610,7 +629,7 @@ async fn fetch_compatible_version(
     let url = format!("{}/project/{}/version", MODRINTH_API_BASE, safe_project_id);
     let clean_mc = mc_version.trim();
     let loader_opt = if is_mod_like {
-        loader_slug(loader)
+        loader.and_then(loader_slug)
     } else {
         None
     };
@@ -669,6 +688,13 @@ async fn fetch_compatible_version(
                 }
             }
         }
+
+        if is_mod_like && !is_modpack {
+            return Err(AppError::from(format!(
+                "Modrinth project '{}' has no downloadable version matching Minecraft {}",
+                project_id, clean_mc
+            )));
+        }
     }
 
     // 3. Filter only by loaders (important when browsing modpacks across any MC version)
@@ -697,7 +723,7 @@ async fn fetch_compatible_version(
         }
     }
 
-    // 4. Fallback: fetch project versions without filter and pick the best release
+    // 4. Fallback: fetch project versions without filter and pick the newest release
     let resp = tokio::time::timeout(
         std::time::Duration::from_secs(30),
         client.get(&url).send(),
@@ -813,6 +839,31 @@ pub async fn install_modrinth_item(
     item: &ContentItem,
     concurrency: usize,
 ) -> AppResult<InstalledModFile> {
+    let mc_owned = instance.mc_version.clone();
+    let loader_owned = instance.loader.clone();
+    install_modrinth_item_with_filter(
+        app,
+        data_root,
+        instance,
+        item,
+        concurrency,
+        Some(mc_owned.as_str()),
+        Some(&loader_owned),
+    )
+    .await
+}
+
+pub async fn install_modrinth_item_with_filter(
+    app: Option<&tauri::AppHandle>,
+    data_root: &Path,
+    instance: &mut InstanceConfig,
+    item: &ContentItem,
+    concurrency: usize,
+    filter_mc: Option<&str>,
+    filter_loader: Option<&ModLoaderType>,
+) -> AppResult<InstalledModFile> {
+    let filter_mc_owned = filter_mc.map(str::to_string);
+    let filter_loader_owned = filter_loader.cloned();
     Box::pin(async move {
         let client = api_client();
         let project_type_lower = item.project_type.trim().to_ascii_lowercase();
@@ -830,8 +881,8 @@ pub async fn install_modrinth_item(
     } else if let Ok(v) = fetch_compatible_version(
         &client,
         &item.id,
-        &instance.mc_version,
-        &instance.loader,
+        filter_mc_owned.as_deref().unwrap_or(""),
+        filter_loader_owned.as_ref(),
         is_mod_like,
         is_modpack,
     )
@@ -967,7 +1018,7 @@ pub async fn install_modrinth_item(
                     &client,
                     pid,
                     &instance.mc_version,
-                    &instance.loader,
+                    Some(&instance.loader),
                     true,
                     false,
                 )
@@ -1379,6 +1430,7 @@ mod tests {
             id: "v263".to_string(),
             project_id: None,
             version_number: Some("15.0.0-beta.4".to_string()),
+            date_published: Some("2026-04-01T00:00:00Z".to_string()),
             version_type: Some("beta".to_string()),
             game_versions: vec!["26.3".to_string()],
             loaders: vec!["fabric".to_string()],
@@ -1401,6 +1453,7 @@ mod tests {
             id: "v1214".to_string(),
             project_id: None,
             version_number: Some("8.2.0".to_string()),
+            date_published: Some("2025-02-01T00:00:00Z".to_string()),
             version_type: Some("release".to_string()),
             game_versions: vec!["1.21.4".to_string()],
             loaders: vec!["fabric".to_string()],
@@ -1422,6 +1475,59 @@ mod tests {
         )
         .expect("should pick version");
         assert_eq!(picked.id, "v1214");
+    }
+
+    #[test]
+    fn test_select_best_version_prefers_newest_date_on_tie() {
+        let older_release = ModrinthVersion {
+            id: "old".to_string(),
+            project_id: None,
+            version_number: Some("1.0.0".to_string()),
+            date_published: Some("2024-06-01T10:00:00Z".to_string()),
+            version_type: Some("release".to_string()),
+            game_versions: vec!["1.21.1".to_string()],
+            loaders: vec!["fabric".to_string()],
+            files: vec![ModrinthFile {
+                hashes: ModrinthFileHashes::default(),
+                url: "https://example.com/pack-1.0.0.mrpack".to_string(),
+                filename: "pack-1.0.0.mrpack".to_string(),
+                primary: Some(true),
+                size: Some(1000),
+            }],
+            dependencies: None,
+        };
+        let newest_release = ModrinthVersion {
+            id: "newest".to_string(),
+            project_id: None,
+            version_number: Some("2.0.0".to_string()),
+            date_published: Some("2025-11-15T12:00:00Z".to_string()),
+            version_type: Some("release".to_string()),
+            game_versions: vec!["1.21.4".to_string()],
+            loaders: vec!["fabric".to_string()],
+            files: vec![ModrinthFile {
+                hashes: ModrinthFileHashes::default(),
+                url: "https://example.com/pack-2.0.0.mrpack".to_string(),
+                filename: "pack-2.0.0.mrpack".to_string(),
+                primary: Some(true),
+                size: Some(1000),
+            }],
+            dependencies: None,
+        };
+
+        // Regardless of list order (Modrinth newest-first or reverse), newest release must win
+        let picked_first = select_best_version(
+            vec![newest_release.clone(), older_release.clone()],
+            None,
+            false,
+            true,
+        )
+        .expect("should pick version");
+        assert_eq!(picked_first.id, "newest");
+
+        let picked_second =
+            select_best_version(vec![older_release, newest_release], None, false, true)
+                .expect("should pick version");
+        assert_eq!(picked_second.id, "newest");
     }
 
     #[test]
