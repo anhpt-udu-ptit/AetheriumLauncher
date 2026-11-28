@@ -70,6 +70,67 @@ impl Default for LaunchRuntimeOptions {
     }
 }
 
+fn is_valid_java_binary(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        name.eq_ignore_ascii_case("java.exe") || name.eq_ignore_ascii_case("javaw.exe")
+    }
+    #[cfg(not(windows))]
+    {
+        name == "java" || name == "javaw"
+    }
+}
+
+/// Normalizes a user-provided Java path, recovering gracefully if the user selected
+/// a JDK root folder or the `release` metadata file instead of `bin/javaw.exe`.
+pub(crate) fn normalize_custom_java_path(raw: &Path) -> Option<PathBuf> {
+    if is_valid_java_binary(raw) {
+        return Some(raw.to_path_buf());
+    }
+
+    let base_dir = if raw.is_dir() {
+        Some(raw)
+    } else if raw
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("release"))
+    {
+        raw.parent()
+    } else {
+        None
+    };
+
+    if let Some(home) = base_dir {
+        #[cfg(windows)]
+        let candidates = [
+            home.join("bin").join("javaw.exe"),
+            home.join("bin").join("java.exe"),
+            home.join("javaw.exe"),
+            home.join("java.exe"),
+        ];
+        #[cfg(not(windows))]
+        let candidates = [
+            home.join("bin").join("javaw"),
+            home.join("bin").join("java"),
+            home.join("javaw"),
+            home.join("java"),
+        ];
+        for cand in candidates {
+            if is_valid_java_binary(&cand) {
+                return Some(cand);
+            }
+        }
+    }
+
+    None
+}
+
 fn resolve_console_java(java_path: &Path) -> PathBuf {
     if java_path
         .file_name()
@@ -86,6 +147,169 @@ fn resolve_console_java(java_path: &Path) -> PathBuf {
     java_path.to_path_buf()
 }
 
+fn has_lwjgl3ify_mod(game_dir: &Path) -> bool {
+    if game_dir
+        .join("config")
+        .join("lwjgl3ify-relauncher.json")
+        .is_file()
+    {
+        return true;
+    }
+    let mods_dir = game_dir.join("mods");
+    let Ok(entries) = std::fs::read_dir(mods_dir) else {
+        return false;
+    };
+    entries.flatten().any(|entry| {
+        let path = entry.path();
+        path.is_file()
+            && entry
+                .file_name()
+                .to_str()
+                .map(|n| n.to_ascii_lowercase())
+                .is_some_and(|lower| lower.contains("lwjgl3ify") && lower.ends_with(".jar"))
+    })
+}
+
+/// Repairs or initializes `.minecraft/config/lwjgl3ify-relauncher.json` so `lwjgl3ify`
+/// never executes a non-executable file (such as `.../release`) or Java <= 8.
+pub(crate) fn repair_lwjgl3ify_relauncher_config<F>(
+    config_path: &Path,
+    preferred_java_exe: &Path,
+    ram_mb: u32,
+    is_valid_java17_plus: F,
+) -> AppResult<()>
+where
+    F: Fn(&Path) -> bool,
+{
+    let preferred_str = preferred_java_exe.to_string_lossy().to_string();
+    let mut obj = if config_path.is_file() {
+        std::fs::read_to_string(config_path)
+            .ok()
+            .and_then(|raw| serde_json::from_str::<serde_json::Map<String, Value>>(&raw).ok())
+            .unwrap_or_default()
+    } else {
+        serde_json::Map::new()
+    };
+
+    let existing_list: Vec<String> = obj
+        .get("javaInstallationsCache")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(|s| s.trim().to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let prev_index = obj
+        .get("javaInstallation")
+        .and_then(|v| v.as_u64())
+        .map(|n| n as usize);
+    let prev_selected = prev_index.and_then(|idx| existing_list.get(idx)).cloned();
+
+    let mut cleaned: Vec<String> = Vec::new();
+    for cand in existing_list {
+        let p = Path::new(&cand);
+        if is_valid_java_binary(p) && is_valid_java17_plus(p) {
+            if !cleaned.iter().any(|x| x.eq_ignore_ascii_case(&cand)) {
+                cleaned.push(cand);
+            }
+        }
+    }
+
+    if !cleaned.iter().any(|x| x.eq_ignore_ascii_case(&preferred_str)) {
+        cleaned.insert(0, preferred_str.clone());
+    }
+
+    let selected_idx = prev_selected
+        .as_deref()
+        .and_then(|prev| cleaned.iter().position(|x| x.eq_ignore_ascii_case(prev)))
+        .unwrap_or_else(|| {
+            cleaned
+                .iter()
+                .position(|x| x.eq_ignore_ascii_case(&preferred_str))
+                .unwrap_or(0)
+        });
+
+    obj.insert(
+        "javaInstallationsCache".to_string(),
+        Value::Array(cleaned.into_iter().map(Value::String).collect()),
+    );
+    obj.insert(
+        "javaInstallation".to_string(),
+        Value::Number(serde_json::Number::from(selected_idx as u64)),
+    );
+    if !obj.contains_key("minMemoryMB") {
+        obj.insert(
+            "minMemoryMB".to_string(),
+            Value::Number(serde_json::Number::from(512u64)),
+        );
+    }
+    if obj
+        .get("maxMemoryMB")
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0)
+        < 512
+    {
+        obj.insert(
+            "maxMemoryMB".to_string(),
+            Value::Number(serde_json::Number::from(ram_mb.max(512) as u64)),
+        );
+    }
+
+    if let Some(parent) = config_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let tmp_path = config_path.with_extension("json.tmp");
+    std::fs::write(&tmp_path, serde_json::to_string_pretty(&Value::Object(obj))?)?;
+    std::fs::rename(&tmp_path, config_path)?;
+    Ok(())
+}
+
+async fn prepare_lwjgl3ify_relauncher_if_needed<L: Fn(&str)>(
+    data_root: &Path,
+    game_dir: &Path,
+    instance: &InstanceConfig,
+    preferred_vendor: JavaVendorSource,
+    emit_log: &L,
+) -> AppResult<()> {
+    if !has_lwjgl3ify_mod(game_dir) {
+        return Ok(());
+    }
+
+    let installed = scan_all_java(data_root);
+    let picked = installed
+        .iter()
+        .find(|j| j.major_version == 17 && is_valid_java_binary(Path::new(&j.path)))
+        .or_else(|| {
+            installed
+                .iter()
+                .find(|j| j.major_version >= 17 && is_valid_java_binary(Path::new(&j.path)))
+        })
+        .cloned();
+
+    let java17_bin = match picked {
+        Some(j) => resolve_console_java(Path::new(&j.path)),
+        None => {
+            emit_log("[MC-Launcher] lwjgl3ify detected on legacy Forge — installing managed Java 17...");
+            let downloaded = download_jre_for_vendor(data_root, 17, preferred_vendor).await?;
+            resolve_console_java(Path::new(&downloaded.path))
+        }
+    };
+
+    let config_path = game_dir.join("config").join("lwjgl3ify-relauncher.json");
+    repair_lwjgl3ify_relauncher_config(&config_path, &java17_bin, instance.ram_mb, |p| {
+        crate::services::java::detector::inspect_java_executable(p, false)
+            .is_some_and(|info| info.major_version >= 17)
+    })?;
+
+    emit_log(&format!(
+        "[MC-Launcher] lwjgl3ify relauncher configured -> {}",
+        java17_bin.display()
+    ));
+    Ok(())
+}
+
 async fn resolve_java_runtime(
     data_root: &Path,
     instance: &InstanceConfig,
@@ -95,8 +319,7 @@ async fn resolve_java_runtime(
     let installed = scan_all_java(data_root);
 
     if let Some(ref custom_path) = instance.java_path {
-        let p = PathBuf::from(custom_path.trim());
-        if p.is_file() {
+        if let Some(p) = normalize_custom_java_path(Path::new(custom_path.trim())) {
             let matched = installed.iter().find(|j| {
                 Path::new(&j.path)
                     .parent()
@@ -753,6 +976,15 @@ pub async fn prepare_and_launch_instance(
     for sub in ["mods", "saves", "resourcepacks", "shaderpacks", "screenshots"] {
         tokio::fs::create_dir_all(game_dir.join(sub)).await?;
     }
+
+    prepare_lwjgl3ify_relauncher_if_needed(
+        data_root,
+        &game_dir,
+        instance,
+        runtime_opts.preferred_java_vendor,
+        &emit_log,
+    )
+    .await?;
 
     let chain = load_version_chain(&shared_dir, &version_id)?;
     let sep = if cfg!(windows) { ";" } else { ":" };
@@ -1459,6 +1691,75 @@ mod tests {
         assert_eq!(std::fs::read(natives_dir.join("lwjgl.dll")).unwrap(), b"LEGACY_X64_DLL");
         assert!(cp.iter().any(|p| p.ends_with("lwjgl-3.2.2.jar")));
         assert!(!cp.iter().any(|p| p.ends_with("natives-windows.jar")));
+
+        let _ = std::fs::remove_dir_all(&temp_root);
+    }
+
+    #[test]
+    fn test_normalize_custom_java_path_recovers_from_release_file() {
+        let temp_root = std::env::temp_dir().join(format!(
+            "aetherium_java_norm_{}",
+            uuid::Uuid::new_v4()
+        ));
+        let bin_dir = temp_root.join("java-17").join("bin");
+        std::fs::create_dir_all(&bin_dir).unwrap();
+        let release_file = temp_root.join("java-17").join("release");
+        std::fs::write(&release_file, "JAVA_VERSION=\"17.0.13\"").unwrap();
+        #[cfg(windows)]
+        let expected_bin = bin_dir.join("javaw.exe");
+        #[cfg(not(windows))]
+        let expected_bin = bin_dir.join("javaw");
+        std::fs::write(&expected_bin, b"MOCK_EXE").unwrap();
+
+        assert_eq!(normalize_custom_java_path(&release_file), Some(expected_bin.clone()));
+        assert_eq!(normalize_custom_java_path(&temp_root.join("java-17")), Some(expected_bin));
+
+        let bad_txt = temp_root.join("notes.txt");
+        std::fs::write(&bad_txt, b"not java").unwrap();
+        assert!(normalize_custom_java_path(&bad_txt).is_none());
+
+        let _ = std::fs::remove_dir_all(&temp_root);
+    }
+
+    #[test]
+    fn test_repair_lwjgl3ify_relauncher_config_replaces_release_and_old_java() {
+        let temp_root = std::env::temp_dir().join(format!(
+            "aetherium_lwjgl3ify_cfg_{}",
+            uuid::Uuid::new_v4()
+        ));
+        let j17_bin_dir = temp_root.join("java-17").join("bin");
+        std::fs::create_dir_all(&j17_bin_dir).unwrap();
+        #[cfg(windows)]
+        let j17_exe = j17_bin_dir.join("java.exe");
+        #[cfg(not(windows))]
+        let j17_exe = j17_bin_dir.join("java");
+        std::fs::write(&j17_exe, b"MOCK_JAVA17").unwrap();
+
+        let release_file = temp_root.join("java-17").join("release");
+        std::fs::write(&release_file, "JAVA_VERSION=\"17.0.13\"").unwrap();
+
+        let cfg_path = temp_root.join("config").join("lwjgl3ify-relauncher.json");
+        std::fs::create_dir_all(cfg_path.parent().unwrap()).unwrap();
+        std::fs::write(
+            &cfg_path,
+            serde_json::to_string_pretty(&json!({
+                "javaInstallationsCache": [release_file.to_string_lossy()],
+                "javaInstallation": 0,
+                "maxMemoryMB": 7168
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+
+        repair_lwjgl3ify_relauncher_config(&cfg_path, &j17_exe, 4096, |p| p == j17_exe).unwrap();
+
+        let repaired: Value =
+            serde_json::from_str(&std::fs::read_to_string(&cfg_path).unwrap()).unwrap();
+        let cache = repaired["javaInstallationsCache"].as_array().unwrap();
+        assert_eq!(cache.len(), 1);
+        assert_eq!(cache[0].as_str().unwrap(), j17_exe.to_string_lossy());
+        assert_eq!(repaired["javaInstallation"].as_u64(), Some(0));
+        assert_eq!(repaired["maxMemoryMB"].as_u64(), Some(7168));
 
         let _ = std::fs::remove_dir_all(&temp_root);
     }

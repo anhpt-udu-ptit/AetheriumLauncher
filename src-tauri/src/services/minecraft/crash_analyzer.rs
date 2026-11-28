@@ -200,6 +200,42 @@ pub fn analyze_crash_log(
         };
     }
 
+    // 4.6 Invalid Java executable / Win32 CreateProcess error=193 (e.g. pointing to JDK `release` file)
+    if lower.contains("createprocess error=193")
+        || lower.contains("not a valid win32 application")
+    {
+        let is_lwjgl3ify = lower.contains("lwjgl3ify") || lower.contains("relauncher");
+        return CrashAnalysisReport {
+            error_code: exit_code,
+            category: "JAVA_EXECUTABLE_INVALID".to_string(),
+            summary_vi: if is_lwjgl3ify {
+                "lwjgl3ify Relauncher đang trỏ nhầm tới tệp không phải file chạy Java (ví dụ tệp `release` thay vì `bin\\java.exe`).".to_string()
+            } else {
+                "Đường dẫn Java thực thi không hợp lệ (CreateProcess error=193, không phải file .exe hợp lệ trên Windows).".to_string()
+            },
+            summary_en: if is_lwjgl3ify {
+                "lwjgl3ify Relauncher is configured with a non-executable Java path (such as the `release` metadata file instead of `bin\\java.exe`).".to_string()
+            } else {
+                "Configured Java path is not a valid Windows executable (CreateProcess error=193).".to_string()
+            },
+            causes: vec![
+                "CreateProcess error=193 (%1 is not a valid Win32 application)".to_string(),
+                if is_lwjgl3ify {
+                    "config/lwjgl3ify-relauncher.json points to a non-executable file like `release` instead of `bin\\java.exe`".to_string()
+                } else {
+                    "Custom java_path points to a text/metadata file or corrupted binary instead of javaw.exe/java.exe".to_string()
+                },
+            ],
+            recommendations: vec![
+                "Nhấn CHƠI lại — Launcher sẽ tự động sửa `config/lwjgl3ify-relauncher.json` sang `bin\\java.exe` (Java 17+) / Press PLAY again so Launcher auto-repairs the Java executable path.".to_string(),
+                "Đảm bảo đường dẫn Java trỏ tới `bin\\javaw.exe` hoặc `bin\\java.exe`, không chọn tệp `release` / Ensure Java path ends with `bin\\java.exe` or `bin\\javaw.exe`.".to_string(),
+            ],
+            offending_mods,
+            raw_excerpt,
+            is_jvm_or_early_crash: false,
+        };
+    }
+
     // 5. LWJGL / OpenGL / GPU driver crash
     if lower.contains("glfw error")
         || lower.contains("pixel format not accelerated")
@@ -440,5 +476,16 @@ mod tests {
         let report = analyze_crash_log(1, &logs, &PathBuf::from("nonexistent"));
         assert_eq!(report.category, "NATIVE_LIBRARY_ERROR");
         assert!(!report.is_jvm_or_early_crash);
+    }
+
+    #[test]
+    fn test_createprocess_193_invalid_java_binary_detection() {
+        let logs = vec![
+            "[15:56:41] [main/INFO] [Lwjgl3ify/Relauncher/]: Starting relaunched process".to_string(),
+            "java.io.IOException: Cannot run program \"C:\\mc\\shared\\runtimes\\java-17\\release\": CreateProcess error=193, %1 is not a valid Win32 application".to_string(),
+        ];
+        let report = analyze_crash_log(1, &logs, &PathBuf::from("nonexistent"));
+        assert_eq!(report.category, "JAVA_EXECUTABLE_INVALID");
+        assert!(report.summary_vi.contains("lwjgl3ify"));
     }
 }
