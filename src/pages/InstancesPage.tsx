@@ -4,13 +4,16 @@ import {
   Archive,
   Camera,
   Check,
+  CheckCircle2,
   Copy,
+  Database,
   Download,
   FolderOpen,
   Gamepad2,
   Globe,
   HardDrive,
   Image as ImageIcon,
+  Languages,
   Layers,
   Package,
   Pencil,
@@ -42,6 +45,11 @@ import type {
   PerfPresetId,
   ScreenshotInfo,
   ServerEntry,
+  TranslateEngineMode,
+  TranslateInstanceOptions,
+  TranslateInstanceResult,
+  TranslateProgressPayload,
+  TranslateScanSummary,
   WorldBackupInfo,
   WorldInfo,
 } from '../types';
@@ -57,7 +65,14 @@ import {
 import { MinecraftText } from '../components/common/MinecraftText';
 import { CURATED_SERVERS } from './ServersPage';
 
-type InspectorTab = 'mods' | 'worlds' | 'packs' | 'screenshots' | 'servers' | 'options';
+type InspectorTab =
+  | 'mods'
+  | 'worlds'
+  | 'packs'
+  | 'screenshots'
+  | 'servers'
+  | 'options'
+  | 'translate';
 
 const LOADERS: ModLoaderType[] = [
   'Vanilla',
@@ -155,6 +170,24 @@ export const InstancesPage: React.FC = () => {
   // Options.txt Editor state
   const [mcOptions, setMcOptions] = useState<MinecraftOptionsSummary | null>(null);
   const [keybindSourceId, setKeybindSourceId] = useState('');
+
+  // Auto-Translate Mods & Modpack state
+  const [translateOptions, setTranslateOptions] = useState<TranslateInstanceOptions>({
+    engine: 'AutoFreePool',
+    include_kubejs: true,
+    include_ftb_quests: false,
+    overwrite_existing_vi: false,
+    auto_enable_pack: true,
+    set_game_lang_vi: true,
+    pack_name: 'Auto_Vietnamese_Mods.zip',
+  });
+  const [translateScan, setTranslateScan] = useState<TranslateScanSummary | null>(null);
+  const [scanningTranslate, setScanningTranslate] = useState(false);
+  const [translating, setTranslating] = useState(false);
+  const [translateProgress, setTranslateProgress] =
+    useState<TranslateProgressPayload | null>(null);
+  const [translateResult, setTranslateResult] =
+    useState<TranslateInstanceResult | null>(null);
 
   const mrpackInputRef = useRef<HTMLInputElement | null>(null);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
@@ -671,6 +704,113 @@ export const InstancesPage: React.FC = () => {
     }
   };
 
+  const handleScanTranslate = useCallback(
+    async (optsOverride?: TranslateInstanceOptions) => {
+      if (!selectedInstance) return;
+      setScanningTranslate(true);
+      try {
+        const summary = await tauriClient.scanInstanceTranslatables(
+          selectedInstance.id,
+          optsOverride ?? translateOptions,
+        );
+        setTranslateScan(summary);
+      } catch (err) {
+        setActionMsg({
+          type: 'err',
+          text: err instanceof Error ? err.message : String(err),
+        });
+      } finally {
+        setScanningTranslate(false);
+      }
+    },
+    [selectedInstance?.id, translateOptions],
+  );
+
+  useEffect(() => {
+    setTranslateResult(null);
+    setTranslateProgress(null);
+  }, [selectedInstance?.id]);
+
+  useEffect(() => {
+    if (inspectorTab === 'translate' && selectedInstance) {
+      handleScanTranslate();
+    }
+  }, [
+    inspectorTab,
+    selectedInstance?.id,
+    translateOptions.include_kubejs,
+    translateOptions.include_ftb_quests,
+    translateOptions.overwrite_existing_vi,
+    translateOptions.pack_name,
+  ]);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    tauriClient
+      .listenTranslateProgress((payload) => {
+        if (!selectedInstance || payload.instance_id === selectedInstance.id) {
+          setTranslateProgress(payload);
+        }
+      })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      unlisten?.();
+    };
+  }, [selectedInstance?.id]);
+
+  const handleRunTranslate = async () => {
+    if (!selectedInstance) return;
+    setTranslating(true);
+    setTranslateResult(null);
+    setTranslateProgress(null);
+    setActionMsg(null);
+    try {
+      const res = await tauriClient.translateInstanceMods(
+        selectedInstance.id,
+        translateOptions,
+      );
+      setTranslateResult(res);
+      await loadInspectorData();
+      await handleScanTranslate();
+      setActionMsg({
+        type: 'ok',
+        text:
+          language === 'vi'
+            ? `Đã Việt hóa ${res.keys_translated} key (${res.namespaces_written} mod/namespace) vào ${res.pack_file_name}!`
+            : `Translated ${res.keys_translated} keys across ${res.namespaces_written} namespaces into ${res.pack_file_name}!`,
+      });
+    } catch (err) {
+      setActionMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setTranslating(false);
+    }
+  };
+
+  const handleClearTranslateCache = async () => {
+    try {
+      const removed = await tauriClient.clearTranslationCache();
+      await handleScanTranslate();
+      setActionMsg({
+        type: 'ok',
+        text:
+          language === 'vi'
+            ? `Đã xóa ${removed} chuỗi khỏi bộ nhớ đệm dịch dùng chung.`
+            : `Cleared ${removed} cached strings from shared translation cache.`,
+      });
+    } catch (err) {
+      setActionMsg({
+        type: 'err',
+        text: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+
   const resourceAndShaderItems = useMemo(
     () => [
       ...resourcePacks.map((p) => ({ ...p, packType: 'resourcepacks' as const })),
@@ -971,6 +1111,11 @@ export const InstancesPage: React.FC = () => {
                       id: 'options',
                       label: language === 'vi' ? 'Cài đặt Game (options.txt)' : 'Options.txt',
                       icon: SlidersHorizontal,
+                    },
+                    {
+                      id: 'translate',
+                      label: language === 'vi' ? 'Việt hóa Mod' : 'Auto Translate',
+                      icon: Languages,
                     },
                   ] as Array<{
                     id: InspectorTab;
@@ -2148,6 +2293,471 @@ export const InstancesPage: React.FC = () => {
                           {language === 'vi' ? 'Chép Phím tắt' : 'Copy Keybinds'}
                         </TactileButton>
                       </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* SUB-TAB 7: AUTO TRANSLATE MODS & MODPACK (VI_VN) */}
+              {inspectorTab === 'translate' && (
+                <div className="flex flex-col gap-4">
+                  {/* Top Info Banner */}
+                  <div
+                    className="ui-panel p-3.5 flex flex-wrap items-center justify-between gap-3"
+                    style={{ borderRadius: 'var(--ui-radius-control)' }}
+                  >
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      <Languages
+                        className="h-4 w-4 shrink-0 mt-0.5"
+                        style={{ color: 'var(--ui-accent)' }}
+                      />
+                      <div className="min-w-0">
+                        <div className="text-xs font-bold">
+                          {language === 'vi'
+                            ? 'Tự động Việt hóa toàn bộ Mod & Modpack (vi_vn)'
+                            : 'Auto-Translate Mods & Modpack to Vietnamese (vi_vn)'}
+                        </div>
+                        <p
+                          className="text-[11px] mt-0.5"
+                          style={{ color: 'var(--ui-text-secondary)' }}
+                        >
+                          {language === 'vi'
+                            ? 'Quét các file en_us.json / .lang trong toàn bộ mod JAR, bảo vệ biến (%s, §x, {var}) và thuật ngữ Minecraft, gom lô qua Bing/Edge -> Google GTX -> Lingva kèm Cache dùng chung.'
+                            : 'Extracts en_us.json / .lang across all mod JARs, protects placeholders (%s, §x, {var}) and MC terms, and batches via Bing/Edge -> Google GTX -> Lingva with shared cache.'}
+                        </p>
+                      </div>
+                    </div>
+                    <UiverseBadge
+                      tone={translateScan?.existing_pack_present ? 'success' : 'neutral'}
+                    >
+                      {translateScan?.existing_pack_present
+                        ? language === 'vi'
+                          ? 'Đã có Pack Việt hóa'
+                          : 'Pack Ready'
+                        : language === 'vi'
+                          ? 'Chưa tạo Pack'
+                          : 'Not Generated'}
+                    </UiverseBadge>
+                  </div>
+
+                  {/* Scan KPI Cards */}
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                    <div
+                      className="ui-card p-3 flex flex-col gap-1"
+                      style={{ borderRadius: 'var(--ui-radius-control)' }}
+                    >
+                      <span className="text-[10px] uppercase tracking-wide" style={{ color: 'var(--ui-text-muted)' }}>
+                        {language === 'vi' ? 'Mod đã quét' : 'Mods Scanned'}
+                      </span>
+                      <span className="font-mono-tech text-base font-bold">
+                        {scanningTranslate && !translateScan
+                          ? '...'
+                          : (translateScan?.mods_scanned ?? 0)}
+                      </span>
+                    </div>
+                    <div
+                      className="ui-card p-3 flex flex-col gap-1"
+                      style={{ borderRadius: 'var(--ui-radius-control)' }}
+                    >
+                      <span className="text-[10px] uppercase tracking-wide" style={{ color: 'var(--ui-text-muted)' }}>
+                        {language === 'vi' ? 'Tổng Key EN' : 'Total EN Keys'}
+                      </span>
+                      <span className="font-mono-tech text-base font-bold">
+                        {translateScan?.total_en_keys ?? 0}
+                      </span>
+                    </div>
+                    <div
+                      className="ui-card p-3 flex flex-col gap-1"
+                      style={{ borderRadius: 'var(--ui-radius-control)' }}
+                    >
+                      <span className="text-[10px] uppercase tracking-wide" style={{ color: 'var(--ui-text-muted)' }}>
+                        {language === 'vi' ? 'Sẵn VI trong Mod' : 'Native VI Keys'}
+                      </span>
+                      <span className="font-mono-tech text-base font-bold" style={{ color: 'var(--ui-success)' }}>
+                        {translateScan?.already_vi_keys ?? 0}
+                      </span>
+                    </div>
+                    <div
+                      className="ui-card p-3 flex flex-col gap-1"
+                      style={{ borderRadius: 'var(--ui-radius-control)' }}
+                    >
+                      <span className="text-[10px] uppercase tracking-wide" style={{ color: 'var(--ui-text-muted)' }}>
+                        {language === 'vi' ? 'Khớp Cache' : 'Cache Hits'}
+                      </span>
+                      <span className="font-mono-tech text-base font-bold" style={{ color: 'var(--ui-accent)' }}>
+                        {translateScan?.cached_keys ?? 0}
+                      </span>
+                    </div>
+                    <div
+                      className="ui-card p-3 flex flex-col gap-1"
+                      style={{ borderRadius: 'var(--ui-radius-control)' }}
+                    >
+                      <span className="text-[10px] uppercase tracking-wide" style={{ color: 'var(--ui-text-muted)' }}>
+                        {language === 'vi' ? 'Chuỗi cần dịch mới' : 'New Unique Strings'}
+                      </span>
+                      <span className="font-mono-tech text-base font-bold">
+                        {translateScan?.missing_unique_strings ?? 0}
+                      </span>
+                    </div>
+                    <div
+                      className="ui-card p-3 flex flex-col gap-1"
+                      style={{ borderRadius: 'var(--ui-radius-control)' }}
+                    >
+                      <span className="text-[10px] uppercase tracking-wide" style={{ color: 'var(--ui-text-muted)' }}>
+                        {language === 'vi' ? 'FTB Quests' : 'FTB Quests'}
+                      </span>
+                      <span className="font-mono-tech text-base font-bold">
+                        {translateOptions.include_ftb_quests
+                          ? `${translateScan?.ftb_quest_strings ?? 0} (${translateScan?.ftb_quest_files ?? 0} file)`
+                          : language === 'vi'
+                            ? 'Tắt'
+                            : 'Off'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Engine & Configuration Panel */}
+                  <div
+                    className="ui-panel p-4 flex flex-col gap-3.5"
+                    style={{ borderRadius: 'var(--ui-radius-control)' }}
+                  >
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                      <div className="flex flex-col gap-1.5 text-xs">
+                        <span className="font-semibold">
+                          {language === 'vi'
+                            ? 'Nguồn dịch miễn phí (Không giới hạn)'
+                            : 'Free Translation Engine Pool'}
+                        </span>
+                        <UiverseSelect
+                          ariaLabel="Translation Engine Mode"
+                          value={translateOptions.engine}
+                          disabled={translating}
+                          onChange={(val) =>
+                            setTranslateOptions((prev) => ({
+                              ...prev,
+                              engine: val as TranslateEngineMode,
+                            }))
+                          }
+                          options={[
+                            {
+                              value: 'AutoFreePool',
+                              label:
+                                language === 'vi'
+                                  ? 'Auto Free Pool: Bing/Edge -> Google GTX -> Lingva (Khuyên dùng)'
+                                  : 'Auto Free Pool: Bing/Edge -> Google GTX -> Lingva (Recommended)',
+                            },
+                            {
+                              value: 'BingEdgeOnly',
+                              label:
+                                language === 'vi'
+                                  ? 'Chỉ dùng Bing / Microsoft Edge Batch'
+                                  : 'Bing / Microsoft Edge Batch Only',
+                            },
+                            {
+                              value: 'GoogleGtxOnly',
+                              label:
+                                language === 'vi'
+                                  ? 'Chỉ dùng Google Translate GTX'
+                                  : 'Google Translate GTX Only',
+                            },
+                          ]}
+                          className="w-full"
+                        />
+                      </div>
+
+                      <label className="flex flex-col gap-1.5 text-xs">
+                        <span className="font-semibold">
+                          {language === 'vi'
+                            ? 'Tên Resource Pack đầu ra (.zip)'
+                            : 'Output Resource Pack Filename (.zip)'}
+                        </span>
+                        <input
+                          type="text"
+                          disabled={translating}
+                          value={translateOptions.pack_name}
+                          onChange={(e) =>
+                            setTranslateOptions((prev) => ({
+                              ...prev,
+                              pack_name: e.target.value,
+                            }))
+                          }
+                          placeholder="Auto_Vietnamese_Mods.zip"
+                          className="ui-input text-xs font-mono-tech"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
+                      <UiverseToggle
+                        checked={translateOptions.include_kubejs}
+                        disabled={translating}
+                        onChange={(checked) =>
+                          setTranslateOptions((prev) => ({
+                            ...prev,
+                            include_kubejs: checked,
+                          }))
+                        }
+                        label={
+                          language === 'vi'
+                            ? 'Dịch thêm KubeJS (kubejs/assets/*/lang)'
+                            : 'Include KubeJS Lang Files'
+                        }
+                      />
+                      <UiverseToggle
+                        checked={translateOptions.include_ftb_quests}
+                        disabled={translating}
+                        onChange={(checked) =>
+                          setTranslateOptions((prev) => ({
+                            ...prev,
+                            include_ftb_quests: checked,
+                          }))
+                        }
+                        label={
+                          language === 'vi'
+                            ? 'Dịch FTB Quests (.snbt) + Tự động Backup'
+                            : 'Translate FTB Quests (.snbt) + Auto Backup'
+                        }
+                      />
+                      <UiverseToggle
+                        checked={translateOptions.overwrite_existing_vi}
+                        disabled={translating}
+                        onChange={(checked) =>
+                          setTranslateOptions((prev) => ({
+                            ...prev,
+                            overwrite_existing_vi: checked,
+                          }))
+                        }
+                        label={
+                          language === 'vi'
+                            ? 'Ghi đè key vi_vn có sẵn trong mod'
+                            : 'Overwrite existing vi_vn in mods'
+                        }
+                      />
+                      <UiverseToggle
+                        checked={translateOptions.auto_enable_pack}
+                        disabled={translating}
+                        onChange={(checked) =>
+                          setTranslateOptions((prev) => ({
+                            ...prev,
+                            auto_enable_pack: checked,
+                          }))
+                        }
+                        label={
+                          language === 'vi'
+                            ? 'Tự động bật Resource Pack trong options.txt'
+                            : 'Auto-enable Resource Pack in options.txt'
+                        }
+                      />
+                      <UiverseToggle
+                        checked={translateOptions.set_game_lang_vi}
+                        disabled={translating}
+                        onChange={(checked) =>
+                          setTranslateOptions((prev) => ({
+                            ...prev,
+                            set_game_lang_vi: checked,
+                          }))
+                        }
+                        label={
+                          language === 'vi'
+                            ? 'Tự động chuyển ngôn ngữ game sang vi_vn'
+                            : 'Set game language to vi_vn'
+                        }
+                      />
+                    </div>
+                  </div>
+
+                  {/* Live Translation Progress */}
+                  {(translating || translateProgress) && (
+                    <div
+                      className="ui-panel p-3.5 flex flex-col gap-2"
+                      style={{ borderRadius: 'var(--ui-radius-control)' }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <div className="flex items-center gap-2 font-semibold">
+                          <span>
+                            {translateProgress?.message ||
+                              (language === 'vi'
+                                ? 'Đang chuẩn bị tiến trình dịch...'
+                                : 'Preparing translation...')}
+                          </span>
+                          {translateProgress?.provider &&
+                            translateProgress.provider !== 'none' && (
+                              <UiverseBadge tone="accent">
+                                {translateProgress.provider}
+                              </UiverseBadge>
+                            )}
+                        </div>
+                        <span className="font-mono-tech text-[11px]">
+                          {translateProgress
+                            ? `${translateProgress.completed}/${translateProgress.total} (${Math.round(translateProgress.percent)}%)`
+                            : '0%'}
+                        </span>
+                      </div>
+                      <div
+                        className="h-2.5 w-full overflow-hidden"
+                        style={{
+                          background: 'var(--ui-bg-surface)',
+                          borderRadius: 'var(--ui-radius-control)',
+                          border: '1px solid var(--ui-border-color)',
+                        }}
+                      >
+                        <div
+                          className="h-full transition-all duration-200"
+                          style={{
+                            width: `${Math.min(100, Math.max(4, translateProgress?.percent ?? 5))}%`,
+                            background: 'var(--ui-accent)',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Action Buttons */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    <TactileButton
+                      variant="primary"
+                      size="md"
+                      loading={translating}
+                      disabled={translating || scanningTranslate}
+                      onClick={handleRunTranslate}
+                      icon={<Languages className="h-4 w-4" />}
+                    >
+                      {language === 'vi'
+                        ? 'Bắt đầu Việt hóa Tự động'
+                        : 'Start Auto-Translate'}
+                    </TactileButton>
+
+                    <TactileButton
+                      variant="secondary"
+                      size="sm"
+                      loading={scanningTranslate}
+                      disabled={translating}
+                      onClick={() => handleScanTranslate()}
+                      icon={<RefreshCw className="h-3.5 w-3.5" />}
+                    >
+                      {language === 'vi' ? 'Quét lại' : 'Rescan'}
+                    </TactileButton>
+
+                    <TactileButton
+                      variant="secondary"
+                      size="sm"
+                      disabled={translating}
+                      onClick={handleClearTranslateCache}
+                      icon={<Database className="h-3.5 w-3.5" />}
+                    >
+                      {language === 'vi' ? 'Xóa Cache Dịch' : 'Clear Cache'}
+                    </TactileButton>
+
+                    <TactileButton
+                      variant="ghost"
+                      size="sm"
+                      onClick={() =>
+                        tauriClient.openInstanceFolder(
+                          selectedInstance.id,
+                          'resourcepacks',
+                        )
+                      }
+                      icon={<FolderOpen className="h-3.5 w-3.5" />}
+                    >
+                      {language === 'vi'
+                        ? 'Mở thư mục Resource Packs'
+                        : 'Open Resource Packs'}
+                    </TactileButton>
+                  </div>
+
+                  {/* Result Summary Banner */}
+                  {translateResult && (
+                    <div
+                      className="ui-panel p-4 flex flex-col gap-2.5"
+                      style={{
+                        borderRadius: 'var(--ui-radius-control)',
+                        borderColor: 'var(--ui-success)',
+                      }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 text-xs font-bold" style={{ color: 'var(--ui-success)' }}>
+                          <CheckCircle2 className="h-4 w-4 shrink-0" />
+                          <span>
+                            {language === 'vi'
+                              ? `Hoàn tất đóng gói: ${translateResult.pack_file_name} (pack_format ${translateResult.pack_format})`
+                              : `Pack generated: ${translateResult.pack_file_name} (pack_format ${translateResult.pack_format})`}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {Object.entries(translateResult.provider_usage).map(
+                            ([prov, cnt]) => (
+                              <UiverseBadge key={prov} tone="accent">
+                                {prov}: {cnt}
+                              </UiverseBadge>
+                            ),
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                        <div>
+                          <span style={{ color: 'var(--ui-text-muted)' }}>
+                            {language === 'vi' ? 'Mod/Namespace: ' : 'Namespaces: '}
+                          </span>
+                          <span className="font-mono-tech font-bold">
+                            {translateResult.namespaces_written}
+                          </span>
+                        </div>
+                        <div>
+                          <span style={{ color: 'var(--ui-text-muted)' }}>
+                            {language === 'vi' ? 'Key đã dịch: ' : 'Translated: '}
+                          </span>
+                          <span className="font-mono-tech font-bold">
+                            {translateResult.keys_translated}
+                          </span>
+                        </div>
+                        <div>
+                          <span style={{ color: 'var(--ui-text-muted)' }}>
+                            {language === 'vi' ? 'Từ Cache / Online: ' : 'Cache / Online: '}
+                          </span>
+                          <span className="font-mono-tech font-bold">
+                            {translateResult.keys_from_cache} /{' '}
+                            {translateResult.keys_fetched_online}
+                          </span>
+                        </div>
+                        <div>
+                          <span style={{ color: 'var(--ui-text-muted)' }}>
+                            {language === 'vi' ? 'options.txt: ' : 'options.txt: '}
+                          </span>
+                          <span className="font-mono-tech font-bold">
+                            {translateResult.options_updated
+                              ? language === 'vi'
+                                ? 'Đã cập nhật'
+                                : 'Updated'
+                              : language === 'vi'
+                                ? 'Giữ nguyên'
+                                : 'Unchanged'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {translateResult.ftb_backup_path && (
+                        <div className="text-[11px] font-mono-tech truncate" style={{ color: 'var(--ui-text-secondary)' }}>
+                          {language === 'vi'
+                            ? `FTB Quests (${translateResult.ftb_quest_files_updated} file, ${translateResult.ftb_quest_strings_translated} chuỗi) • Backup: ${translateResult.ftb_backup_path}`
+                            : `FTB Quests (${translateResult.ftb_quest_files_updated} files, ${translateResult.ftb_quest_strings_translated} strings) • Backup: ${translateResult.ftb_backup_path}`}
+                        </div>
+                      )}
+
+                      {translateResult.warnings.length > 0 && (
+                        <div className="flex flex-col gap-1 pt-1 border-t border-[var(--ui-border-color)]">
+                          {translateResult.warnings.slice(0, 5).map((w, idx) => (
+                            <div
+                              key={idx}
+                              className="flex items-center gap-1.5 text-[11px]"
+                              style={{ color: 'var(--ui-warning)' }}
+                            >
+                              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                              <span className="truncate">{w}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

@@ -37,6 +37,10 @@ import type {
   OsBoostStatus,
   PerfComparisonSummary,
   JavaVendorSource,
+  TranslateInstanceOptions,
+  TranslateScanSummary,
+  TranslateProgressPayload,
+  TranslateInstanceResult,
 } from '../types';
 
 const MOCK_STORAGE_KEY = 'aethercraft_mock_state_v1';
@@ -2462,29 +2466,29 @@ export async function checkLauncherUpdate(
 ): Promise<UpdateCheckResult> {
   if (!isTauriRuntime()) {
     return {
-      current_version: '0.3.0',
-      latest_version: '0.3.0',
+      current_version: '0.4.0',
+      latest_version: '0.4.0',
       update_available: false,
-      release_title: 'v0.3.0 (Bản mới nhất)',
+      release_title: 'v0.4.0 (Bản mới nhất)',
       release_notes: 'Bạn đang sử dụng phiên bản mới nhất của Aetherium Launcher.',
       published_at: new Date().toISOString(),
       assets: [
         {
-          name: 'Aetherium-Launcher-v0.3.0-windows-x64.msi',
-          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.3.0/Aetherium-Launcher-v0.3.0-windows-x64.msi',
+          name: 'Aetherium-Launcher-v0.4.0-windows-x64.msi',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.4.0/Aetherium-Launcher-v0.4.0-windows-x64.msi',
           size: 78500000,
           kind: 'msi',
         },
         {
-          name: 'Aetherium-Launcher-v0.3.0-windows-x64-setup.exe',
-          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.3.0/Aetherium-Launcher-v0.3.0-windows-x64-setup.exe',
+          name: 'Aetherium-Launcher-v0.4.0-windows-x64-setup.exe',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.4.0/Aetherium-Launcher-v0.4.0-windows-x64-setup.exe',
           size: 82300000,
           kind: 'exe',
         },
       ],
       selected_asset: {
-        name: 'Aetherium-Launcher-v0.3.0-windows-x64.msi',
-        download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.3.0/Aetherium-Launcher-v0.3.0-windows-x64.msi',
+        name: 'Aetherium-Launcher-v0.4.0-windows-x64.msi',
+        download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.4.0/Aetherium-Launcher-v0.4.0-windows-x64.msi',
         size: 78500000,
         kind: 'msi',
       },
@@ -2729,6 +2733,97 @@ export async function listenLauncherHibernate(
   return listen<boolean>('launcher-hibernate-state', (event) => handler(event.payload));
 }
 
+export async function scanInstanceTranslatables(
+  instanceId: string,
+  options?: Partial<TranslateInstanceOptions>,
+): Promise<TranslateScanSummary> {
+  const fullOptions: TranslateInstanceOptions = {
+    engine: 'AutoFreePool',
+    include_kubejs: true,
+    include_ftb_quests: false,
+    overwrite_existing_vi: false,
+    auto_enable_pack: true,
+    set_game_lang_vi: true,
+    pack_name: 'Auto_Vietnamese_Mods.zip',
+    ...options,
+  };
+  if (isTauriRuntime()) {
+    return invoke<TranslateScanSummary>('scan_instance_translatables', {
+      instanceId,
+      options: fullOptions,
+    });
+  }
+  const mods = loadMockState().modsByInstance[instanceId] ?? [];
+  return {
+    mods_scanned: mods.length,
+    namespaces_found: Math.max(0, mods.length),
+    total_en_keys: mods.length * 42,
+    already_vi_keys: mods.length * 4,
+    cached_keys: mods.length * 10,
+    missing_unique_strings: mods.length * 28,
+    kubejs_keys: 0,
+    ftb_quest_files: 0,
+    ftb_quest_strings: 0,
+    existing_pack_present: false,
+    existing_pack_path: `instances/${instanceId}/.minecraft/resourcepacks/${fullOptions.pack_name}`,
+  };
+}
+
+export async function translateInstanceMods(
+  instanceId: string,
+  options?: Partial<TranslateInstanceOptions>,
+): Promise<TranslateInstanceResult> {
+  const fullOptions: TranslateInstanceOptions = {
+    engine: 'AutoFreePool',
+    include_kubejs: true,
+    include_ftb_quests: false,
+    overwrite_existing_vi: false,
+    auto_enable_pack: true,
+    set_game_lang_vi: true,
+    pack_name: 'Auto_Vietnamese_Mods.zip',
+    ...options,
+  };
+  if (isTauriRuntime()) {
+    return invoke<TranslateInstanceResult>('translate_instance_mods', {
+      instanceId,
+      options: fullOptions,
+    });
+  }
+  return {
+    pack_path: `instances/${instanceId}/.minecraft/resourcepacks/${fullOptions.pack_name}`,
+    pack_file_name: fullOptions.pack_name,
+    pack_format: 34,
+    mods_processed: 0,
+    namespaces_written: 0,
+    keys_translated: 0,
+    keys_from_cache: 0,
+    keys_fetched_online: 0,
+    keys_skipped_existing_vi: 0,
+    ftb_quest_files_updated: 0,
+    ftb_quest_strings_translated: 0,
+    ftb_backup_path: null,
+    options_updated: true,
+    provider_usage: {},
+    warnings: [],
+  };
+}
+
+export async function clearTranslationCache(): Promise<number> {
+  if (isTauriRuntime()) {
+    return invoke<number>('clear_translation_cache');
+  }
+  return 0;
+}
+
+export async function listenTranslateProgress(
+  handler: (payload: TranslateProgressPayload) => void,
+): Promise<() => void> {
+  if (!isTauriRuntime()) return () => {};
+  return listen<TranslateProgressPayload>('translate-progress', (event) =>
+    handler(event.payload),
+  );
+}
+
 export const tauriClient = {
   isTauriRuntime,
   getSettings,
@@ -2819,4 +2914,8 @@ export const tauriClient = {
   restoreOsGpuPreferences,
   getInstancePerfMetrics,
   clearSafeFallback,
+  scanInstanceTranslatables,
+  translateInstanceMods,
+  clearTranslationCache,
+  listenTranslateProgress,
 };

@@ -143,3 +143,57 @@ export interface LoaderVersionEntry {
   version: string;
   stable: boolean;
 }
+
+export type TranslateEngineMode = 'AutoFreePool' | 'BingEdgeOnly' | 'GoogleGtxOnly';
+
+export interface TranslateInstanceOptions {
+  engine: TranslateEngineMode;
+  include_kubejs: boolean;
+  include_ftb_quests: boolean;
+  overwrite_existing_vi: boolean;
+  auto_enable_pack: boolean;
+  set_game_lang_vi: boolean;
+  pack_name: string;
+}
+
+export interface TranslateScanSummary {
+  mods_scanned: number;
+  namespaces_found: number;
+  total_en_keys: number;
+  already_vi_keys: number;
+  cached_keys: number;
+  missing_unique_strings: number;
+  kubejs_keys: number;
+  ftb_quest_files: number;
+  ftb_quest_strings: number;
+  existing_pack_present: boolean;
+  existing_pack_path: string;
+}
+
+export interface TranslateProgressPayload {
+  instance_id: string;
+  stage: string;
+  provider: string;
+  completed: number;
+  total: number;
+  percent: number;
+  message: string;
+}
+
+export interface TranslateInstanceResult {
+  pack_path: string;
+  pack_file_name: string;
+  pack_format: number;
+  mods_processed: number;
+  namespaces_written: number;
+  keys_translated: number;
+  keys_from_cache: number;
+  keys_fetched_online: number;
+  keys_skipped_existing_vi: number;
+  ftb_quest_files_updated: number;
+  ftb_quest_strings_translated: number;
+  ftb_backup_path?: string | null;
+  options_updated: boolean;
+  provider_usage: Record<string, number>;
+  warnings: string[];
+}

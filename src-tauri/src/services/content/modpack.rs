@@ -538,6 +538,56 @@ fn sanitize_relative_path(raw: &str) -> Option<PathBuf> {
     }
 }
 
+const MAX_OVERRIDE_COMPRESSION_RATIO: u64 = 100;
+const RATIO_CHECK_MIN_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
+const RATIO_CHECK_MIN_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Copies a ZIP entry in 64 KB chunks while guarding against zip-bombs via compression ratio
+/// once extracted bytes pass safe small-file thresholds (no hard total size cap for legitimate packs).
+pub(crate) fn copy_zip_entry_with_ratio_guard<R: io::Read, W: io::Write>(
+    reader: &mut R,
+    writer: &mut W,
+    compressed_size: u64,
+    total_compressed: u64,
+    total_extracted: &mut u64,
+    entry_label: &str,
+) -> AppResult<u64> {
+    let mut buf = [0u8; 64 * 1024];
+    let mut entry_extracted: u64 = 0;
+
+    loop {
+        let n = reader.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        let chunk_len = n as u64;
+        entry_extracted = entry_extracted.saturating_add(chunk_len);
+        *total_extracted = total_extracted.saturating_add(chunk_len);
+
+        if entry_extracted > RATIO_CHECK_MIN_ENTRY_BYTES
+            && entry_extracted > compressed_size.max(1).saturating_mul(MAX_OVERRIDE_COMPRESSION_RATIO)
+        {
+            return Err(AppError::from(format!(
+                "Suspected zip-bomb in modpack override '{}': abnormal compression ratio (> {}x)",
+                entry_label, MAX_OVERRIDE_COMPRESSION_RATIO
+            )));
+        }
+
+        if *total_extracted > RATIO_CHECK_MIN_TOTAL_BYTES
+            && *total_extracted > total_compressed.max(1).saturating_mul(MAX_OVERRIDE_COMPRESSION_RATIO)
+        {
+            return Err(AppError::from(format!(
+                "Suspected zip-bomb in modpack overrides: abnormal total compression ratio (> {}x)",
+                MAX_OVERRIDE_COMPRESSION_RATIO
+            )));
+        }
+
+        writer.write_all(&buf[..n])?;
+    }
+
+    Ok(entry_extracted)
+}
+
 /// Imports a `.mrpack` (Modrinth Modpack archive): reads `modrinth.index.json`, updates
 /// the instance's MC version & loader metadata, downloads all client mods/assets with fallback mirrors,
 /// and extracts `overrides/` & `client-overrides/`.
@@ -568,8 +618,6 @@ pub async fn import_mrpack(
             let mut archive = zip::ZipArchive::new(file)?;
 
             const MAX_INDEX_BYTES: u64 = 16 * 1024 * 1024;
-            const MAX_OVERRIDE_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
-            const MAX_OVERRIDE_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
 
             let mut index_str = String::new();
             {
@@ -583,10 +631,11 @@ pub async fn import_mrpack(
             }
             let parsed: MrpackIndex = serde_json::from_str(&index_str)?;
 
-            let mut total_overrides: u64 = 0;
+            let mut total_compressed: u64 = 0;
+            let mut total_extracted: u64 = 0;
             // Extract `overrides/` and `client-overrides/`
             for i in 0..archive.len() {
-                let entry = archive.by_index(i)?;
+                let mut entry = archive.by_index(i)?;
                 let raw_name = entry.name().replace('\\', "/");
                 let rel_str = if let Some(r) = raw_name.strip_prefix("overrides/") {
                     Some(r)
@@ -608,16 +657,20 @@ pub async fn import_mrpack(
                     if let Some(parent) = out_path.parent() {
                         std::fs::create_dir_all(parent)?;
                     }
+                    let compressed_size = entry.compressed_size();
+                    total_compressed = total_compressed.saturating_add(compressed_size);
                     let mut out = File::create(&out_path)?;
-                    let copied = io::copy(&mut entry.take(MAX_OVERRIDE_ENTRY_BYTES + 1), &mut out)?;
-                    if copied > MAX_OVERRIDE_ENTRY_BYTES {
+                    if let Err(err) = copy_zip_entry_with_ratio_guard(
+                        &mut entry,
+                        &mut out,
+                        compressed_size,
+                        total_compressed,
+                        &mut total_extracted,
+                        rel_raw,
+                    ) {
                         drop(out);
                         let _ = std::fs::remove_file(&out_path);
-                        return Err(AppError::from(".mrpack override file exceeds 64 MB safety limit"));
-                    }
-                    total_overrides = total_overrides.saturating_add(copied);
-                    if total_overrides > MAX_OVERRIDE_TOTAL_BYTES {
-                        return Err(AppError::from(".mrpack overrides exceed 512 MB safety limit"));
+                        return Err(err);
                     }
                 }
             }
@@ -954,5 +1007,53 @@ mod tests {
             sanitize_relative_path("mods\\sodium.jar"),
             Some(PathBuf::from("mods").join("sodium.jar"))
         );
+    }
+
+    #[test]
+    fn test_copy_zip_entry_with_ratio_guard() {
+        // 1. Small highly-compressed file (1 MB from 1 KB, below 16 MB entry threshold) -> allowed
+        let mut reader1 = io::repeat(b'a').take(1024 * 1024);
+        let mut out1 = io::sink();
+        let mut total1 = 0u64;
+        let n1 = copy_zip_entry_with_ratio_guard(
+            &mut reader1,
+            &mut out1,
+            1024,
+            1024,
+            &mut total1,
+            "config/small.json",
+        )
+        .expect("small compressed file should pass");
+        assert_eq!(n1, 1024 * 1024);
+
+        // 2. Large legitimate file (20 MB from 10 MB compressed = 2x ratio) -> allowed
+        let mut reader2 = io::repeat(b'b').take(20 * 1024 * 1024);
+        let mut out2 = io::sink();
+        let mut total2 = 0u64;
+        let n2 = copy_zip_entry_with_ratio_guard(
+            &mut reader2,
+            &mut out2,
+            10 * 1024 * 1024,
+            10 * 1024 * 1024,
+            &mut total2,
+            "saves/region.mca",
+        )
+        .expect("normal large file should pass without 512MB/4GB cap");
+        assert_eq!(n2, 20 * 1024 * 1024);
+
+        // 3. Zip-bomb (18 MB extracted from 10 KB compressed = ~1843x > 100x) -> blocked
+        let mut reader3 = io::repeat(b'z').take(18 * 1024 * 1024);
+        let mut out3 = io::sink();
+        let mut total3 = 0u64;
+        let err = copy_zip_entry_with_ratio_guard(
+            &mut reader3,
+            &mut out3,
+            10 * 1024,
+            10 * 1024,
+            &mut total3,
+            "evil.bin",
+        )
+        .expect_err("zip-bomb should be blocked by compression ratio guard");
+        assert!(err.to_string().contains("Suspected zip-bomb"));
     }
 }

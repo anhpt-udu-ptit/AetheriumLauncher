@@ -2032,6 +2032,50 @@ async fn clear_safe_fallback(
     Ok(updated)
 }
 
+#[tauri::command]
+async fn scan_instance_translatables(
+    state: State<'_, AppState>,
+    instance_id: String,
+    options: Option<services::translator::TranslateInstanceOptions>,
+) -> AppResult<services::translator::TranslateScanSummary> {
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    let data_root = state.data_root();
+    let opts = options.unwrap_or_default();
+    tokio::task::spawn_blocking(move || {
+        services::translator::scan_instance_translatables(&inst_dir, &data_root, &opts)
+    })
+    .await
+    .map_err(|e| AppError::from(format!("Translation scan task panicked: {}", e)))?
+}
+
+#[tauri::command]
+async fn translate_instance_mods(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    instance_id: String,
+    options: Option<services::translator::TranslateInstanceOptions>,
+) -> AppResult<services::translator::TranslateInstanceResult> {
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    let data_root = state.data_root();
+    let instance = state.get_instance(&instance_id)?;
+    let opts = options.unwrap_or_default();
+    services::translator::translate_instance_mods(
+        &app,
+        &instance_id,
+        &inst_dir,
+        &data_root,
+        &instance.mc_version,
+        &opts,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn clear_translation_cache(state: State<'_, AppState>) -> AppResult<usize> {
+    let data_root = state.data_root();
+    services::translator::clear_translation_cache(&data_root)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app_state = AppState::load_or_init();
@@ -2180,6 +2224,9 @@ pub fn run() {
             restore_os_gpu_preferences,
             get_instance_perf_metrics,
             clear_safe_fallback,
+            scan_instance_translatables,
+            translate_instance_mods,
+            clear_translation_cache,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

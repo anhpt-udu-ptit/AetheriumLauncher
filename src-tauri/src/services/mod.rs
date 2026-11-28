@@ -7,4 +7,5 @@ pub mod java;
 pub mod mc_tools;
 pub mod minecraft;
 pub mod system;
+pub mod translator;
 pub mod updater;

@@ -1057,9 +1057,6 @@ async fn install_curseforge_modpack_archive(
     let mc_dir_clone = mc_dir.clone();
     let manifest_res: AppResult<CfModpackManifest> = tokio::task::spawn_blocking(move || {
         const MAX_MANIFEST_BYTES: u64 = 16 * 1024 * 1024;
-        const MAX_OVERRIDE_ENTRY_BYTES: u64 = 64 * 1024 * 1024;
-        const MAX_OVERRIDE_TOTAL_BYTES: u64 = 512 * 1024 * 1024;
-
         let file = File::open(&zip_owned)?;
         let mut archive = zip::ZipArchive::new(file)?;
 
@@ -1085,9 +1082,10 @@ async fn install_curseforge_modpack_archive(
             }
         };
 
-        let mut total_overrides: u64 = 0;
+        let mut total_compressed: u64 = 0;
+        let mut total_extracted: u64 = 0;
         for i in 0..archive.len() {
-            let entry = archive.by_index(i)?;
+            let mut entry = archive.by_index(i)?;
             let raw_name = entry.name().replace('\\', "/");
             let Some(rel_raw) = raw_name.strip_prefix(&overrides_prefix) else {
                 continue;
@@ -1102,16 +1100,20 @@ async fn install_curseforge_modpack_archive(
                 if let Some(parent) = out_path.parent() {
                     std::fs::create_dir_all(parent)?;
                 }
+                let compressed_size = entry.compressed_size();
+                total_compressed = total_compressed.saturating_add(compressed_size);
                 let mut out = File::create(&out_path)?;
-                let copied = io::copy(&mut entry.take(MAX_OVERRIDE_ENTRY_BYTES + 1), &mut out)?;
-                if copied > MAX_OVERRIDE_ENTRY_BYTES {
+                if let Err(err) = crate::services::content::modpack::copy_zip_entry_with_ratio_guard(
+                    &mut entry,
+                    &mut out,
+                    compressed_size,
+                    total_compressed,
+                    &mut total_extracted,
+                    rel_raw,
+                ) {
                     drop(out);
                     let _ = std::fs::remove_file(&out_path);
-                    return Err(AppError::from("Modpack override file exceeds 64 MB safety limit"));
-                }
-                total_overrides = total_overrides.saturating_add(copied);
-                if total_overrides > MAX_OVERRIDE_TOTAL_BYTES {
-                    return Err(AppError::from("Modpack overrides exceed 512 MB safety limit"));
+                    return Err(err);
                 }
             }
         }

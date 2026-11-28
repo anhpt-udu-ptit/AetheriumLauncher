@@ -1,6 +1,6 @@
 [package]
 name = "mc-launcher"
-version = "0.3.0"
+version = "0.4.0"
 description = "Aetherium Launcher — Morphing Minecraft Engine (Tauri v2 & Uiverse UI Kits)"
 authors = ["Aetherium Team"]
 edition = "2021"
