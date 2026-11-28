@@ -3,7 +3,6 @@ import {
   AlertCircle,
   ArrowUpCircle,
   CheckCircle2,
-  ExternalLink,
   Loader2,
   Package,
   RefreshCw,
@@ -47,8 +46,18 @@ export const UpdateModal: React.FC = () => {
 
   if (!updateModalOpen) return null;
 
-  const currentAsset = selectedAsset || updateInfo?.selected_asset || updateInfo?.assets[0] || null;
+  const installableAssets = (updateInfo?.assets || []).filter(
+    (a) => a.kind === 'msi' || a.kind === 'exe',
+  );
+  const currentAsset =
+    selectedAsset ||
+    (updateInfo?.selected_asset &&
+    (updateInfo.selected_asset.kind === 'msi' || updateInfo.selected_asset.kind === 'exe')
+      ? updateInfo.selected_asset
+      : installableAssets[0] || updateInfo?.assets[0] || null);
   const isVietnamese = language === 'vi';
+  const isApplyingInstaller =
+    updateProgress?.status === 'ready_to_install' || updateProgress?.status === 'installing';
 
   const handleInstall = async () => {
     if (!currentAsset) return;
@@ -81,15 +90,20 @@ export const UpdateModal: React.FC = () => {
         prismatic
         padding="lg"
         className="w-full max-w-xl flex flex-col gap-4 border"
-        style={{ borderColor: 'var(--ui-border)' }}
+        style={{ borderColor: 'var(--ui-border-color)' }}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b pb-3" style={{ borderColor: 'var(--ui-border)' }}>
+        <div
+          className="flex items-center justify-between gap-3 border-b pb-3"
+          style={{ borderColor: 'var(--ui-border-color)' }}
+        >
           <div className="flex items-center gap-2.5">
             <div
-              className="w-8 h-8 rounded-lg flex items-center justify-center"
+              className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
               style={{
-                background: updateInfo?.update_available ? 'var(--ui-accent-ghost)' : 'var(--ui-surface)',
+                background: updateInfo?.update_available
+                  ? 'color-mix(in srgb, var(--ui-accent) 16%, transparent)'
+                  : 'var(--ui-bg-surface)',
                 color: updateInfo?.update_available ? 'var(--ui-accent)' : 'var(--ui-text-muted)',
               }}
             >
@@ -128,10 +142,19 @@ export const UpdateModal: React.FC = () => {
 
         {/* Status / Version Bar */}
         {updateInfo ? (
-          <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg bg-[var(--ui-surface)] border border-[var(--ui-border)] text-xs">
+          <div
+            className="flex flex-wrap items-center justify-between gap-2 p-2.5 rounded-lg border text-xs"
+            style={{
+              background: 'var(--ui-bg-surface)',
+              borderColor: 'var(--ui-border-color)',
+            }}
+          >
             <div className="flex items-center gap-2">
               <span className="font-mono-tech text-[11px] opacity-80">
-                {isVietnamese ? 'Hiện tại:' : 'Current:'} <span className="font-bold text-[var(--ui-text-primary)]">v{updateInfo.current_version}</span>
+                {isVietnamese ? 'Hiện tại:' : 'Current:'}{' '}
+                <span className="font-bold text-[var(--ui-text-primary)]">
+                  v{updateInfo.current_version}
+                </span>
               </span>
               <span className="opacity-40">→</span>
               <span className="font-mono-tech text-[11px]">
@@ -161,7 +184,13 @@ export const UpdateModal: React.FC = () => {
 
         {/* Error message banner */}
         {errorMessage && (
-          <div className="p-3 rounded-lg bg-[var(--ui-danger-ghost)] border border-[var(--ui-danger)] text-xs text-[var(--ui-danger)] flex items-center gap-2">
+          <div
+            className="p-3 rounded-lg border text-xs text-[var(--ui-danger)] flex items-center gap-2"
+            style={{
+              background: 'color-mix(in srgb, var(--ui-danger) 14%, transparent)',
+              borderColor: 'var(--ui-danger)',
+            }}
+          >
             <AlertCircle className="w-4 h-4 shrink-0" />
             <span>{errorMessage}</span>
           </div>
@@ -183,8 +212,12 @@ export const UpdateModal: React.FC = () => {
                 )}
               </div>
               <div
-                className="max-h-40 overflow-y-auto p-3 rounded-lg bg-[var(--ui-bg)] border border-[var(--ui-border)] text-xs text-[var(--ui-text-secondary)] whitespace-pre-wrap leading-relaxed font-sans"
-                style={{ fontSize: '12px' }}
+                className="max-h-40 overflow-y-auto p-3 rounded-lg border text-xs text-[var(--ui-text-secondary)] whitespace-pre-wrap leading-relaxed font-sans"
+                style={{
+                  fontSize: '12px',
+                  background: 'var(--ui-bg-canvas)',
+                  borderColor: 'var(--ui-border-color)',
+                }}
               >
                 {updateInfo.release_notes?.trim() ||
                   (isVietnamese
@@ -194,60 +227,73 @@ export const UpdateModal: React.FC = () => {
             </div>
 
             {/* Installer Format Selector */}
-            {updateInfo.assets && updateInfo.assets.length > 0 && (
+            {installableAssets.length > 0 && (
               <div className="flex flex-col gap-1.5">
                 <label className="text-xs font-semibold text-[var(--ui-text-primary)]">
                   {isVietnamese ? 'Chọn định dạng cài đặt:' : 'Select installer package:'}
                 </label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {updateInfo.assets
-                    .filter((a) => a.kind === 'msi' || a.kind === 'exe')
-                    .map((asset) => {
-                      const isSelected = (currentAsset?.download_url === asset.download_url);
-                      const isMsi = asset.kind === 'msi';
-                      return (
-                        <button
-                          key={asset.download_url}
-                          type="button"
-                          disabled={installingUpdate}
-                          onClick={() => setSelectedAsset(asset)}
-                          className={`p-2.5 rounded-lg border text-left flex items-center justify-between transition-all ${
-                            isSelected
-                              ? 'border-[var(--ui-accent)] bg-[var(--ui-accent-ghost)] text-[var(--ui-accent)]'
-                              : 'border-[var(--ui-border)] bg-[var(--ui-surface)] hover:border-[var(--ui-border-hover)] text-[var(--ui-text-secondary)]'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <Package className="w-4 h-4 shrink-0" />
-                            <div>
-                              <div className="font-bold text-xs">
-                                {isMsi ? 'MSI Installer' : 'NSIS Setup (.exe)'}
-                                {isMsi && (
-                                  <span className="ml-1 text-[10px] font-mono-tech opacity-80 text-[var(--ui-accent)]">
-                                    ({isVietnamese ? 'Khuyên dùng' : 'Recommended'})
-                                  </span>
-                                )}
-                              </div>
-                              <div className="text-[10px] font-mono-tech opacity-70">
-                                {formatFileSize(asset.size)}
-                              </div>
+                  {installableAssets.map((asset) => {
+                    const isSelected = currentAsset?.download_url === asset.download_url;
+                    const isMsi = asset.kind === 'msi';
+                    return (
+                      <button
+                        key={asset.download_url}
+                        type="button"
+                        disabled={installingUpdate}
+                        onClick={() => setSelectedAsset(asset)}
+                        className="p-2.5 rounded-lg border text-left flex items-center justify-between transition-all"
+                        style={
+                          isSelected
+                            ? {
+                                borderColor: 'var(--ui-accent)',
+                                background: 'color-mix(in srgb, var(--ui-accent) 14%, transparent)',
+                                color: 'var(--ui-accent)',
+                              }
+                            : {
+                                borderColor: 'var(--ui-border-color)',
+                                background: 'var(--ui-bg-surface)',
+                                color: 'var(--ui-text-secondary)',
+                              }
+                        }
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Package className="w-4 h-4 shrink-0" />
+                          <div className="min-w-0">
+                            <div className="font-bold text-xs truncate">
+                              {isMsi ? 'MSI Installer' : 'NSIS Setup (.exe)'}
+                              {isMsi && (
+                                <span className="ml-1 text-[10px] font-mono-tech opacity-80 text-[var(--ui-accent)]">
+                                  ({isVietnamese ? 'Khuyên dùng' : 'Recommended'})
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-[10px] font-mono-tech opacity-70">
+                              {formatFileSize(asset.size)}
                             </div>
                           </div>
-                          {isSelected && <CheckCircle2 className="w-4 h-4 text-[var(--ui-accent)] shrink-0" />}
-                        </button>
-                      );
-                    })}
+                        </div>
+                        {isSelected && <CheckCircle2 className="w-4 h-4 text-[var(--ui-accent)] shrink-0" />}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             )}
 
             {/* Download Progress Bar */}
             {installingUpdate && (
-              <div className="p-3 rounded-lg bg-[var(--ui-surface)] border border-[var(--ui-border)] flex flex-col gap-2">
-                <div className="flex items-center justify-between text-xs font-mono-tech">
-                  <span className="flex items-center gap-1.5 text-[var(--ui-accent)]">
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    {updateProgress?.status === 'ready_to_install'
+              <div
+                className="p-3 rounded-lg border flex flex-col gap-2"
+                style={{
+                  background: 'var(--ui-bg-surface)',
+                  borderColor: 'var(--ui-border-color)',
+                }}
+              >
+                <div className="flex items-center justify-between text-xs font-mono-tech gap-2">
+                  <span className="flex items-center gap-1.5 text-[var(--ui-accent)] min-w-0 truncate">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    {isApplyingInstaller
                       ? isVietnamese
                         ? 'Đang khởi chạy trình cài đặt & đóng launcher...'
                         : 'Launching installer & closing launcher...'
@@ -255,10 +301,18 @@ export const UpdateModal: React.FC = () => {
                         ? 'Đang tải bản cập nhật...'
                         : 'Downloading update...'}
                   </span>
-                  <span>{updateProgress ? `${updateProgress.percentage.toFixed(1)}%` : '0%'}</span>
+                  <span className="shrink-0">
+                    {updateProgress ? `${updateProgress.percentage.toFixed(1)}%` : '0%'}
+                  </span>
                 </div>
 
-                <div className="w-full h-2 bg-[var(--ui-bg)] rounded-full overflow-hidden border border-[var(--ui-border)]">
+                <div
+                  className="w-full h-2 rounded-full overflow-hidden border"
+                  style={{
+                    background: 'var(--ui-bg-canvas)',
+                    borderColor: 'var(--ui-border-color)',
+                  }}
+                >
                   <div
                     className="h-full bg-[var(--ui-accent)] transition-all duration-200"
                     style={{ width: `${updateProgress?.percentage || 0}%` }}
@@ -291,14 +345,17 @@ export const UpdateModal: React.FC = () => {
         )}
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-between gap-3 pt-3 border-t" style={{ borderColor: 'var(--ui-border)' }}>
+        <div
+          className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t"
+          style={{ borderColor: 'var(--ui-border-color)' }}
+        >
           <div className="text-[11px] font-mono-tech opacity-70">
             {updateInfo?.assets?.length
               ? `${updateInfo.assets.length} ${isVietnamese ? 'tệp đính kèm' : 'assets'}`
               : ''}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <TactileButton
               variant="secondary"
               size="sm"

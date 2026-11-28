@@ -22,7 +22,7 @@ static SHARED_HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
 pub fn shared_http_client() -> &'static reqwest::Client {
     SHARED_HTTP_CLIENT.get_or_init(|| {
         reqwest::Client::builder()
-            .user_agent("MC-Launcher/0.2.0 (Uiverse-Edition)")
+            .user_agent(concat!("MC-Launcher/", env!("CARGO_PKG_VERSION"), " (Uiverse-Edition)"))
             .pool_max_idle_per_host(16)
             .tcp_nodelay(true)
             .connect_timeout(Duration::from_secs(20))

@@ -344,7 +344,9 @@ pub async fn download_and_apply_update(
     tokio::fs::create_dir_all(&temp_dir).await?;
 
     let installer_path = temp_dir.join(&safe_file_name);
-    let mut file = tokio::fs::File::create(&installer_path).await?;
+    let partial_path = temp_dir.join(format!("{}.part", safe_file_name));
+    let _ = tokio::fs::remove_file(&partial_path).await;
+    let mut file = tokio::fs::File::create(&partial_path).await?;
 
     let mut stream = res.bytes_stream();
     let mut downloaded_bytes: u64 = 0;
@@ -396,23 +398,44 @@ pub async fn download_and_apply_update(
     file.flush().await?;
     drop(file);
 
+    if downloaded_bytes == 0 || (total_bytes > 0 && downloaded_bytes != total_bytes) {
+        let _ = tokio::fs::remove_file(&partial_path).await;
+        return Err(AppError::from(format!(
+            "Tệp cài đặt tải về chưa hoàn tất ({} / {} bytes).",
+            downloaded_bytes, total_bytes
+        )));
+    }
+
+    let _ = tokio::fs::remove_file(&installer_path).await;
+    tokio::fs::rename(&partial_path, &installer_path)
+        .await
+        .map_err(|e| {
+            AppError::from(format!(
+                "Không thể hoàn tất tệp cài đặt {}: {}",
+                installer_path.display(),
+                e
+            ))
+        })?;
+
     // Notify ready to install
     let ready_progress = UpdaterProgressPayload {
         task_id: "launcher-update".to_string(),
-        file_name: file_name.to_string(),
+        file_name: safe_file_name.clone(),
         bytes_downloaded: downloaded_bytes,
-        total_bytes,
+        total_bytes: total_bytes.max(downloaded_bytes),
         percentage: 100.0,
         speed_bps: 0,
         status: "ready_to_install".to_string(),
     };
     let _ = app.emit("launcher-update-progress", &ready_progress);
 
-    // Get current running executable
+    // Get current running executable and PID so updater waits cleanly before installing
     let current_exe = std::env::current_exe()
         .map_err(|e| AppError::from(format!("Failed to get current executable path: {}", e)))?;
+    let parent_pid = std::process::id();
 
-    let ps_script = build_windows_updater_ps_script(&installer_path, kind, &current_exe, relaunch);
+    let ps_script =
+        build_windows_updater_ps_script(&installer_path, kind, &current_exe, parent_pid, relaunch);
 
     // Execute detached script safely
     spawn_detached_installer(&ps_script, &installer_path)?;
@@ -428,7 +451,7 @@ pub async fn download_and_apply_update(
     };
     let _ = app.emit("launcher-update-progress", &installing_progress);
 
-    // Give the detached process a brief moment, then exit app
+    // Give the updater script a brief moment, then exit app so files unlock cleanly
     let app_handle = app.clone();
     tokio::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
@@ -449,6 +472,7 @@ fn build_windows_updater_ps_script(
     installer_path: &Path,
     kind: &str,
     current_exe: &Path,
+    parent_pid: u32,
     relaunch: bool,
 ) -> String {
     let is_msi = kind.eq_ignore_ascii_case("msi")
@@ -460,25 +484,195 @@ fn build_windows_updater_ps_script(
 
     let installer_lit = ps_single_quoted(&installer_path.to_string_lossy());
     let exe_lit = ps_single_quoted(&current_exe.to_string_lossy());
-
-    let install_stmt = if is_msi {
-        "Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', $installer, '/passive', '/norestart') -Wait".to_string()
-    } else {
-        "Start-Process -FilePath $installer -ArgumentList @('/S') -Wait".to_string()
-    };
-
-    let relaunch_stmt = if relaunch {
-        format!(
-            "Start-Sleep -Seconds 1; if (Test-Path -LiteralPath {exe}) {{ Start-Process -FilePath {exe} }}",
-            exe = exe_lit
-        )
-    } else {
-        String::new()
-    };
+    let exe_name = current_exe
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| !n.is_empty())
+        .unwrap_or("mc-launcher.exe");
+    let exe_name_lit = ps_single_quoted(exe_name);
+    let relaunch_lit = if relaunch { "$true" } else { "$false" };
+    let is_msi_lit = if is_msi { "$true" } else { "$false" };
 
     format!(
-        "Start-Sleep -Seconds 2; $installer = {}; {}; {}",
-        installer_lit, install_stmt, relaunch_stmt
+        r#"$ErrorActionPreference = 'Continue'
+$installer = {installer_lit}
+$currentExe = {exe_lit}
+$exeName = {exe_name_lit}
+$parentPid = {parent_pid}
+$relaunch = {relaunch_lit}
+$isMsi = {is_msi_lit}
+$tempDir = Split-Path -Parent $installer
+$logFile = Join-Path $tempDir 'updater.log'
+$msiLog = Join-Path $tempDir 'msiexec.log'
+function Write-Log([string]$m) {{
+  $line = '[{{0}}] {{1}}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $m
+  Add-Content -LiteralPath $logFile -Value $line -Encoding UTF8 -ErrorAction SilentlyContinue
+}}
+Set-Content -LiteralPath $logFile -Value ('=== Aetherium Updater ' + (Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ===') -Encoding UTF8 -ErrorAction SilentlyContinue
+Write-Log ("installer=" + $installer + " isMsi=" + $isMsi + " currentExe=" + $currentExe + " parentPid=" + $parentPid)
+$deadline = (Get-Date).AddSeconds(30)
+while ((Get-Process -Id $parentPid -ErrorAction SilentlyContinue) -and ((Get-Date) -lt $deadline)) {{
+  Start-Sleep -Milliseconds 250
+}}
+if (Get-Process -Id $parentPid -ErrorAction SilentlyContinue) {{
+  Write-Log ("Stopping lingering parent pid " + $parentPid)
+  Stop-Process -Id $parentPid -Force -ErrorAction SilentlyContinue
+  Start-Sleep -Milliseconds 500
+}}
+Start-Sleep -Milliseconds 400
+function Test-IsAdmin {{
+  $id = [Security.Principal.WindowsIdentity]::GetCurrent()
+  $pr = New-Object Security.Principal.WindowsPrincipal($id)
+  return $pr.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+}}
+function Test-DirWritable([string]$dir) {{
+  try {{
+    if (-not (Test-Path -LiteralPath $dir)) {{ return $false }}
+    $probe = Join-Path $dir ('.upd_probe_' + $PID)
+    [IO.File]::WriteAllText($probe, '')
+    Remove-Item -LiteralPath $probe -Force -ErrorAction SilentlyContinue
+    return $true
+  }} catch {{
+    return $false
+  }}
+}}
+function Format-WinArgs([string[]]$items) {{
+  return (($items | ForEach-Object {{
+    if ($_ -match '[\s"]') {{ '"' + ($_ -replace '"', '\"') + '"' }} else {{ $_ }}
+  }}) -join ' ')
+}}
+function Read-MsiExitCode([string]$logPath) {{
+  if (-not (Test-Path -LiteralPath $logPath)) {{ return $null }}
+  $m = Select-String -LiteralPath $logPath -Pattern 'MainEngineThread is returning (\d+)' -ErrorAction SilentlyContinue | Select-Object -Last 1
+  if ($m) {{ return [int]$m.Matches[0].Groups[1].Value }}
+  $ok = Select-String -LiteralPath $logPath -Pattern 'Installation completed successfully\.|Configuration completed successfully\.|Reconfiguration success or error status: 0\.' -ErrorAction SilentlyContinue | Select-Object -Last 1
+  if ($ok) {{ return 0 }}
+  return $null
+}}
+function Invoke-Step([string]$file, [string[]]$argList, [bool]$elevate, [bool]$checkMsiLog) {{
+  $argStr = Format-WinArgs $argList
+  Write-Log ("Exec elevate=" + $elevate + ": " + $file + " " + $argStr)
+  try {{
+    if ($elevate -and -not (Test-IsAdmin)) {{
+      $p = Start-Process -FilePath $file -ArgumentList $argStr -Verb RunAs -Wait -PassThru -ErrorAction Stop
+    }} else {{
+      $p = Start-Process -FilePath $file -ArgumentList $argStr -Wait -PassThru -ErrorAction Stop
+    }}
+    if ($null -ne $p -and $null -ne $p.ExitCode) {{ return [int]$p.ExitCode }}
+    if ($checkMsiLog) {{
+      $parsed = Read-MsiExitCode $msiLog
+      if ($null -ne $parsed) {{ return $parsed }}
+    }}
+    return 0
+  }} catch {{
+    Write-Log ("Exec exception: " + $_.Exception.Message)
+    return -1
+  }}
+}}
+$currentDir = Split-Path -Parent $currentExe
+$isAdmin = Test-IsAdmin
+$needsAdmin = (-not $isAdmin) -and ($isMsi -or ($currentDir -like ($env:ProgramFiles + '*')) -or (${{env:ProgramFiles(x86)}} -and $currentDir -like (${{env:ProgramFiles(x86)}} + '*')) -or (-not (Test-DirWritable $currentDir)))
+$exitCode = -1
+if ($isMsi) {{
+  if (Test-Path -LiteralPath $msiLog) {{ Remove-Item -LiteralPath $msiLog -Force -ErrorAction SilentlyContinue }}
+  $exitCode = Invoke-Step 'msiexec.exe' @('/i', $installer, '/passive', '/norestart', '/l*v', $msiLog) $needsAdmin $true
+  Write-Log ("MSI initial exit=" + $exitCode)
+  if ($exitCode -in @(5, 740, 1603, 1625, 1925) -and -not $needsAdmin) {{
+    $exitCode = Invoke-Step 'msiexec.exe' @('/i', $installer, '/passive', '/norestart', '/l*v', $msiLog) $true $true
+    Write-Log ("MSI elevated retry exit=" + $exitCode)
+  }}
+  if ($exitCode -eq 1638) {{
+    Write-Log 'Detected MSI 1638; retrying with REINSTALL=ALL REINSTALLMODE=vomus'
+    $exitCode = Invoke-Step 'msiexec.exe' @('/i', $installer, 'REINSTALL=ALL', 'REINSTALLMODE=vomus', '/passive', '/norestart', '/l*v', $msiLog) $true $true
+    Write-Log ("MSI reinstall retry exit=" + $exitCode)
+    if ($exitCode -eq 1638) {{
+      $regRoots = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*')
+      $oldEntry = Get-ItemProperty -Path $regRoots -ErrorAction SilentlyContinue | Where-Object {{ $_.DisplayName -match 'Aetherium Launcher|^MC Launcher$' -and $_.UninstallString -match '\{{[0-9A-Fa-f-]+\}}' }} | Select-Object -First 1
+      if ($oldEntry -and $oldEntry.UninstallString -match '\{{[0-9A-Fa-f-]+\}}') {{
+        $oldCode = $Matches[0]
+        Write-Log ("Uninstalling conflicting MSI product " + $oldCode)
+        $uExit = Invoke-Step 'msiexec.exe' @('/x', $oldCode, '/passive', '/norestart') $true $false
+        Write-Log ("Uninstall exit=" + $uExit)
+        if ($uExit -in @(0, 3010, 1641, 1605)) {{
+          $exitCode = Invoke-Step 'msiexec.exe' @('/i', $installer, '/passive', '/norestart', '/l*v', $msiLog) $true $true
+          Write-Log ("MSI post-uninstall install exit=" + $exitCode)
+        }}
+      }}
+    }}
+  }}
+}} else {{
+  $exitCode = Invoke-Step $installer @('/S') $needsAdmin $false
+  Write-Log ("NSIS initial exit=" + $exitCode)
+  if ($exitCode -in @(5, 740, 1603, 1925) -and -not $needsAdmin) {{
+    $exitCode = Invoke-Step $installer @('/S') $true $false
+    Write-Log ("NSIS elevated retry exit=" + $exitCode)
+  }}
+}}
+Write-Log ("Final installer exit=" + $exitCode)
+function Resolve-TargetExe {{
+  $cands = New-Object System.Collections.Generic.List[string]
+  $regRoots = @('HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*')
+  Get-ItemProperty -Path $regRoots -ErrorAction SilentlyContinue | Where-Object {{ $_.DisplayName -match 'Aetherium Launcher|^MC Launcher$' -and $_.InstallLocation }} | ForEach-Object {{
+    $cands.Add((Join-Path $_.InstallLocation $exeName))
+    $cands.Add((Join-Path $_.InstallLocation 'mc-launcher.exe'))
+  }}
+  if ($env:ProgramFiles) {{
+    $cands.Add((Join-Path $env:ProgramFiles ('Aetherium Launcher\' + $exeName)))
+    $cands.Add((Join-Path $env:ProgramFiles 'Aetherium Launcher\mc-launcher.exe'))
+    $cands.Add((Join-Path $env:ProgramFiles ('MC Launcher\' + $exeName)))
+  }}
+  if ($env:LOCALAPPDATA) {{
+    $cands.Add((Join-Path $env:LOCALAPPDATA ('Aetherium Launcher\' + $exeName)))
+    $cands.Add((Join-Path $env:LOCALAPPDATA 'Aetherium Launcher\mc-launcher.exe'))
+    $cands.Add((Join-Path $env:LOCALAPPDATA ('MC Launcher\' + $exeName)))
+  }}
+  $cands.Add($currentExe)
+  $best = $null
+  $bestVer = [uint64]0
+  $bestPref = 0
+  $hasBest = $false
+  $seen = @{{}}
+  foreach ($p in $cands) {{
+    if (-not $p) {{ continue }}
+    $norm = $p.Trim()
+    if ($seen.ContainsKey($norm.ToLowerInvariant())) {{ continue }}
+    $seen[$norm.ToLowerInvariant()] = $true
+    if (-not (Test-Path -LiteralPath $norm -PathType Leaf)) {{ continue }}
+    try {{
+      $vi = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($norm)
+      $ver64 = (([uint64]$vi.FileMajorPart) -shl 48) -bor (([uint64]$vi.FileMinorPart) -shl 32) -bor (([uint64]$vi.FileBuildPart) -shl 16) -bor ([uint64]$vi.FilePrivatePart)
+      $pref = 0
+      if ($isMsi -and $env:ProgramFiles -and $norm.StartsWith($env:ProgramFiles, [System.StringComparison]::OrdinalIgnoreCase)) {{ $pref = 2 }}
+      elseif ((-not $isMsi) -and $env:LOCALAPPDATA -and $norm.StartsWith($env:LOCALAPPDATA, [System.StringComparison]::OrdinalIgnoreCase)) {{ $pref = 2 }}
+      elseif ($norm.Equals($currentExe, [System.StringComparison]::OrdinalIgnoreCase)) {{ $pref = 1 }}
+      if ((-not $hasBest) -or ($ver64 -gt $bestVer) -or (($ver64 -eq $bestVer) -and ($pref -gt $bestPref))) {{
+        $hasBest = $true
+        $bestVer = $ver64
+        $bestPref = $pref
+        $best = $norm
+      }}
+    }} catch {{
+      if (-not $best) {{ $best = $norm }}
+    }}
+  }}
+  return $best
+}}
+if ($exitCode -in @(0, 3010, 1641)) {{
+  if ($relaunch) {{
+    $targetExe = Resolve-TargetExe
+    Write-Log ("Relaunching targetExe=" + $targetExe)
+    if ($targetExe -and (Test-Path -LiteralPath $targetExe -PathType Leaf)) {{
+      Start-Sleep -Milliseconds 600
+      Start-Process -FilePath $targetExe
+    }}
+  }}
+}} else {{
+  Write-Log 'Update failed; suppressing relaunch of stale binary.'
+  try {{
+    Add-Type -AssemblyName PresentationFramework -ErrorAction Stop
+    [System.Windows.MessageBox]::Show("Cập nhật Aetherium Launcher không thành công (mã lỗi: $exitCode).`nVui lòng kiểm tra log tại: $logFile", 'Aetherium Updater', [System.Windows.MessageBoxButton]::OK, [System.Windows.MessageBoxImage]::Error) | Out-Null
+  }} catch {{}}
+}}"#
     )
 }
 
@@ -486,7 +680,7 @@ fn build_windows_updater_ps_script(
 fn spawn_detached_installer(ps_script: &str, _installer_path: &Path) -> AppResult<()> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x08000000;
-    const DETACHED_PROCESS: u32 = 0x00000008;
+    const CREATE_NEW_PROCESS_GROUP: u32 = 0x00000200;
 
     let utf16_bytes: Vec<u8> = ps_script
         .encode_utf16()
@@ -498,12 +692,14 @@ fn spawn_detached_installer(ps_script: &str, _installer_path: &Path) -> AppResul
         .args([
             "-NoProfile",
             "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
             "-WindowStyle",
             "Hidden",
             "-EncodedCommand",
             &encoded,
         ])
-        .creation_flags(CREATE_NO_WINDOW | DETACHED_PROCESS)
+        .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP)
         .spawn()
         .map_err(|e| AppError::from(format!("Failed to spawn updater process: {}", e)))?;
 
@@ -579,12 +775,28 @@ mod tests {
         assert!(sanitize_installer_filename("..\\..\\startup\\evil.exe", "exe").is_err());
         assert!(sanitize_installer_filename("evil.bat", "exe").is_err());
 
-        let ps = build_windows_updater_ps_script(
+        let msi_ps = build_windows_updater_ps_script(
             Path::new(r"C:\Temp\aetherium & whoami.msi"),
             "msi",
             Path::new(r"C:\Program Files\Aetherium\app.exe"),
+            4242,
             true,
         );
-        assert!(ps.contains("'C:\\Temp\\aetherium & whoami.msi'"));
+        assert!(msi_ps.contains("'C:\\Temp\\aetherium & whoami.msi'"));
+        assert!(msi_ps.contains("$parentPid = 4242"));
+        assert!(msi_ps.contains("-Verb RunAs"));
+        assert!(msi_ps.contains("REINSTALL=ALL"));
+        assert!(msi_ps.contains("Resolve-TargetExe"));
+
+        let exe_ps = build_windows_updater_ps_script(
+            Path::new(r"C:\Temp\Aetherium-Setup.exe"),
+            "exe",
+            Path::new(r"C:\Users\Test\AppData\Local\Aetherium\app.exe"),
+            9001,
+            true,
+        );
+        assert!(exe_ps.contains("'C:\\Temp\\Aetherium-Setup.exe'"));
+        assert!(exe_ps.contains("$isMsi = $false"));
+        assert!(exe_ps.contains("@('/S')"));
     }
 }

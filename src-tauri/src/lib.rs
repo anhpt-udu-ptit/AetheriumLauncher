@@ -299,12 +299,21 @@ async fn update_account_skin(
             .ok_or_else(|| AppError::from(format!("Account '{}' not found", account_id)))?
     };
 
-    let data_url = crate::services::auth::local_skin_server::save_custom_skin_base64(
-        &data_root,
-        &account_uuid,
-        &png_base64,
-        is_cape,
-    )?;
+    let data_url = if png_base64.trim().is_empty() {
+        if skin_variant.is_none() {
+            return Err(AppError::from("Skin PNG data cannot be empty"));
+        }
+        None
+    } else {
+        Some(
+            crate::services::auth::local_skin_server::save_custom_skin_base64(
+                &data_root,
+                &account_uuid,
+                &png_base64,
+                is_cape,
+            )?,
+        )
+    };
 
     let updated = {
         let mut accounts = state.accounts.lock().unwrap();
@@ -312,15 +321,17 @@ async fn update_account_skin(
             .iter_mut()
             .find(|a| a.id == account_id)
             .ok_or_else(|| AppError::from(format!("Account '{}' not found", account_id)))?;
-        if is_cape {
-            target.cape_url = Some(data_url);
-        } else {
-            target.skin_url = Some(data_url);
+        if let Some(url) = data_url {
+            if is_cape {
+                target.cape_url = Some(url);
+            } else {
+                target.skin_url = Some(url);
+            }
+            target.local_skin_enabled = true;
         }
         if let Some(variant) = skin_variant {
             target.skin_variant = variant;
         }
-        target.local_skin_enabled = true;
         target.clone()
     };
 
@@ -1499,7 +1510,17 @@ async fn mc_tools_generate_avatar(
     style: String,
     size: u32,
 ) -> AppResult<String> {
-    crate::services::mc_tools::generate_avatar_png(&skin_base64, &style, size)
+    crate::services::mc_tools::generate_avatar_png_async(&skin_base64, &style, size).await
+}
+
+#[tauri::command]
+async fn mc_tools_preview_totem(
+    skin_base64: String,
+    hd_32: bool,
+    skin_variant: Option<SkinVariant>,
+) -> AppResult<String> {
+    let is_slim = matches!(skin_variant, Some(SkinVariant::Slim));
+    crate::services::mc_tools::generate_totem_preview_png_async(&skin_base64, hd_32, is_slim).await
 }
 
 #[tauri::command]
@@ -1510,6 +1531,7 @@ async fn mc_tools_build_totem_pack(
     pack_format: u32,
     hd_32: bool,
     target_instance_id: Option<String>,
+    skin_variant: Option<SkinVariant>,
 ) -> AppResult<String> {
     let raw_safe: String = pack_name
         .chars()
@@ -1531,13 +1553,16 @@ async fn mc_tools_build_totem_pack(
             .join("exports")
             .join(format!("{}_totem.zip", safe_name))
     };
-    crate::services::mc_tools::build_custom_totem_pack(
+    let is_slim = matches!(skin_variant, Some(SkinVariant::Slim));
+    crate::services::mc_tools::build_custom_totem_pack_async(
         &skin_base64,
         &pack_name,
         pack_format,
         hd_32,
+        is_slim,
         &out_path,
     )
+    .await
 }
 
 #[tauri::command]
@@ -2019,6 +2044,7 @@ pub fn run() {
             apply_instance_options_preset,
             restore_instance_options_backup,
             mc_tools_generate_avatar,
+            mc_tools_preview_totem,
             mc_tools_build_totem_pack,
             mc_tools_convert_pack_format,
             mc_tools_merge_packs,

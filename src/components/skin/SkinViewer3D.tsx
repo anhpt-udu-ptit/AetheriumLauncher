@@ -52,7 +52,7 @@ function getBoxFaces(
  * Generates an authentic pixel-by-pixel 64x64 Minecraft 1.8+ UV skin texture
  * covering all 6 faces of every limb and subtle 3D outer-layer details.
  */
-function createDefaultSteveSkinDataUrl(variant: SkinVariant = 'Classic'): string {
+export function createDefaultSteveSkinDataUrl(variant: SkinVariant = 'Classic'): string {
   if (typeof document === 'undefined') return '';
   const canvas = document.createElement('canvas');
   canvas.width = 64;
@@ -116,7 +116,6 @@ function createDefaultSteveSkinDataUrl(variant: SkinVariant = 'Classic'): string
   // 1. HEAD (u=0, v=0, 8x8x8)
   paintNoiseBox(0, 0, 8, 8, 8, skinPalette, 1);
   // Hair Top (8,0,8,8) & Back (24,8,8,8)
-  paintNoiseBox(0, 0, 8, 2, 8, hairPalette, 2); // top rows of sides & top
   for (let y = 0; y < 8; y++) {
     for (let x = 0; x < 8; x++) {
       // Top of head (8..15, 0..7)
@@ -322,12 +321,17 @@ export const SkinViewer3D: React.FC<SkinViewer3DProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewerRef = useRef<SkinViewer | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [texDims, setTexDims] = useState<{ w: number; h: number } | null>(null);
 
   const defaultSkin = useMemo(
     () => createDefaultSteveSkinDataUrl(variant),
     [variant],
   );
   const effectiveSkinUrl = skinUrl || defaultSkin;
+
+  useEffect(() => {
+    setTexDims(null);
+  }, [effectiveSkinUrl]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -344,9 +348,7 @@ export const SkinViewer3D: React.FC<SkinViewer3DProps> = ({
         canvas,
         width,
         height,
-        skin: effectiveSkinUrl || undefined,
         model: variant === 'Slim' ? 'slim' : 'default',
-        cape: capeUrl || undefined,
         fov: 42,
         zoom: 0.88,
         enableControls: true,
@@ -389,61 +391,85 @@ export const SkinViewer3D: React.FC<SkinViewer3DProps> = ({
 
   useEffect(() => {
     const viewer = viewerRef.current;
-    if (!viewer) return;
+    if (!viewer || viewer.disposed) return;
     viewer.setSize(width, height);
     viewer.fxaaPass.enabled = false;
   }, [width, height]);
 
   useEffect(() => {
     const viewer = viewerRef.current;
-    if (!viewer) return;
+    if (!viewer || viewer.disposed) return;
 
+    let cancelled = false;
     const modelType = variant === 'Slim' ? 'slim' : 'default';
     if (effectiveSkinUrl) {
       Promise.resolve(
         viewer.loadSkin(effectiveSkinUrl, { model: modelType }),
-      ).catch(() => {
-        if (defaultSkin && effectiveSkinUrl !== defaultSkin) {
-          Promise.resolve(
-            viewer.loadSkin(defaultSkin, { model: modelType }),
-          ).catch(() => {});
-        }
-      });
+      )
+        .then(() => {
+          if (!cancelled && !viewer.disposed) {
+            viewer.playerObject.skin.setOuterLayerVisible(showOuterLayer);
+          }
+        })
+        .catch(() => {
+          if (!cancelled && !viewer.disposed && defaultSkin && effectiveSkinUrl !== defaultSkin) {
+            Promise.resolve(
+              viewer.loadSkin(defaultSkin, { model: modelType }),
+            )
+              .then(() => {
+                if (!cancelled && !viewer.disposed) {
+                  viewer.playerObject.skin.setOuterLayerVisible(showOuterLayer);
+                }
+              })
+              .catch(() => {});
+          }
+        });
     } else {
       viewer.resetSkin();
     }
-  }, [effectiveSkinUrl, variant, defaultSkin]);
+
+    return () => {
+      cancelled = true;
+    };
+  }, [effectiveSkinUrl, variant, defaultSkin, showOuterLayer]);
 
   useEffect(() => {
     const viewer = viewerRef.current;
-    if (!viewer) return;
+    if (!viewer || viewer.disposed) return;
 
+    let cancelled = false;
     if (capeUrl) {
       Promise.resolve(
         viewer.loadCape(capeUrl, { backEquipment: 'cape' }),
       ).catch(() => {
-        viewer.resetCape();
+        if (!cancelled && !viewer.disposed) {
+          viewer.resetCape();
+        }
       });
     } else {
       viewer.resetCape();
     }
+
+    return () => {
+      cancelled = true;
+    };
   }, [capeUrl]);
 
   useEffect(() => {
     const viewer = viewerRef.current;
-    if (!viewer) return;
+    if (!viewer || viewer.disposed) return;
     viewer.animation = createAnimation(animation);
   }, [animation]);
 
   useEffect(() => {
     const viewer = viewerRef.current;
-    if (!viewer) return;
+    if (!viewer || viewer.disposed) return;
     viewer.playerObject.skin.setOuterLayerVisible(showOuterLayer);
   }, [showOuterLayer]);
 
   useEffect(() => {
     const viewer = viewerRef.current;
-    if (!viewer) return;
+    if (!viewer || viewer.disposed) return;
     viewer.autoRotate = autoRotate;
   }, [autoRotate]);
 
@@ -451,7 +477,7 @@ export const SkinViewer3D: React.FC<SkinViewer3DProps> = ({
   useEffect(() => {
     const syncPause = () => {
       const viewer = viewerRef.current;
-      if (!viewer) return;
+      if (!viewer || viewer.disposed) return;
       const hidden = typeof document !== 'undefined' && document.hidden;
       viewer.renderPaused = isHibernating || hidden;
     };
@@ -572,11 +598,17 @@ export const SkinViewer3D: React.FC<SkinViewer3DProps> = ({
             border: '1px solid var(--ui-border-color)',
             borderRadius: 'var(--ui-radius-control)',
           }}
-          title="2D Skin Texture (64x64 px)"
+          title="2D Skin Texture"
         >
           <img
             src={effectiveSkinUrl}
-            alt="Skin UV 64x64"
+            alt="Skin UV"
+            onLoad={(e) =>
+              setTexDims({
+                w: e.currentTarget.naturalWidth,
+                h: e.currentTarget.naturalHeight,
+              })
+            }
             className="h-12 w-12 object-contain"
             style={{ imageRendering: 'pixelated' }}
           />
@@ -584,7 +616,7 @@ export const SkinViewer3D: React.FC<SkinViewer3DProps> = ({
             className="font-mono-tech text-[9px] leading-none"
             style={{ color: 'var(--ui-text-muted)' }}
           >
-            64×64 PX
+            {texDims ? `${texDims.w}×${texDims.h} PX` : '64×64 PX'}
           </span>
         </div>
       )}

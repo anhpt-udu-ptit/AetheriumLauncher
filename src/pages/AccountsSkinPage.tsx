@@ -307,15 +307,11 @@ export const AccountsSkinPage: React.FC = () => {
 
   const handleVariantSwitch = async (nextVariant: SkinVariant) => {
     setStudioVariant(nextVariant);
-    if (
-      activeAccount &&
-      activeAccount.skin_url &&
-      activeAccount.skin_url.startsWith('data:')
-    ) {
+    if (activeAccount) {
       try {
         await updateAccountSkin(
           activeAccount.id,
-          activeAccount.skin_url,
+          '',
           false,
           nextVariant,
         );

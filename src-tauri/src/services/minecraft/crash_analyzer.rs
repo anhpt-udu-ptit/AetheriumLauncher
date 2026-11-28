@@ -175,6 +175,31 @@ pub fn analyze_crash_log(
         };
     }
 
+    // 4.5 Missing / wrong-architecture LWJGL or JNI native libraries (UnsatisfiedLinkError)
+    if lower.contains("unsatisfiedlinkerror")
+        || lower.contains("failed to locate library")
+        || lower.contains("can't load amd 64-bit .dll")
+        || lower.contains("can't load ia 32-bit .dll")
+    {
+        return CrashAnalysisReport {
+            error_code: exit_code,
+            category: "NATIVE_LIBRARY_ERROR".to_string(),
+            summary_vi: "Không tìm thấy hoặc sai kiến trúc thư viện native (LWJGL .dll).".to_string(),
+            summary_en: "Failed to locate or load native LWJGL/JNI library (.dll).".to_string(),
+            causes: vec![
+                "Missing native DLL in java.library.path / org.lwjgl.system.SharedLibraryExtractPath".to_string(),
+                "Native library architecture mismatch with selected Java runtime (x64 vs x86/ARM64)".to_string(),
+            ],
+            recommendations: vec![
+                "Khởi chạy lại Instance để tự động đồng bộ lại thư viện native (natives/java, natives/lwjgl) và classpath đúng kiến trúc / Relaunch the instance to re-extract architecture-matched natives cleanly.".to_string(),
+                "Kiểm tra Java Runtime đang chọn đúng bản 64-bit (x64) khớp với hệ điều hành / Verify the selected Java runtime matches your Windows CPU architecture.".to_string(),
+            ],
+            offending_mods,
+            raw_excerpt,
+            is_jvm_or_early_crash: false,
+        };
+    }
+
     // 5. LWJGL / OpenGL / GPU driver crash
     if lower.contains("glfw error")
         || lower.contains("pixel format not accelerated")
@@ -404,5 +429,16 @@ mod tests {
         let report = analyze_crash_log(1, &logs, &PathBuf::from("nonexistent"));
         assert_eq!(report.category, "JVM_FLAG_ERROR");
         assert!(report.is_jvm_or_early_crash);
+    }
+
+    #[test]
+    fn test_unsatisfied_link_error_detection() {
+        let logs = vec![
+            "Caused by: java.lang.RuntimeException: Could not execute entrypoint stage 'preLaunch' due to errors, provided by 'sodium' at 'net.caffeinemc.mods.sodium.fabric.SodiumPreLaunch'!".to_string(),
+            "Caused by: java.lang.UnsatisfiedLinkError: Failed to locate library: lwjgl.dll".to_string(),
+        ];
+        let report = analyze_crash_log(1, &logs, &PathBuf::from("nonexistent"));
+        assert_eq!(report.category, "NATIVE_LIBRARY_ERROR");
+        assert!(!report.is_jvm_or_early_crash);
     }
 }

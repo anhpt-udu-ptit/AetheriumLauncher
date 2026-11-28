@@ -994,6 +994,14 @@ pub async fn install_modrinth_item(
     .await
 }
 
+fn update_check_loaders(loader: &ModLoaderType) -> Vec<&'static str> {
+    match loader_slug(loader) {
+        Some("quilt") => vec!["quilt", "fabric"],
+        Some(l) => vec![l],
+        None => vec!["fabric", "forge", "neoforge", "quilt"],
+    }
+}
+
 async fn check_modrinth_updates_internal(
     instance_dir: &Path,
     mc_version: &str,
@@ -1014,10 +1022,7 @@ async fn check_modrinth_updates_internal(
         return Ok((mods, expected_sha1_by_old_sha1));
     }
 
-    let loaders: Vec<&str> = match loader_slug(loader) {
-        Some(l) => vec![l],
-        None => vec!["fabric", "forge", "neoforge", "quilt"],
-    };
+    let loaders = update_check_loaders(loader);
 
     let body = serde_json::json!({
         "hashes": hashes,
@@ -1045,10 +1050,15 @@ async fn check_modrinth_updates_internal(
         )));
     }
 
-    let updates_map: HashMap<String, ModrinthVersion> = resp.json().await?;
+    let raw_updates_map: HashMap<String, ModrinthVersion> = resp.json().await?;
+    let updates_map: HashMap<String, ModrinthVersion> = raw_updates_map
+        .into_iter()
+        .map(|(k, v)| (k.to_ascii_lowercase(), v))
+        .collect();
 
     for m in &mut mods {
-        if let Some(latest_ver) = updates_map.get(&m.sha1) {
+        let sha_key = m.sha1.to_ascii_lowercase();
+        if let Some(latest_ver) = updates_map.get(&sha_key) {
             if let Some(primary) = pick_primary_file(latest_ver, false) {
                 let latest_sha1 = primary.hashes.sha1.as_deref().unwrap_or("");
                 let has_newer = !latest_sha1.is_empty()
@@ -1057,7 +1067,7 @@ async fn check_modrinth_updates_internal(
                 m.latest_version_id = Some(latest_ver.id.clone());
                 m.latest_file_url = Some(primary.url.clone());
                 if has_newer {
-                    expected_sha1_by_old_sha1.insert(m.sha1.clone(), primary.hashes.sha1.clone());
+                    expected_sha1_by_old_sha1.insert(sha_key, primary.hashes.sha1.clone());
                 }
             }
         }
@@ -1112,7 +1122,8 @@ pub async fn update_selected_mods(
     std::fs::create_dir_all(&mods_folder)?;
 
     let mut download_items = Vec::new();
-    let mut old_files_to_remove = Vec::new();
+    let mut old_new_pairs: Vec<(std::path::PathBuf, std::path::PathBuf)> = Vec::new();
+    let mut skipped_errors = Vec::new();
 
     for m in &checked {
         if !m.update_available {
@@ -1122,10 +1133,15 @@ pub async fn update_selected_mods(
             continue;
         }
         let Some(ref url) = m.latest_file_url else {
+            skipped_errors.push(format!("{}: thiếu URL bản cập nhật", m.file_name));
             continue;
         };
-        let Ok(validated_url) = validate_modrinth_download_url(url) else {
-            continue;
+        let validated_url = match validate_modrinth_download_url(url) {
+            Ok(valid) => valid,
+            Err(e) => {
+                skipped_errors.push(format!("{}: {}", m.file_name, e));
+                continue;
+            }
         };
         let base_new_name = filename_from_url(&validated_url, &m.file_name);
         let final_name = if !m.enabled && !base_new_name.to_ascii_lowercase().ends_with(".disabled") {
@@ -1134,16 +1150,26 @@ pub async fn update_selected_mods(
             base_new_name
         };
         let dest = mods_folder.join(&final_name);
-        let sha1 = expected_hashes.get(&m.sha1).cloned().flatten();
+        let sha1 = expected_hashes
+            .get(&m.sha1.to_ascii_lowercase())
+            .cloned()
+            .flatten();
         download_items.push(DownloadItem {
             url: validated_url,
-            dest,
+            dest: dest.clone(),
             sha1,
             size: None,
         });
         if final_name != m.file_name {
-            old_files_to_remove.push(mods_folder.join(&m.file_name));
+            old_new_pairs.push((mods_folder.join(&m.file_name), dest));
         }
+    }
+
+    if download_items.is_empty() && !skipped_errors.is_empty() {
+        return Err(AppError::from(format!(
+            "Không thể chuẩn bị tải bản cập nhật mod: {}",
+            skipped_errors.join("; ")
+        )));
     }
 
     if !download_items.is_empty() {
@@ -1157,8 +1183,8 @@ pub async fn update_selected_mods(
             )
             .await?;
 
-        for old_path in old_files_to_remove {
-            if old_path.is_file() {
+        for (old_path, new_path) in old_new_pairs {
+            if new_path.is_file() && old_path.is_file() && old_path != new_path {
                 let _ = std::fs::remove_file(old_path);
             }
         }
@@ -1373,5 +1399,17 @@ mod tests {
         assert!(validate_modrinth_id("fabulously-optimized").is_ok());
         assert!(validate_modrinth_id("../etc/passwd").is_err());
         assert!(validate_modrinth_id("foo?admin=1").is_err());
+    }
+
+    #[test]
+    fn test_update_check_loaders_includes_fabric_for_quilt() {
+        assert_eq!(update_check_loaders(&ModLoaderType::Quilt), vec!["quilt", "fabric"]);
+        assert_eq!(update_check_loaders(&ModLoaderType::Fabric), vec!["fabric"]);
+        assert_eq!(update_check_loaders(&ModLoaderType::Forge), vec!["forge"]);
+        assert_eq!(update_check_loaders(&ModLoaderType::NeoForge), vec!["neoforge"]);
+        assert_eq!(
+            update_check_loaders(&ModLoaderType::Vanilla),
+            vec!["fabric", "forge", "neoforge", "quilt"]
+        );
     }
 }

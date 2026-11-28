@@ -784,7 +784,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       throw new Error('Không tìm thấy tệp cài đặt phù hợp.');
     }
 
-    set({ installingUpdate: true });
+    set({ installingUpdate: true, updateProgress: null });
     get().appendLog(`[Updater] Bắt đầu tải bản cập nhật: ${asset.name} (${asset.kind})...`);
 
     try {

@@ -376,27 +376,37 @@ export const InstancesPage: React.FC = () => {
     }
   };
 
-  const handleBulkUpdateMods = async () => {
-    if (!selectedInstance) return;
+  const runModUpdates = async (targetFiles: string[]) => {
+    if (!selectedInstance || targetFiles.length === 0) return;
     setUpdatingMods(true);
     setActionMsg(null);
     try {
-      const targetFiles =
-        selectedModFiles.length > 0
-          ? selectedModFiles
-          : filteredMods.filter((m) => m.update_available).map((m) => m.file_name);
+      const beforeByFile = new Map(mods.map((m) => [m.file_name, m.sha1]));
       const updated = await tauriClient.updateInstanceMods(
         selectedInstance.id,
         targetFiles,
       );
       setMods(updated);
       setSelectedModFiles([]);
+      const changedCount = updated.reduce((acc, m) => {
+        const prevSha = beforeByFile.get(m.file_name);
+        return !prevSha || prevSha !== m.sha1 ? acc + 1 : acc;
+      }, 0);
+      const removedOrRenamed = Array.from(beforeByFile.keys()).filter(
+        (fn) => !updated.some((u) => u.file_name === fn),
+      ).length;
+      const effectiveUpdated = Math.max(changedCount, removedOrRenamed);
+
       setActionMsg({
         type: 'ok',
         text:
-          language === 'vi'
-            ? 'Đã cập nhật các mod lên phiên bản mới nhất!'
-            : 'Updated selected mods to latest versions!',
+          effectiveUpdated > 0
+            ? language === 'vi'
+              ? `Đã cập nhật ${effectiveUpdated} mod lên phiên bản mới nhất!`
+              : `Updated ${effectiveUpdated} mod(s) to latest versions!`
+            : language === 'vi'
+              ? 'Không có mod nào được nâng cấp (mod đã mới nhất hoặc chưa có bản Modrinth tương thích).'
+              : 'No mods were upgraded (mods may already be current or lack compatible Modrinth builds).',
       });
     } catch (err) {
       setActionMsg({
@@ -406,6 +416,34 @@ export const InstancesPage: React.FC = () => {
     } finally {
       setUpdatingMods(false);
     }
+  };
+
+  const handleBulkUpdateMods = async () => {
+    if (!selectedInstance) return;
+    const outdatedSelected =
+      selectedModFiles.length > 0
+        ? mods
+            .filter(
+              (m) => m.update_available && selectedModFiles.includes(m.file_name),
+            )
+            .map((m) => m.file_name)
+        : filteredMods.filter((m) => m.update_available).map((m) => m.file_name);
+
+    const targetFiles =
+      outdatedSelected.length > 0 ? outdatedSelected : selectedModFiles;
+
+    if (targetFiles.length === 0) {
+      setActionMsg({
+        type: 'ok',
+        text:
+          language === 'vi'
+            ? 'Không có mod nào cần cập nhật trong danh sách đã chọn.'
+            : 'No outdated mods found in the current selection.',
+      });
+      return;
+    }
+
+    await runModUpdates(targetFiles);
   };
 
   const handleBulkSetModsEnabled = async (enabled: boolean) => {
@@ -1273,6 +1311,18 @@ export const InstancesPage: React.FC = () => {
                           </div>
 
                           <div className="flex items-center gap-2 shrink-0">
+                            {mod.update_available && (
+                              <TactileButton
+                                variant="primary"
+                                size="sm"
+                                disabled={updatingMods}
+                                loading={updatingMods}
+                                onClick={() => runModUpdates([mod.file_name])}
+                                icon={<Download className="h-3.5 w-3.5" />}
+                              >
+                                {language === 'vi' ? 'Cập nhật' : 'Update'}
+                              </TactileButton>
+                            )}
                             <UiverseToggle
                               checked={mod.enabled}
                               onChange={() => handleToggleMod(mod.file_name)}

@@ -14,14 +14,15 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 ///
 /// - `<= 1.16.5` -> Java 8
 /// - `1.17 ..= 1.20.4` -> Java 17
-/// - `>= 1.20.5` -> Java 21
+/// - `1.20.5 ..= 1.21.x` -> Java 21
+/// - `>= 26.0` (2026+ releases) -> Java 25
 pub fn required_java_major(mc_version: &str) -> u32 {
     let trimmed = mc_version.trim();
     if trimmed.is_empty() {
         return 17;
     }
 
-    // Handle Mojang snapshot identifiers such as "24w14a" (1.20.5+), "23w51b" (1.20.4).
+    // Handle Mojang snapshot identifiers such as "26w..." (Java 25), "24w14a" (Java 21), "23w51b" (Java 17).
     let lower = trimmed.to_ascii_lowercase();
     if let Some((yy_str, rest)) = lower.split_once('w') {
         if yy_str.len() == 2
@@ -29,6 +30,9 @@ pub fn required_java_major(mc_version: &str) -> u32 {
             && rest.chars().next().is_some_and(|c| c.is_ascii_digit())
         {
             if let Ok(yy) = yy_str.parse::<u32>() {
+                if yy >= 26 {
+                    return 25;
+                }
                 if yy >= 24 {
                     return 21;
                 }
@@ -62,6 +66,9 @@ pub fn required_java_major(mc_version: &str) -> u32 {
 
     if major == 0 {
         return 8;
+    }
+    if major >= 26 {
+        return 25;
     }
     if major >= 2 {
         return 21;
@@ -416,6 +423,8 @@ mod tests {
         assert_eq!(required_java_major("1.20.4"), 17);
         assert_eq!(required_java_major("1.20.5"), 21);
         assert_eq!(required_java_major("24w14a"), 21);
+        assert_eq!(required_java_major("26.3"), 25);
+        assert_eq!(required_java_major("26w02a"), 25);
     }
 
     #[test]

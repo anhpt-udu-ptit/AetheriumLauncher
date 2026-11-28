@@ -20,7 +20,8 @@ import {
 } from 'lucide-react';
 import { tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
-import { SkinViewer3D } from '../components/skin/SkinViewer3D';
+import { createDefaultSteveSkinDataUrl, SkinViewer3D } from '../components/skin/SkinViewer3D';
+import type { SkinVariant } from '../types';
 import {
   TactileButton,
   UiverseBadge,
@@ -33,14 +34,39 @@ type ToolTab = 'totem-avatar' | 'skin-painter' | 'pack-workshop' | 'world-utils'
 type PaintTool = 'pencil' | 'eraser' | 'eyedropper' | 'fill';
 
 const PACK_FORMATS = [
+  { label: '26.x / 1.21.9+ (Format 69)', value: 69 },
+  { label: '1.21.5 – 1.21.8 (Format 55)', value: 55 },
   { label: '1.21.4 (Format 46)', value: 46 },
-  { label: '1.21 – 1.21.1 (Format 34)', value: 34 },
-  { label: '1.20.4 (Format 22)', value: 22 },
-  { label: '1.20.1 (Format 15)', value: 15 },
+  { label: '1.21 – 1.21.3 (Format 34)', value: 34 },
+  { label: '1.20.3 – 1.20.4 (Format 22)', value: 22 },
+  { label: '1.20 – 1.20.2 (Format 15)', value: 15 },
   { label: '1.16.5 (Format 6)', value: 6 },
   { label: '1.12.2 (Format 3)', value: 3 },
   { label: '1.8.9 (Format 1)', value: 1 },
 ];
+
+function inferPackFormatForMcVersion(mcVersion?: string): number {
+  if (!mcVersion) return 34;
+  const clean = mcVersion.split(/[-_\s]/)[0].trim();
+  const parts = clean.split('.').map((p) => Number.parseInt(p, 10));
+  const major = parts[0] || 0;
+  const minor = parts[1] || 0;
+  const patch = parts[2] || 0;
+  if (major >= 26 || major >= 2) return 69;
+  if (major === 1) {
+    if (minor >= 21) {
+      if (patch >= 9) return 69;
+      if (patch >= 5) return 55;
+      if (patch >= 4) return 46;
+      return 34;
+    }
+    if (minor === 20) return patch >= 3 ? 22 : 15;
+    if (minor >= 16) return 6;
+    if (minor >= 11) return 3;
+    return 1;
+  }
+  return 34;
+}
 
 const PAINTING_SLOTS = [
   'kebab',
@@ -70,32 +96,15 @@ const PAINTING_SLOTS = [
   'donkey_kong',
 ];
 
-function createBlankSkinDataUrl(): string {
-  const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
+function drawSkinToPainterCanvas(img: HTMLImageElement, canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext('2d');
-  if (ctx) {
-    // Classic Steve-like starter block colors
-    ctx.fillStyle = '#c69c6d';
-    ctx.fillRect(8, 8, 8, 8);
-    ctx.fillStyle = '#4a3525';
-    ctx.fillRect(8, 8, 8, 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(9, 11, 2, 1);
-    ctx.fillRect(13, 11, 2, 1);
-    ctx.fillStyle = '#3b5998';
-    ctx.fillRect(10, 11, 1, 1);
-    ctx.fillRect(14, 11, 1, 1);
-    ctx.fillStyle = '#00aaaa';
-    ctx.fillRect(20, 20, 8, 12);
-    ctx.fillRect(44, 20, 4, 12);
-    ctx.fillRect(36, 52, 4, 12);
-    ctx.fillStyle = '#3d4c9c';
-    ctx.fillRect(4, 20, 4, 12);
-    ctx.fillRect(20, 52, 4, 12);
-  }
-  return canvas.toDataURL('image/png');
+  if (!ctx) return;
+  ctx.imageSmoothingEnabled = false;
+  ctx.clearRect(0, 0, 64, 64);
+  const nw = img.naturalWidth || 64;
+  const nh = img.naturalHeight || 64;
+  const targetH = nw === nh * 2 ? 32 : 64;
+  ctx.drawImage(img, 0, 0, 64, targetH);
 }
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -134,14 +143,23 @@ export const McToolsPage: React.FC = () => {
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // 1. Totem & Avatar Lab state
+  const [hasCustomTotemSkin, setHasCustomTotemSkin] = useState(false);
+  const [totemVariant, setTotemVariant] = useState<SkinVariant>(
+    () => activeAccount?.skin_variant ?? 'Classic',
+  );
   const [sourceSkinDataUrl, setSourceSkinDataUrl] = useState<string>(
-    () => activeAccount?.skin_url || createBlankSkinDataUrl(),
+    () =>
+      activeAccount?.skin_url ||
+      createDefaultSteveSkinDataUrl(activeAccount?.skin_variant ?? 'Classic'),
   );
   const [avatarStyle, setAvatarStyle] = useState<'flat' | 'framed'>('framed');
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null);
   const [totemPackName, setTotemPackName] = useState('MyCustomTotem');
-  const [totemFormat, setTotemFormat] = useState(34);
+  const [totemFormat, setTotemFormat] = useState(() =>
+    inferPackFormatForMcVersion(selectedInstance?.mc_version),
+  );
   const [totemHd32, setTotemHd32] = useState(true);
+  const [totemPreviewUrl, setTotemPreviewUrl] = useState<string>('');
   const [buildingTotem, setBuildingTotem] = useState(false);
 
   // 2. 2D/3D Skin Painter state
@@ -149,7 +167,9 @@ export const McToolsPage: React.FC = () => {
   const [paintTool, setPaintTool] = useState<PaintTool>('pencil');
   const [paintColor, setPaintColor] = useState('#4ade80');
   const [mirrorX, setMirrorX] = useState(false);
-  const [painterSkinUrl, setPainterSkinUrl] = useState<string>(() => createBlankSkinDataUrl());
+  const [painterSkinUrl, setPainterSkinUrl] = useState<string>(() =>
+    createDefaultSteveSkinDataUrl(activeAccount?.skin_variant ?? 'Classic'),
+  );
   const [undoStack, setUndoStack] = useState<ImageData[]>([]);
   const [redoStack, setRedoStack] = useState<ImageData[]>([]);
   const [isDrawing, setIsDrawing] = useState(false);
@@ -175,18 +195,59 @@ export const McToolsPage: React.FC = () => {
   const [motdBold, setMotdBold] = useState(true);
   const [copiedMotd, setCopiedMotd] = useState(false);
 
-  // Load painter canvas from painterSkinUrl on mount
+  // Sync account skin & arm variant when active account changes (unless user uploaded a custom PNG)
+  useEffect(() => {
+    const nextVariant = activeAccount?.skin_variant ?? 'Classic';
+    setTotemVariant(nextVariant);
+    if (!hasCustomTotemSkin) {
+      setSourceSkinDataUrl(
+        activeAccount?.skin_url || createDefaultSteveSkinDataUrl(nextVariant),
+      );
+    }
+  }, [activeAccount?.id, activeAccount?.skin_url, activeAccount?.skin_variant, hasCustomTotemSkin]);
+
+  // Keep default Steve fallback in sync with selected totemVariant when no uploaded/account skin is set
+  useEffect(() => {
+    if (!hasCustomTotemSkin && !activeAccount?.skin_url) {
+      setSourceSkinDataUrl(createDefaultSteveSkinDataUrl(totemVariant));
+    }
+  }, [totemVariant, hasCustomTotemSkin, activeAccount?.skin_url]);
+
+  // Sync pack format default when selected instance switches
+  useEffect(() => {
+    if (selectedInstance?.mc_version) {
+      setTotemFormat(inferPackFormatForMcVersion(selectedInstance.mc_version));
+    }
+  }, [selectedInstance?.id, selectedInstance?.mc_version]);
+
+  // Live Totem of Undying texture preview
+  useEffect(() => {
+    if (toolTab !== 'totem-avatar' || !sourceSkinDataUrl) return;
+    let cancelled = false;
+    tauriClient
+      .mcToolsPreviewTotem(sourceSkinDataUrl, totemHd32, totemVariant)
+      .then((url) => {
+        if (!cancelled) {
+          setTotemPreviewUrl(url);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setTotemPreviewUrl('');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [toolTab, sourceSkinDataUrl, totemHd32, totemVariant]);
+
+  // Load painter canvas from painterSkinUrl on tab mount
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      ctx.clearRect(0, 0, 64, 64);
-      ctx.drawImage(img, 0, 0, 64, 64);
-    };
+    img.onload = () => drawSkinToPainterCanvas(img, canvas);
     img.src = painterSkinUrl;
   }, [toolTab]);
 
@@ -210,17 +271,15 @@ export const McToolsPage: React.FC = () => {
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         if (target === 'totem') {
+          setHasCustomTotemSkin(true);
           setSourceSkinDataUrl(reader.result);
         } else {
           setPainterSkinUrl(reader.result);
           const canvas = canvasRef.current;
-          const ctx = canvas?.getContext('2d');
-          if (canvas && ctx) {
+          if (canvas) {
             const img = new Image();
-            img.onload = () => {
-              ctx.clearRect(0, 0, 64, 64);
-              ctx.drawImage(img, 0, 0, 64, 64);
-            };
+            img.crossOrigin = 'anonymous';
+            img.onload = () => drawSkinToPainterCanvas(img, canvas);
             img.src = reader.result;
           }
         }
@@ -232,10 +291,11 @@ export const McToolsPage: React.FC = () => {
   const handleGenerateAvatar = async () => {
     setFeedback(null);
     try {
-      const b64 = sourceSkinDataUrl.includes('base64,')
-        ? sourceSkinDataUrl.split('base64,')[1]
-        : sourceSkinDataUrl;
-      const url = await tauriClient.mcToolsGenerateAvatar(b64, avatarStyle, 192);
+      const url = await tauriClient.mcToolsGenerateAvatar(
+        sourceSkinDataUrl,
+        avatarStyle,
+        192,
+      );
       setAvatarPreviewUrl(url);
     } catch (err) {
       setFeedback({ type: 'err', text: String(err) });
@@ -246,15 +306,13 @@ export const McToolsPage: React.FC = () => {
     setBuildingTotem(true);
     setFeedback(null);
     try {
-      const b64 = sourceSkinDataUrl.includes('base64,')
-        ? sourceSkinDataUrl.split('base64,')[1]
-        : sourceSkinDataUrl;
       const outPath = await tauriClient.mcToolsBuildTotemPack(
-        b64,
+        sourceSkinDataUrl,
         totemPackName || 'CustomTotem',
         totemFormat,
         totemHd32,
         selectedInstance?.id,
+        totemVariant,
       );
       setFeedback({
         type: 'ok',
@@ -494,7 +552,7 @@ export const McToolsPage: React.FC = () => {
       {toolTab === 'totem-avatar' && (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           <UiverseCard className="flex flex-col gap-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="font-bold text-sm">
                 {language === 'vi' ? '1. Chọn Skin Nguồn' : '1. Source Skin'}
               </h2>
@@ -508,6 +566,7 @@ export const McToolsPage: React.FC = () => {
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) handleUploadSkinFile(f, 'totem');
+                    e.target.value = '';
                   }}
                 />
               </label>
@@ -516,17 +575,44 @@ export const McToolsPage: React.FC = () => {
             <div className="flex justify-center py-2">
               <SkinViewer3D
                 skinUrl={sourceSkinDataUrl}
+                variant={totemVariant}
                 width={240}
                 height={280}
                 animation="idle"
               />
             </div>
 
-            {activeAccount?.skin_url && (
+            <div className="grid grid-cols-2 gap-2">
+              <TactileButton
+                variant={totemVariant === 'Classic' ? 'primary' : 'secondary'}
+                size="sm"
+                fullWidth
+                onClick={() => setTotemVariant('Classic')}
+              >
+                Classic (4px)
+              </TactileButton>
+              <TactileButton
+                variant={totemVariant === 'Slim' ? 'primary' : 'secondary'}
+                size="sm"
+                fullWidth
+                onClick={() => setTotemVariant('Slim')}
+              >
+                Slim (3px)
+              </TactileButton>
+            </div>
+
+            {activeAccount && (
               <TactileButton
                 variant="ghost"
                 size="sm"
-                onClick={() => setSourceSkinDataUrl(activeAccount.skin_url!)}
+                onClick={() => {
+                  const v = activeAccount.skin_variant ?? 'Classic';
+                  setHasCustomTotemSkin(false);
+                  setTotemVariant(v);
+                  setSourceSkinDataUrl(
+                    activeAccount.skin_url || createDefaultSteveSkinDataUrl(v),
+                  );
+                }}
               >
                 {language === 'vi'
                   ? `Dùng Skin của "${activeAccount.username}"`
@@ -538,9 +624,46 @@ export const McToolsPage: React.FC = () => {
           <div className="flex flex-col gap-4">
             {/* Totem Builder */}
             <UiverseCard className="flex flex-col gap-3">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <h2 className="font-bold text-sm">Custom Totem of Undying Pack</h2>
                 <UiverseBadge tone="accent">Resource Pack .zip</UiverseBadge>
+              </div>
+              <div className="flex items-center gap-3 p-3" style={{ background: 'var(--ui-bg-elevated)', borderRadius: 'var(--ui-radius-control)', border: '1px solid var(--ui-border-color)' }}>
+                <div
+                  className="flex h-20 w-20 shrink-0 items-center justify-center border"
+                  style={{
+                    background: 'var(--ui-bg-surface)',
+                    borderColor: 'var(--ui-border-color)',
+                    borderRadius: 'var(--ui-radius-control)',
+                  }}
+                >
+                  {totemPreviewUrl ? (
+                    <img
+                      src={totemPreviewUrl}
+                      alt="Totem Preview"
+                      className="h-16 w-16 object-contain"
+                      style={{ imageRendering: 'pixelated' }}
+                    />
+                  ) : (
+                    <Sparkles className="h-6 w-6 opacity-40" />
+                  )}
+                </div>
+                <div className="flex flex-col gap-1 min-w-0">
+                  <div className="text-xs font-bold" style={{ color: 'var(--ui-text-primary)' }}>
+                    {language === 'vi' ? 'Xem trước Totem từ Skin' : 'Live Totem Preview'}
+                  </div>
+                  <div className="text-[11px]" style={{ color: 'var(--ui-text-secondary)' }}>
+                    {language === 'vi'
+                      ? 'Hiển thị trực tiếp kết cấu Totem (gồm cả lớp mũ/áo ngoài & cánh tay trái/phải).'
+                      : 'Real-time Totem sprite including outer layers and distinct left/right limbs.'}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 mt-0.5">
+                    <UiverseBadge tone="secondary">
+                      {totemHd32 ? '32×32 HD' : '16×16 Classic'}
+                    </UiverseBadge>
+                    <UiverseBadge tone="accent">{totemVariant}</UiverseBadge>
+                  </div>
+                </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -737,7 +860,13 @@ export const McToolsPage: React.FC = () => {
               <UiverseBadge tone="accent">64×64</UiverseBadge>
             </div>
             <div className="flex justify-center">
-              <SkinViewer3D skinUrl={painterSkinUrl} width={250} height={290} animation="walk" />
+              <SkinViewer3D
+                skinUrl={painterSkinUrl}
+                variant={activeAccount?.skin_variant ?? 'Classic'}
+                width={250}
+                height={290}
+                animation="walk"
+              />
             </div>
             <div className="flex flex-wrap gap-2">
               <TactileButton

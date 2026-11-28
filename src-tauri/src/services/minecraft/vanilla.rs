@@ -97,8 +97,28 @@ pub async fn fetch_vanilla_versions(include_snapshots: bool) -> AppResult<Vec<Mc
         .collect())
 }
 
-/// Evaluates Mojang/Loader `rules` array for a Windows x64 runtime environment.
-pub(crate) fn rules_allow_windows(rules: Option<&Value>) -> bool {
+/// Returns the normalized Windows architecture label of the launcher host (`"x64"`, `"arm64"`, or `"x86"`).
+pub(crate) fn host_windows_arch() -> &'static str {
+    if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else if cfg!(target_arch = "x86") {
+        "x86"
+    } else {
+        "x64"
+    }
+}
+
+fn os_arch_matches(rule_arch: &str, target_arch: &str) -> bool {
+    let al = rule_arch.trim().to_ascii_lowercase();
+    match target_arch {
+        "arm64" => al == "arm64" || al == "aarch64",
+        "x86" => al == "x86" || al == "i386" || al == "i686" || al == "32",
+        _ => al == "x86_64" || al == "amd64" || al == "x64",
+    }
+}
+
+/// Evaluates Mojang/Loader `rules` array for a Windows runtime with the requested architecture.
+pub(crate) fn rules_allow_windows_for_arch(rules: Option<&Value>, target_arch: &str) -> bool {
     let Some(Value::Array(arr)) = rules else {
         return true;
     };
@@ -129,10 +149,7 @@ pub(crate) fn rules_allow_windows(rules: Option<&Value>) -> bool {
                 let arch_ok = os_obj
                     .get("arch")
                     .and_then(|v| v.as_str())
-                    .map(|a| {
-                        let al = a.to_ascii_lowercase();
-                        al == "x86_64" || al == "amd64" || al == "x64"
-                    })
+                    .map(|a| os_arch_matches(a, target_arch))
                     .unwrap_or(true);
                 name_ok && arch_ok
             }
@@ -144,6 +161,62 @@ pub(crate) fn rules_allow_windows(rules: Option<&Value>) -> bool {
     }
 
     allowed
+}
+
+/// Evaluates Mojang/Loader `rules` array for the current Windows host runtime environment.
+pub(crate) fn rules_allow_windows(rules: Option<&Value>) -> bool {
+    rules_allow_windows_for_arch(rules, host_windows_arch())
+}
+
+fn token_matches_windows_native_arch(raw: &str, target_arch: &str) -> bool {
+    let mut s = raw.trim().to_ascii_lowercase();
+    if let Some((base, _)) = s.split_once('@') {
+        s = base.to_string();
+    }
+    if let Some(stripped) = s.strip_suffix(".jar").or_else(|| s.strip_suffix(".zip")) {
+        s = stripped.to_string();
+    }
+    if !s.contains("natives-windows") {
+        return true;
+    }
+
+    if s.ends_with("natives-windows-arm64") || s.ends_with("natives-windows-aarch64") {
+        target_arch == "arm64"
+    } else if s.ends_with("natives-windows-x86") || s.ends_with("natives-windows-32") {
+        target_arch == "x86"
+    } else if s.ends_with("natives-windows-x64")
+        || s.ends_with("natives-windows-amd64")
+        || s.ends_with("natives-windows-x86_64")
+        || s.ends_with("natives-windows-64")
+    {
+        target_arch == "x64"
+    } else if s.ends_with(":natives-windows") || s.ends_with("-natives-windows") {
+        target_arch == "x64"
+    } else {
+        true
+    }
+}
+
+/// Filters out Windows native library entries targeting a different CPU architecture
+/// (e.g., Mojang 1.19+/26.x manifests ship `:natives-windows`, `:natives-windows-arm64`,
+/// and `:natives-windows-x86` all with `os.name == "windows"` and no `os.arch` rule).
+pub(crate) fn library_matches_windows_arch(lib: &Value, target_arch: &str) -> bool {
+    if let Some(name) = lib.get("name").and_then(|v| v.as_str()) {
+        if !token_matches_windows_native_arch(name, target_arch) {
+            return false;
+        }
+    }
+    if let Some(path) = lib
+        .get("downloads")
+        .and_then(|d| d.get("artifact"))
+        .and_then(|a| a.get("path"))
+        .and_then(|v| v.as_str())
+    {
+        if !token_matches_windows_native_arch(path, target_arch) {
+            return false;
+        }
+    }
+    true
 }
 
 /// Converts a Maven coordinate (`group:artifact:version[:classifier][@ext]`) to a relative repository path.
@@ -179,9 +252,13 @@ pub(crate) fn collect_library_downloads(
     let Some(Value::Array(libs)) = libraries_val else {
         return;
     };
+    let target_arch = host_windows_arch();
+    let arch_bits = if target_arch == "x86" { "32" } else { "64" };
 
     for lib in libs {
-        if !rules_allow_windows(lib.get("rules")) {
+        if !rules_allow_windows_for_arch(lib.get("rules"), target_arch)
+            || !library_matches_windows_arch(lib, target_arch)
+        {
             continue;
         }
 
@@ -220,11 +297,11 @@ pub(crate) fn collect_library_downloads(
                 .and_then(|n| n.get("windows"))
                 .and_then(|v| v.as_str())
             {
-                let win_key = win_key_raw.replace("${arch}", "64");
-                if let Some(classifier) = downloads
-                    .get("classifiers")
-                    .and_then(|c| c.get(&win_key))
-                {
+                let win_key = win_key_raw.replace("${arch}", arch_bits);
+                if let Some(classifier) = downloads.get("classifiers").and_then(|c| {
+                    c.get(&win_key)
+                        .or_else(|| c.get("natives-windows"))
+                }) {
                     if let Some(url) = classifier.get("url").and_then(|v| v.as_str()) {
                         if !url.is_empty() {
                             if let Some(rel) = classifier.get("path").and_then(|v| v.as_str()) {
@@ -384,4 +461,46 @@ pub async fn ensure_vanilla_installed(
     }
 
     Ok(version_json)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn test_library_matches_windows_arch_filters_arm64_and_x86_on_x64() {
+        let win_x64 = json!({
+            "name": "org.lwjgl:lwjgl:3.4.3:natives-windows",
+            "rules": [{"action": "allow", "os": {"name": "windows"}}],
+            "downloads": {"artifact": {"path": "org/lwjgl/lwjgl/3.4.3/lwjgl-3.4.3-natives-windows.jar", "url": "https://example.com/x64.jar"}}
+        });
+        let win_arm64 = json!({
+            "name": "org.lwjgl:lwjgl:3.4.3:natives-windows-arm64",
+            "rules": [{"action": "allow", "os": {"name": "windows"}}],
+            "downloads": {"artifact": {"path": "org/lwjgl/lwjgl/3.4.3/lwjgl-3.4.3-natives-windows-arm64.jar", "url": "https://example.com/arm64.jar"}}
+        });
+        let win_x86 = json!({
+            "name": "org.lwjgl:lwjgl:3.3.3:natives-windows-x86",
+            "rules": [{"action": "allow", "os": {"name": "windows"}}],
+            "downloads": {"artifact": {"path": "org/lwjgl/lwjgl/3.3.3/lwjgl-3.3.3-natives-windows-x86.jar", "url": "https://example.com/x86.jar"}}
+        });
+
+        assert!(library_matches_windows_arch(&win_x64, "x64"));
+        assert!(!library_matches_windows_arch(&win_arm64, "x64"));
+        assert!(!library_matches_windows_arch(&win_x86, "x64"));
+
+        assert!(!library_matches_windows_arch(&win_x64, "arm64"));
+        assert!(library_matches_windows_arch(&win_arm64, "arm64"));
+        assert!(!library_matches_windows_arch(&win_x86, "arm64"));
+
+        assert!(!library_matches_windows_arch(&win_x64, "x86"));
+        assert!(library_matches_windows_arch(&win_x86, "x86"));
+
+        let mut out = Vec::new();
+        let libs = json!([win_x64, win_arm64, win_x86]);
+        collect_library_downloads(Some(&libs), Path::new("libs"), &mut out);
+        assert_eq!(out.len(), 1);
+        assert!(out[0].dest.to_string_lossy().contains("natives-windows.jar"));
+    }
 }

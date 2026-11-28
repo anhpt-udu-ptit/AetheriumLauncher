@@ -903,18 +903,23 @@ export async function updateAccountSkin(
   if (!target) {
     throw new Error('Account not found');
   }
-  const dataUrl = pngBase64.startsWith('data:')
-    ? pngBase64
-    : `data:image/png;base64,${pngBase64}`;
-  if (isCape) {
-    target.cape_url = dataUrl;
-  } else {
-    target.skin_url = dataUrl;
+  const trimmed = pngBase64.trim();
+  if (trimmed) {
+    const dataUrl = trimmed.startsWith('data:')
+      ? trimmed
+      : `data:image/png;base64,${trimmed}`;
+    if (isCape) {
+      target.cape_url = dataUrl;
+    } else {
+      target.skin_url = dataUrl;
+    }
+    target.local_skin_enabled = true;
+  } else if (!skinVariant) {
+    throw new Error('Skin PNG data cannot be empty');
   }
   if (skinVariant) {
     target.skin_variant = skinVariant;
   }
-  target.local_skin_enabled = true;
   saveMockState(state);
   return { ...target };
 }
@@ -2165,12 +2170,140 @@ export async function mcToolsGenerateAvatar(
   return `data:image/png;base64,${skinBase64}`;
 }
 
+function renderTotemPreviewInBrowser(
+  skinInput: string,
+  hd32: boolean,
+  isSlim: boolean,
+): Promise<string> {
+  if (typeof document === 'undefined' || !skinInput) {
+    return Promise.resolve('');
+  }
+  const srcUrl =
+    skinInput.startsWith('data:') ||
+    skinInput.startsWith('http://') ||
+    skinInput.startsWith('https://')
+      ? skinInput
+      : `data:image/png;base64,${skinInput}`;
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      try {
+        const w = img.naturalWidth;
+        const h = img.naturalHeight;
+        if (w < 64 || h < 32) {
+          resolve('');
+          return;
+        }
+        const normH = w === h ? 64 : w === h * 2 ? 32 : Math.min(64, h);
+        const normCanvas = document.createElement('canvas');
+        normCanvas.width = 64;
+        normCanvas.height = normH;
+        const nctx = normCanvas.getContext('2d');
+        if (!nctx) {
+          resolve('');
+          return;
+        }
+        nctx.imageSmoothingEnabled = false;
+        nctx.drawImage(img, 0, 0, 64, normH);
+
+        const makePart = (
+          bx: number,
+          by: number,
+          ox: number,
+          oy: number,
+          pw: number,
+          ph: number,
+          includeOuter: boolean,
+          flipH = false,
+        ) => {
+          const c = document.createElement('canvas');
+          c.width = pw;
+          c.height = ph;
+          const ctx = c.getContext('2d');
+          if (!ctx) return c;
+          ctx.imageSmoothingEnabled = false;
+          if (flipH) {
+            ctx.translate(pw, 0);
+            ctx.scale(-1, 1);
+          }
+          ctx.drawImage(normCanvas, bx, by, pw, ph, 0, 0, pw, ph);
+          if (includeOuter) {
+            ctx.drawImage(normCanvas, ox, oy, pw, ph, 0, 0, pw, ph);
+          }
+          return c;
+        };
+
+        const has64 = normH >= 64;
+        const armW = isSlim ? 3 : 4;
+        const head = makePart(8, 8, 40, 8, 8, 8, true);
+        const torso = makePart(20, 20, 20, 36, 8, 12, has64);
+        const rArm = makePart(44, 20, 44, 36, armW, 12, has64);
+        const lArm = has64
+          ? makePart(36, 52, 52, 52, armW, 12, true)
+          : makePart(44, 20, 44, 36, armW, 12, false, true);
+        const rLeg = makePart(4, 20, 4, 36, 4, 12, has64);
+        const lLeg = has64
+          ? makePart(20, 52, 4, 52, 4, 12, true)
+          : makePart(4, 20, 4, 36, 4, 12, false, true);
+
+        const out = document.createElement('canvas');
+        out.width = hd32 ? 32 : 16;
+        out.height = hd32 ? 32 : 16;
+        const octx = out.getContext('2d');
+        if (!octx) {
+          resolve('');
+          return;
+        }
+        octx.imageSmoothingEnabled = false;
+        if (hd32) {
+          octx.drawImage(head, 0, 0, 8, 8, 8, 0, 16, 16);
+          octx.drawImage(torso, 0, 0, 8, 12, 11, 16, 10, 10);
+          octx.drawImage(rArm, 0, 0, armW, 12, 5, 16, 6, 8);
+          octx.drawImage(lArm, 0, 0, armW, 12, 21, 16, 6, 8);
+          octx.drawImage(rLeg, 0, 0, 4, 12, 11, 26, 4, 6);
+          octx.drawImage(lLeg, 0, 0, 4, 12, 17, 26, 4, 6);
+        } else {
+          octx.drawImage(head, 0, 0, 8, 8, 4, 0, 8, 8);
+          octx.drawImage(torso, 0, 0, 8, 12, 5, 8, 6, 5);
+          octx.drawImage(rArm, 0, 0, armW, 12, 2, 8, 3, 4);
+          octx.drawImage(lArm, 0, 0, armW, 12, 11, 8, 3, 4);
+          octx.drawImage(rLeg, 0, 0, 4, 12, 5, 13, 2, 3);
+          octx.drawImage(lLeg, 0, 0, 4, 12, 9, 13, 2, 3);
+        }
+        resolve(out.toDataURL('image/png'));
+      } catch {
+        resolve('');
+      }
+    };
+    img.onerror = () => resolve('');
+    img.src = srcUrl;
+  });
+}
+
+export async function mcToolsPreviewTotem(
+  skinBase64: string,
+  hd32: boolean,
+  skinVariant?: SkinVariant,
+): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('mc_tools_preview_totem', {
+      skinBase64,
+      hd32,
+      skinVariant: skinVariant ?? null,
+    });
+  }
+  return renderTotemPreviewInBrowser(skinBase64, hd32, skinVariant === 'Slim');
+}
+
 export async function mcToolsBuildTotemPack(
   skinBase64: string,
   packName: string,
   packFormat: number,
   hd32: boolean,
   targetInstanceId?: string,
+  skinVariant?: SkinVariant,
 ): Promise<string> {
   if (isTauriRuntime()) {
     return invoke<string>('mc_tools_build_totem_pack', {
@@ -2179,6 +2312,7 @@ export async function mcToolsBuildTotemPack(
       packFormat,
       hd32,
       targetInstanceId: targetInstanceId ?? null,
+      skinVariant: skinVariant ?? null,
     });
   }
   return `resourcepacks/${packName}_totem.zip`;
@@ -2315,29 +2449,29 @@ export async function checkLauncherUpdate(
 ): Promise<UpdateCheckResult> {
   if (!isTauriRuntime()) {
     return {
-      current_version: '0.2.0',
-      latest_version: '0.2.0',
+      current_version: '0.2.1',
+      latest_version: '0.2.1',
       update_available: false,
-      release_title: 'v0.2.0 (Bản mới nhất)',
+      release_title: 'v0.2.1 (Bản mới nhất)',
       release_notes: 'Bạn đang sử dụng phiên bản mới nhất của Aetherium Launcher.',
       published_at: new Date().toISOString(),
       assets: [
         {
-          name: 'Aetherium-Launcher-v0.2.0-windows-x64.msi',
-          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.2.0/Aetherium-Launcher-v0.2.0-windows-x64.msi',
+          name: 'Aetherium-Launcher-v0.2.1-windows-x64.msi',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.2.1/Aetherium-Launcher-v0.2.1-windows-x64.msi',
           size: 78500000,
           kind: 'msi',
         },
         {
-          name: 'Aetherium-Launcher-v0.2.0-windows-x64-setup.exe',
-          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.2.0/Aetherium-Launcher-v0.2.0-windows-x64-setup.exe',
+          name: 'Aetherium-Launcher-v0.2.1-windows-x64-setup.exe',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.2.1/Aetherium-Launcher-v0.2.1-windows-x64-setup.exe',
           size: 82300000,
           kind: 'exe',
         },
       ],
       selected_asset: {
-        name: 'Aetherium-Launcher-v0.2.0-windows-x64.msi',
-        download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.2.0/Aetherium-Launcher-v0.2.0-windows-x64.msi',
+        name: 'Aetherium-Launcher-v0.2.1-windows-x64.msi',
+        download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.2.1/Aetherium-Launcher-v0.2.1-windows-x64.msi',
         size: 78500000,
         kind: 'msi',
       },
@@ -2641,6 +2775,7 @@ export const tauriClient = {
   writeInstanceOptions,
   copyInstanceKeybinds,
   mcToolsGenerateAvatar,
+  mcToolsPreviewTotem,
   mcToolsBuildTotemPack,
   mcToolsConvertPackFormat,
   mcToolsMergePacks,
