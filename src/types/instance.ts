@@ -166,6 +166,7 @@ export interface TranslateScanSummary {
   kubejs_keys: number;
   ftb_quest_files: number;
   ftb_quest_strings: number;
+  detected_quest_systems?: string[];
   existing_pack_present: boolean;
   existing_pack_path: string;
 }

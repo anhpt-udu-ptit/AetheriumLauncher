@@ -2404,7 +2404,7 @@ export const InstancesPage: React.FC = () => {
                       style={{ borderRadius: 'var(--ui-radius-control)' }}
                     >
                       <span className="text-[10px] uppercase tracking-wide" style={{ color: 'var(--ui-text-muted)' }}>
-                        {language === 'vi' ? 'FTB Quests' : 'FTB Quests'}
+                        {language === 'vi' ? 'Hệ thống Quest' : 'Quest Mods'}
                       </span>
                       <span className="font-mono-tech text-base font-bold">
                         {`${translateScan?.ftb_quest_strings ?? 0} (${translateScan?.ftb_quest_files ?? 0} file)${
@@ -2415,6 +2415,15 @@ export const InstancesPage: React.FC = () => {
                               : ' • Off'
                         }`}
                       </span>
+                      {translateScan?.detected_quest_systems &&
+                        translateScan.detected_quest_systems.length > 0 && (
+                          <span
+                            className="text-[10px] font-mono-tech truncate"
+                            style={{ color: 'var(--ui-accent)' }}
+                          >
+                            {translateScan.detected_quest_systems.join(' + ')}
+                          </span>
+                        )}
                     </div>
                   </div>
 
@@ -2516,8 +2525,8 @@ export const InstancesPage: React.FC = () => {
                         }
                         label={
                           language === 'vi'
-                            ? 'Dịch FTB Quests (title, subtitle, description, lang/en_us.snbt + Backup)'
-                            : 'Translate FTB Quests (title, subtitle, description, lang/en_us.snbt + Backup)'
+                            ? 'Dịch toàn bộ Quest In-game (FTB Quests, BetterQuesting/GTNH, Heracles, HQM + Backup)'
+                            : 'Translate All In-game Quests (FTB Quests, BetterQuesting/GTNH, Heracles, HQM + Backup)'
                         }
                       />
                       <UiverseToggle
@@ -2741,12 +2750,12 @@ export const InstancesPage: React.FC = () => {
                       {(translateResult.ftb_quest_files_updated > 0 || translateResult.ftb_backup_path) && (
                         <div className="text-[11px] font-mono-tech truncate" style={{ color: 'var(--ui-text-secondary)' }}>
                           {language === 'vi'
-                            ? `FTB Quests (${translateResult.ftb_quest_files_updated} file, ${translateResult.ftb_quest_strings_translated} chuỗi)${
+                            ? `Quest In-game (${translateResult.ftb_quest_files_updated} file, ${translateResult.ftb_quest_strings_translated} chuỗi)${
                                 translateResult.ftb_backup_path
                                   ? ` • Backup: ${translateResult.ftb_backup_path}`
                                   : ' • Đã xuất lang/vi_vn.snbt'
                               }`
-                            : `FTB Quests (${translateResult.ftb_quest_files_updated} files, ${translateResult.ftb_quest_strings_translated} strings)${
+                            : `In-game Quests (${translateResult.ftb_quest_files_updated} files, ${translateResult.ftb_quest_strings_translated} strings)${
                                 translateResult.ftb_backup_path
                                   ? ` • Backup: ${translateResult.ftb_backup_path}`
                                   : ' • Generated lang/vi_vn.snbt'

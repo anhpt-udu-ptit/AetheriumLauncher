@@ -83,6 +83,7 @@ pub struct TranslateScanSummary {
     pub kubejs_keys: usize,
     pub ftb_quest_files: usize,
     pub ftb_quest_strings: usize,
+    pub detected_quest_systems: Vec<String>,
     pub existing_pack_present: bool,
     pub existing_pack_path: String,
 }
@@ -189,7 +190,8 @@ pub fn pack_format_for_mc_version(mc_version: &str) -> u32 {
         15 => 5,
         13 | 14 => 4,
         11 | 12 => 3,
-        0..=10 => 2,
+        9 | 10 => 2,
+        0..=8 => 1,
     }
 }
 
@@ -619,6 +621,13 @@ enum FtbSnbtKind {
     LangEnUs { vi_output_path: PathBuf },
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum JsonQuestSystem {
+    BetterQuesting,
+    Heracles,
+    Hqm,
+}
+
 struct FtbQuestStringHit {
     line_index: usize,
     start_byte: usize,
@@ -633,11 +642,67 @@ struct FtbQuestFileData {
     hits: Vec<FtbQuestStringHit>,
 }
 
+enum QuestFileData {
+    FtbSnbt(FtbQuestFileData),
+    JsonFile {
+        abs_path: PathBuf,
+        system: JsonQuestSystem,
+        strings: Vec<String>,
+    },
+}
+
+impl QuestFileData {
+    fn abs_path(&self) -> &Path {
+        match self {
+            Self::FtbSnbt(f) => &f.abs_path,
+            Self::JsonFile { abs_path, .. } => abs_path,
+        }
+    }
+
+    fn string_count(&self) -> usize {
+        match self {
+            Self::FtbSnbt(f) => f.hits.len(),
+            Self::JsonFile { strings, .. } => strings.len(),
+        }
+    }
+
+    fn is_in_place_editable(&self) -> bool {
+        match self {
+            Self::FtbSnbt(f) => matches!(f.kind, FtbSnbtKind::QuestInline),
+            Self::JsonFile { .. } => true,
+        }
+    }
+
+    fn collect_strings_into(&self, cached_keys: &mut usize, missing_unique: &mut BTreeSet<String>, cache: &BTreeMap<String, String>) {
+        match self {
+            Self::FtbSnbt(f) => {
+                for hit in &f.hits {
+                    if cache.contains_key(&hit.raw_value) {
+                        *cached_keys += 1;
+                    } else {
+                        missing_unique.insert(hit.raw_value.clone());
+                    }
+                }
+            }
+            Self::JsonFile { strings, .. } => {
+                for s in strings {
+                    if cache.contains_key(s) {
+                        *cached_keys += 1;
+                    } else {
+                        missing_unique.insert(s.clone());
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct ExtractedInstanceData {
     mods_scanned: usize,
     kubejs_keys: usize,
     namespaces: BTreeMap<String, NamespaceLangData>,
-    ftb_files: Vec<FtbQuestFileData>,
+    quest_files: Vec<QuestFileData>,
+    detected_quest_systems: Vec<String>,
 }
 
 fn parse_jar_lang_entry_path(entry_name: &str) -> Option<(String, bool, bool)> {
@@ -1112,6 +1177,404 @@ fn scan_ftb_quests(mc_dir: &Path) -> Vec<FtbQuestFileData> {
     result
 }
 
+fn collect_files_by_ext_recursive(dir: &Path, ext: &str, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_files_by_ext_recursive(&path, ext, out);
+        } else if path
+            .extension()
+            .and_then(|s| s.to_str())
+            .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+        {
+            out.push(path);
+        }
+    }
+}
+
+fn walk_betterquesting_value(
+    val: &mut Value,
+    in_bq_props: bool,
+    cache: Option<&BTreeMap<String, String>>,
+    collected: &mut Vec<String>,
+    applied_count: &mut usize,
+) {
+    match val {
+        Value::Object(map) => {
+            if in_bq_props {
+                for key in [
+                    "name:8",
+                    "desc:8",
+                    "notification_title:8",
+                    "notification_subtitle:8",
+                ] {
+                    if let Some(Value::String(s)) = map.get_mut(key) {
+                        if is_translatable_ftb_text(s) {
+                            if let Some(c) = cache {
+                                if let Some(vi) = c.get(s.as_str()) {
+                                    *s = vi.clone();
+                                    *applied_count += 1;
+                                }
+                            } else {
+                                collected.push(s.clone());
+                            }
+                        }
+                    }
+                }
+            }
+
+            for (k, child) in map.iter_mut() {
+                if matches!(
+                    k.as_str(),
+                    "icon:10"
+                        | "confetti_icon:10"
+                        | "tag:10"
+                        | "requiredItems:9"
+                        | "rewards:9"
+                        | "preRequisites:9"
+                ) {
+                    continue;
+                }
+                let child_in_props = k == "betterquesting:10";
+                walk_betterquesting_value(child, child_in_props, cache, collected, applied_count);
+            }
+        }
+        Value::Array(arr) => {
+            for item in arr.iter_mut() {
+                walk_betterquesting_value(item, false, cache, collected, applied_count);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn is_heracles_tag_only_line(s: &str) -> bool {
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        return true;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    for prefix in [
+        "<hr", "<br", "<img", "<item", "<entity", "<task", "<reward", "<columns", "</columns",
+        "<column", "</column", "<grid", "</grid", "<carousel", "</carousel", "<button", "</button",
+    ] {
+        if lower.starts_with(prefix) && trimmed.ends_with('>') {
+            return true;
+        }
+    }
+    false
+}
+
+fn process_heracles_string(
+    s: &mut String,
+    cache: Option<&BTreeMap<String, String>>,
+    collected: &mut Vec<String>,
+    applied_count: &mut usize,
+    is_description: bool,
+) {
+    if is_description && is_heracles_tag_only_line(s) {
+        return;
+    }
+    if !is_translatable_ftb_text(s) {
+        return;
+    }
+    if let Some(c) = cache {
+        if let Some(vi) = c.get(s.as_str()) {
+            *s = vi.clone();
+            *applied_count += 1;
+        }
+    } else {
+        collected.push(s.clone());
+    }
+}
+
+fn walk_heracles_json(
+    val: &mut Value,
+    cache: Option<&BTreeMap<String, String>>,
+    collected: &mut Vec<String>,
+    applied_count: &mut usize,
+) {
+    let Some(root) = val.as_object_mut() else {
+        return;
+    };
+    if let Some(Value::Object(display)) = root.get_mut("display") {
+        if let Some(Value::String(title)) = display.get_mut("title") {
+            process_heracles_string(title, cache, collected, applied_count, false);
+        }
+        if let Some(Value::Object(sub)) = display.get_mut("subtitle") {
+            if let Some(Value::String(text)) = sub.get_mut("text") {
+                process_heracles_string(text, cache, collected, applied_count, false);
+            }
+        } else if let Some(Value::String(sub)) = display.get_mut("subtitle") {
+            process_heracles_string(sub, cache, collected, applied_count, false);
+        }
+        if let Some(Value::Array(desc_lines)) = display.get_mut("description") {
+            for item in desc_lines.iter_mut() {
+                if let Value::String(line) = item {
+                    process_heracles_string(line, cache, collected, applied_count, true);
+                }
+            }
+        }
+    }
+
+    for section_key in ["tasks", "rewards"] {
+        if let Some(Value::Object(section)) = root.get_mut(section_key) {
+            for (_entry_id, entry_val) in section.iter_mut() {
+                if let Some(entry_obj) = entry_val.as_object_mut() {
+                    if let Some(Value::String(title)) = entry_obj.get_mut("title") {
+                        process_heracles_string(title, cache, collected, applied_count, false);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn process_hqm_field(
+    obj: &mut serde_json::Map<String, Value>,
+    key: &str,
+    cache: Option<&BTreeMap<String, String>>,
+    collected: &mut Vec<String>,
+    applied_count: &mut usize,
+) {
+    if let Some(Value::String(s)) = obj.get_mut(key) {
+        if is_translatable_ftb_text(s) {
+            if let Some(c) = cache {
+                if let Some(vi) = c.get(s.as_str()) {
+                    *s = vi.clone();
+                    *applied_count += 1;
+                }
+            } else {
+                collected.push(s.clone());
+            }
+        }
+    }
+}
+
+fn walk_hqm_json(
+    val: &mut Value,
+    cache: Option<&BTreeMap<String, String>>,
+    collected: &mut Vec<String>,
+    applied_count: &mut usize,
+) {
+    let Some(root) = val.as_object_mut() else {
+        return;
+    };
+    process_hqm_field(root, "name", cache, collected, applied_count);
+    process_hqm_field(root, "description", cache, collected, applied_count);
+
+    if let Some(Value::Array(quests)) = root.get_mut("quests") {
+        for q in quests.iter_mut() {
+            if let Some(qobj) = q.as_object_mut() {
+                process_hqm_field(qobj, "name", cache, collected, applied_count);
+                process_hqm_field(qobj, "description", cache, collected, applied_count);
+                if let Some(Value::Array(tasks)) = qobj.get_mut("tasks") {
+                    for t in tasks.iter_mut() {
+                        if let Some(tobj) = t.as_object_mut() {
+                            process_hqm_field(tobj, "description", cache, collected, applied_count);
+                            process_hqm_field(
+                                tobj,
+                                "longDescription",
+                                cache,
+                                collected,
+                                applied_count,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn process_json_quest_value(
+    system: JsonQuestSystem,
+    val: &mut Value,
+    cache: Option<&BTreeMap<String, String>>,
+) -> (Vec<String>, usize) {
+    let mut collected = Vec::new();
+    let mut applied_count = 0usize;
+    match system {
+        JsonQuestSystem::BetterQuesting => {
+            walk_betterquesting_value(val, false, cache, &mut collected, &mut applied_count);
+        }
+        JsonQuestSystem::Heracles => {
+            walk_heracles_json(val, cache, &mut collected, &mut applied_count);
+        }
+        JsonQuestSystem::Hqm => {
+            walk_hqm_json(val, cache, &mut collected, &mut applied_count);
+        }
+    }
+    (collected, applied_count)
+}
+
+fn scan_betterquesting_quests(mc_dir: &Path) -> Vec<QuestFileData> {
+    let bq_dir = mc_dir.join("config").join("betterquesting");
+    let mut candidate_paths = Vec::new();
+
+    let default_quests_dir = bq_dir.join("DefaultQuests");
+    if default_quests_dir.is_dir() {
+        collect_files_by_ext_recursive(&default_quests_dir, "json", &mut candidate_paths);
+    }
+    for single in ["DefaultQuests.json", "QuestDatabase.json"] {
+        let p = bq_dir.join(single);
+        if p.is_file() {
+            candidate_paths.push(p);
+        }
+    }
+
+    let saves_dir = mc_dir.join("saves");
+    if saves_dir.is_dir() {
+        if let Ok(worlds) = std::fs::read_dir(&saves_dir) {
+            for entry in worlds.flatten() {
+                let bq_save = entry.path().join("betterquesting");
+                if bq_save.is_dir() {
+                    for name in ["QuestDatabase.json", "DefaultQuests.json"] {
+                        let p = bq_save.join(name);
+                        if p.is_file() {
+                            candidate_paths.push(p);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    candidate_paths.sort();
+    candidate_paths.dedup();
+
+    let mut out = Vec::new();
+    for path in candidate_paths {
+        let fname_lower = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .map(|s| s.to_ascii_lowercase())
+            .unwrap_or_default();
+        if matches!(fname_lower.as_str(), "questsettings.json" | "questloot.json") {
+            continue;
+        }
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(mut val) = serde_json::from_str::<Value>(&raw) else {
+            continue;
+        };
+        let (strings, _) = process_json_quest_value(JsonQuestSystem::BetterQuesting, &mut val, None);
+        if !strings.is_empty() {
+            out.push(QuestFileData::JsonFile {
+                abs_path: path,
+                system: JsonQuestSystem::BetterQuesting,
+                strings,
+            });
+        }
+    }
+    out
+}
+
+fn scan_heracles_quests(mc_dir: &Path) -> Vec<QuestFileData> {
+    let roots = [
+        mc_dir.join("config").join("heracles").join("quests"),
+        mc_dir.join("defaultconfigs").join("heracles").join("quests"),
+    ];
+    let mut candidate_paths = Vec::new();
+    for r in roots {
+        if r.is_dir() {
+            collect_files_by_ext_recursive(&r, "json", &mut candidate_paths);
+        }
+    }
+    candidate_paths.sort();
+    candidate_paths.dedup();
+
+    let mut out = Vec::new();
+    for path in candidate_paths {
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(mut val) = serde_json::from_str::<Value>(&raw) else {
+            continue;
+        };
+        let (strings, _) = process_json_quest_value(JsonQuestSystem::Heracles, &mut val, None);
+        if !strings.is_empty() {
+            out.push(QuestFileData::JsonFile {
+                abs_path: path,
+                system: JsonQuestSystem::Heracles,
+                strings,
+            });
+        }
+    }
+    out
+}
+
+fn scan_hqm_quests(mc_dir: &Path) -> Vec<QuestFileData> {
+    let roots = [
+        mc_dir.join("config").join("hqm").join("default").join("sets"),
+        mc_dir.join("config").join("hqm").join("quests"),
+    ];
+    let mut candidate_paths = Vec::new();
+    for r in roots {
+        if r.is_dir() {
+            collect_files_by_ext_recursive(&r, "json", &mut candidate_paths);
+        }
+    }
+    candidate_paths.sort();
+    candidate_paths.dedup();
+
+    let mut out = Vec::new();
+    for path in candidate_paths {
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(mut val) = serde_json::from_str::<Value>(&raw) else {
+            continue;
+        };
+        let (strings, _) = process_json_quest_value(JsonQuestSystem::Hqm, &mut val, None);
+        if !strings.is_empty() {
+            out.push(QuestFileData::JsonFile {
+                abs_path: path,
+                system: JsonQuestSystem::Hqm,
+                strings,
+            });
+        }
+    }
+    out
+}
+
+fn scan_all_quests(mc_dir: &Path) -> (Vec<QuestFileData>, Vec<String>) {
+    let mut quest_files = Vec::new();
+    let mut systems = Vec::new();
+
+    let ftb = scan_ftb_quests(mc_dir);
+    if !ftb.is_empty() {
+        systems.push("FTB Quests".to_string());
+        for f in ftb {
+            quest_files.push(QuestFileData::FtbSnbt(f));
+        }
+    }
+
+    let bq = scan_betterquesting_quests(mc_dir);
+    if !bq.is_empty() {
+        systems.push("BetterQuesting".to_string());
+        quest_files.extend(bq);
+    }
+
+    let heracles = scan_heracles_quests(mc_dir);
+    if !heracles.is_empty() {
+        systems.push("Heracles".to_string());
+        quest_files.extend(heracles);
+    }
+
+    let hqm = scan_hqm_quests(mc_dir);
+    if !hqm.is_empty() {
+        systems.push("HQM".to_string());
+        quest_files.extend(hqm);
+    }
+
+    (quest_files, systems)
+}
+
 fn extract_instance_translatables(
     instance_dir: &Path,
     options: &TranslateInstanceOptions,
@@ -1182,13 +1645,14 @@ fn extract_instance_translatables(
         0
     };
 
-    let ftb_files = scan_ftb_quests(&mc_dir);
+    let (quest_files, detected_quest_systems) = scan_all_quests(&mc_dir);
 
     ExtractedInstanceData {
         mods_scanned,
         kubejs_keys,
         namespaces,
-        ftb_files,
+        quest_files,
+        detected_quest_systems,
     }
 }
 
@@ -1221,14 +1685,8 @@ fn compute_scan_counts(
     }
 
     if options.include_ftb_quests {
-        for f in &extracted.ftb_files {
-            for hit in &f.hits {
-                if cache.contains_key(&hit.raw_value) {
-                    cached_keys += 1;
-                } else {
-                    missing_unique.insert(hit.raw_value.clone());
-                }
-            }
+        for qf in &extracted.quest_files {
+            qf.collect_strings_into(&mut cached_keys, &mut missing_unique, cache);
         }
     }
 
@@ -1250,7 +1708,7 @@ pub fn scan_instance_translatables(
         .join(".minecraft")
         .join("resourcepacks")
         .join(&pack_file_name);
-    let ftb_quest_strings: usize = extracted.ftb_files.iter().map(|f| f.hits.len()).sum();
+    let ftb_quest_strings: usize = extracted.quest_files.iter().map(|f| f.string_count()).sum();
 
     Ok(TranslateScanSummary {
         mods_scanned: extracted.mods_scanned,
@@ -1260,8 +1718,9 @@ pub fn scan_instance_translatables(
         cached_keys,
         missing_unique_strings: missing_unique.len(),
         kubejs_keys: extracted.kubejs_keys,
-        ftb_quest_files: extracted.ftb_files.len(),
+        ftb_quest_files: extracted.quest_files.len(),
         ftb_quest_strings,
+        detected_quest_systems: extracted.detected_quest_systems,
         existing_pack_present: pack_path.is_file(),
         existing_pack_path: pack_path.to_string_lossy().to_string(),
     })
@@ -1548,28 +2007,28 @@ fn emit_progress(
     );
 }
 
-fn create_ftb_quests_backup(
+fn create_quests_backup(
     instance_dir: &Path,
     mc_dir: &Path,
-    files: &[&FtbQuestFileData],
+    files: &[&QuestFileData],
 ) -> AppResult<String> {
     let backups_dir = instance_dir.join("backups");
     std::fs::create_dir_all(&backups_dir)?;
     let stamp = Local::now().format("%Y%m%d_%H%M%S");
-    let backup_path = backups_dir.join(format!("ftbquests_backup_{}.zip", stamp));
+    let backup_path = backups_dir.join(format!("quests_backup_{}.zip", stamp));
     let file = File::create(&backup_path)?;
     let mut writer = ZipWriter::new(file);
     let zip_opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
 
     for qf in files {
-        let entry_name = qf
-            .abs_path
+        let abs = qf.abs_path();
+        let entry_name = abs
             .strip_prefix(mc_dir)
-            .unwrap_or(&qf.abs_path)
+            .unwrap_or(abs)
             .to_string_lossy()
             .replace('\\', "/");
         writer.start_file(&entry_name, zip_opts)?;
-        let content = std::fs::read(&qf.abs_path)?;
+        let content = std::fs::read(abs)?;
         writer.write_all(&content)?;
     }
     writer.finish()?;
@@ -1883,67 +2342,102 @@ pub async fn translate_instance_mods(
             writer.write_all(serde_json::to_string_pretty(entries)?.as_bytes())?;
 
             if pack_format <= 3 {
-                let lang_path = format!("assets/{}/lang/vi_vn.lang", ns);
-                writer.start_file(&lang_path, zip_opts)?;
-                writer.write_all(format_legacy_lang(entries).as_bytes())?;
+                let formatted_lang = format_legacy_lang(entries);
+                let lang_lower = format!("assets/{}/lang/vi_vn.lang", ns);
+                writer.start_file(&lang_lower, zip_opts)?;
+                writer.write_all(formatted_lang.as_bytes())?;
+
+                // MC 1.7.10 - 1.10 expects mixed-case vi_VN.lang
+                let lang_mixed = format!("assets/{}/lang/vi_VN.lang", ns);
+                writer.start_file(&lang_mixed, zip_opts)?;
+                writer.write_all(formatted_lang.as_bytes())?;
             }
         }
         writer.finish()?;
     }
 
-    // Optional FTB Quests translation + backup
+    // Optional In-Game Quests translation + backup (FTB Quests, BetterQuesting, Heracles, HQM)
     let mut ftb_quest_files_updated = 0usize;
     let mut ftb_quest_strings_translated = 0usize;
     let mut ftb_backup_path: Option<String> = None;
 
-    if options.include_ftb_quests && !extracted.ftb_files.is_empty() {
+    if options.include_ftb_quests && !extracted.quest_files.is_empty() {
+        let systems_label = if extracted.detected_quest_systems.is_empty() {
+            "Quests".to_string()
+        } else {
+            extracted.detected_quest_systems.join(", ")
+        };
         emit_progress(
             app,
             instance_id,
             "ftb_quests",
             "cache",
             0,
-            extracted.ftb_files.len(),
-            "Đang sao lưu và Việt hóa FTB Quests (.snbt)...".to_string(),
+            extracted.quest_files.len(),
+            format!("Đang sao lưu và Việt hóa Quest In-game ({})...", systems_label),
         );
         let mc_dir = instance_dir.join(".minecraft");
-        let inline_files: Vec<&FtbQuestFileData> = extracted
-            .ftb_files
+        let in_place_files: Vec<&QuestFileData> = extracted
+            .quest_files
             .iter()
-            .filter(|f| matches!(f.kind, FtbSnbtKind::QuestInline))
+            .filter(|f| f.is_in_place_editable())
             .collect();
 
-        if !inline_files.is_empty() {
-            match create_ftb_quests_backup(instance_dir, &mc_dir, &inline_files) {
+        if !in_place_files.is_empty() {
+            match create_quests_backup(instance_dir, &mc_dir, &in_place_files) {
                 Ok(bpath) => ftb_backup_path = Some(bpath),
                 Err(e) => {
                     return Err(AppError::from(format!(
-                        "Không thể sao lưu FTB Quests trước khi sửa: {}",
+                        "Không thể sao lưu file Quest trước khi sửa: {}",
                         e
                     )));
                 }
             }
         }
 
-        for qf in &extracted.ftb_files {
-            let (new_lines, hit_count) = apply_ftb_hits_to_lines(&qf.lines, &qf.hits, &cache);
-            if hit_count == 0 {
-                continue;
-            }
-            let mut out = new_lines.join("\n");
-            out.push('\n');
-
-            match &qf.kind {
-                FtbSnbtKind::QuestInline => {
-                    std::fs::write(&qf.abs_path, out)?;
-                    ftb_quest_strings_translated += hit_count;
-                    ftb_quest_files_updated += 1;
-                }
-                FtbSnbtKind::LangEnUs { vi_output_path } => {
-                    if let Some(parent) = vi_output_path.parent() {
-                        std::fs::create_dir_all(parent)?;
+        for qf in &extracted.quest_files {
+            match qf {
+                QuestFileData::FtbSnbt(ftb) => {
+                    let (new_lines, hit_count) =
+                        apply_ftb_hits_to_lines(&ftb.lines, &ftb.hits, &cache);
+                    if hit_count == 0 {
+                        continue;
                     }
-                    std::fs::write(vi_output_path, out)?;
+                    let mut out = new_lines.join("\n");
+                    out.push('\n');
+
+                    match &ftb.kind {
+                        FtbSnbtKind::QuestInline => {
+                            std::fs::write(&ftb.abs_path, out)?;
+                            ftb_quest_strings_translated += hit_count;
+                            ftb_quest_files_updated += 1;
+                        }
+                        FtbSnbtKind::LangEnUs { vi_output_path } => {
+                            if let Some(parent) = vi_output_path.parent() {
+                                std::fs::create_dir_all(parent)?;
+                            }
+                            std::fs::write(vi_output_path, out)?;
+                            ftb_quest_strings_translated += hit_count;
+                            ftb_quest_files_updated += 1;
+                        }
+                    }
+                }
+                QuestFileData::JsonFile {
+                    abs_path, system, ..
+                } => {
+                    let Ok(raw) = std::fs::read_to_string(abs_path) else {
+                        continue;
+                    };
+                    let Ok(mut val) = serde_json::from_str::<Value>(&raw) else {
+                        continue;
+                    };
+                    let (_, hit_count) =
+                        process_json_quest_value(*system, &mut val, Some(&cache));
+                    if hit_count == 0 {
+                        continue;
+                    }
+                    let json_out = serde_json::to_string_pretty(&val)?;
+                    std::fs::write(abs_path, json_out)?;
                     ftb_quest_strings_translated += hit_count;
                     ftb_quest_files_updated += 1;
                 }
@@ -2035,6 +2529,7 @@ mod tests {
         assert_eq!(pack_format_for_mc_version("1.18.2"), 8);
         assert_eq!(pack_format_for_mc_version("1.16.5"), 6);
         assert_eq!(pack_format_for_mc_version("1.12.2"), 3);
+        assert_eq!(pack_format_for_mc_version("1.7.10"), 1);
 
         let lang_raw = "\n# comment line\nitem.demo.sword.name=Demo Sword\n// another\ntile.demo.ore.name=Demo Ore=Extra\n";
         let parsed = parse_legacy_lang(lang_raw);
@@ -2272,6 +2767,193 @@ mod tests {
 
         let vi_sub = std::fs::read_to_string(lang_dir.join("vi_vn").join("chapter_1.snbt")).unwrap();
         assert!(vi_sub.contains("chapter.1.title: \"Thời đại Khai khoáng\""));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_betterquesting_gtnh_split_and_save_questdatabase() {
+        let dir = unique_temp_dir("bq_gtnh");
+        let inst_dir = dir.join("instance");
+        let data_root = dir.join("data");
+        let mc_dir = inst_dir.join(".minecraft");
+
+        let ql_dir = mc_dir
+            .join("config")
+            .join("betterquesting")
+            .join("DefaultQuests")
+            .join("QuestLines")
+            .join("AndSoItBegins");
+        let save_bq_dir = mc_dir.join("saves").join("New").join("betterquesting");
+        std::fs::create_dir_all(&ql_dir).unwrap();
+        std::fs::create_dir_all(&save_bq_dir).unwrap();
+        std::fs::create_dir_all(&data_root).unwrap();
+
+        // Non-quest settings file must be skipped
+        std::fs::write(
+            mc_dir
+                .join("config")
+                .join("betterquesting")
+                .join("DefaultQuests")
+                .join("QuestSettings.json"),
+            r#"{"betterquesting:10":{"pack_name:8":"GT-New-Horizons"}}"#,
+        )
+        .unwrap();
+
+        let quest_line_path = ql_dir.join("QuestLine.json");
+        std::fs::write(
+            &quest_line_path,
+            r#"{
+              "properties:10": {
+                "betterquesting:10": {
+                  "name:8": "And So It Begins",
+                  "desc:8": "Start your GregTech journey.",
+                  "icon:10": { "id:8": "minecraft:stick", "tag:10": { "name:8": "KeepUntouched" } }
+                }
+              }
+            }"#,
+        )
+        .unwrap();
+
+        let save_db_path = save_bq_dir.join("QuestDatabase.json");
+        std::fs::write(
+            &save_db_path,
+            r#"{
+              "questDatabase:9": {
+                "0:10": {
+                  "properties:10": {
+                    "betterquesting:10": {
+                      "name:8": "Stone Tools",
+                      "desc:8": "Craft flint tools first."
+                    }
+                  },
+                  "tasks:9": {
+                    "0:10": {
+                      "requiredItems:9": { "0:10": { "id:8": "minecraft:flint" } }
+                    }
+                  }
+                }
+              }
+            }"#,
+        )
+        .unwrap();
+
+        let opts = TranslateInstanceOptions::default();
+        let summary = scan_instance_translatables(&inst_dir, &data_root, &opts).unwrap();
+        assert_eq!(summary.ftb_quest_files, 2);
+        assert_eq!(summary.ftb_quest_strings, 4);
+        assert_eq!(summary.detected_quest_systems, vec!["BetterQuesting".to_string()]);
+
+        let mut cache = BTreeMap::new();
+        cache.insert("And So It Begins".to_string(), "Mọi Thứ Bắt Đầu".to_string());
+        cache.insert("Start your GregTech journey.".to_string(), "Bắt đầu hành trình GregTech.".to_string());
+        cache.insert("Stone Tools".to_string(), "Công Cụ Đá".to_string());
+        cache.insert("Craft flint tools first.".to_string(), "Chế tạo công cụ đá lửa trước.".to_string());
+
+        for path in [&quest_line_path, &save_db_path] {
+            let mut val: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            let (_, count) = process_json_quest_value(JsonQuestSystem::BetterQuesting, &mut val, Some(&cache));
+            assert_eq!(count, 2);
+            std::fs::write(path, serde_json::to_string_pretty(&val).unwrap()).unwrap();
+        }
+
+        let ql_after = std::fs::read_to_string(&quest_line_path).unwrap();
+        assert!(ql_after.contains("Mọi Thứ Bắt Đầu"));
+        assert!(ql_after.contains("KeepUntouched"));
+
+        let db_after = std::fs::read_to_string(&save_db_path).unwrap();
+        assert!(db_after.contains("Công Cụ Đá"));
+        assert!(db_after.contains("Chế tạo công cụ đá lửa trước."));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_heracles_and_hqm_quest_translation() {
+        let dir = unique_temp_dir("heracles_hqm");
+        let inst_dir = dir.join("instance");
+        let data_root = dir.join("data");
+        let mc_dir = inst_dir.join(".minecraft");
+
+        let heracles_dir = mc_dir.join("config").join("heracles").join("quests").join("intro");
+        let hqm_dir = mc_dir.join("config").join("hqm").join("default").join("sets");
+        std::fs::create_dir_all(&heracles_dir).unwrap();
+        std::fs::create_dir_all(&hqm_dir).unwrap();
+        std::fs::create_dir_all(&data_root).unwrap();
+
+        let heracles_path = heracles_dir.join("first_quest.json");
+        std::fs::write(
+            &heracles_path,
+            r#"{
+              "display": {
+                "title": "First Steps",
+                "subtitle": { "text": "Gather basic resources" },
+                "description": [
+                  "<h2>Welcome</h2>",
+                  "<hr/>",
+                  "<item id=\"minecraft:oak_log\"/>",
+                  "Chop down a tree."
+                ]
+              },
+              "tasks": {
+                "chop_wood": { "type": "heracles:item", "title": "Oak Logs" }
+              }
+            }"#,
+        )
+        .unwrap();
+
+        let hqm_path = hqm_dir.join("chapter1.json");
+        std::fs::write(
+            &hqm_path,
+            r#"{
+              "name": "Survival Set",
+              "description": "Learn how to survive.",
+              "quests": [
+                {
+                  "name": "Build Shelter",
+                  "description": "Place walls and a door.",
+                  "tasks": [
+                    { "description": "Collect planks" }
+                  ]
+                }
+              ]
+            }"#,
+        )
+        .unwrap();
+
+        let opts = TranslateInstanceOptions::default();
+        let summary = scan_instance_translatables(&inst_dir, &data_root, &opts).unwrap();
+        assert_eq!(summary.ftb_quest_files, 2);
+        assert_eq!(summary.ftb_quest_strings, 10);
+        assert_eq!(
+            summary.detected_quest_systems,
+            vec!["Heracles".to_string(), "HQM".to_string()]
+        );
+
+        let mut cache = BTreeMap::new();
+        cache.insert("First Steps".to_string(), "Những Bước Đầu".to_string());
+        cache.insert("Gather basic resources".to_string(), "Thu thập tài nguyên cơ bản".to_string());
+        cache.insert("<h2>Welcome</h2>".to_string(), "<h2>Chào mừng</h2>".to_string());
+        cache.insert("Chop down a tree.".to_string(), "Chặt một cái cây.".to_string());
+        cache.insert("Oak Logs".to_string(), "Gỗ Sồi".to_string());
+        cache.insert("Survival Set".to_string(), "Bộ Sinh Tồn".to_string());
+        cache.insert("Learn how to survive.".to_string(), "Học cách sinh tồn.".to_string());
+        cache.insert("Build Shelter".to_string(), "Xây Nơi Trú Ẩn".to_string());
+        cache.insert("Place walls and a door.".to_string(), "Đặt tường và cửa.".to_string());
+        cache.insert("Collect planks".to_string(), "Thu thập ván gỗ".to_string());
+
+        let mut h_val: Value = serde_json::from_str(&std::fs::read_to_string(&heracles_path).unwrap()).unwrap();
+        let (_, h_count) = process_json_quest_value(JsonQuestSystem::Heracles, &mut h_val, Some(&cache));
+        assert_eq!(h_count, 5);
+        assert_eq!(h_val["display"]["title"], "Những Bước Đầu");
+        assert_eq!(h_val["display"]["description"][1], "<hr/>");
+        assert_eq!(h_val["tasks"]["chop_wood"]["title"], "Gỗ Sồi");
+
+        let mut q_val: Value = serde_json::from_str(&std::fs::read_to_string(&hqm_path).unwrap()).unwrap();
+        let (_, q_count) = process_json_quest_value(JsonQuestSystem::Hqm, &mut q_val, Some(&cache));
+        assert_eq!(q_count, 5);
+        assert_eq!(q_val["quests"][0]["name"], "Xây Nơi Trú Ẩn");
+        assert_eq!(q_val["quests"][0]["tasks"][0]["description"], "Thu thập ván gỗ");
 
         let _ = std::fs::remove_dir_all(&dir);
     }
