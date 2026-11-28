@@ -1378,74 +1378,77 @@ export async function getContentProjectDetails(
   if (isTauriRuntime()) {
     return invoke<ContentProjectDetails>('get_content_project_details', {
       projectId: projectIdOrSlug,
+      source: fallbackItem?.source ?? null,
     });
   }
 
-  try {
-    const resp = await fetch(
-      `https://api.modrinth.com/v2/project/${encodeURIComponent(projectIdOrSlug)}`,
-    );
-    if (resp.ok) {
-      const p = (await resp.json()) as {
-        id: string;
-        slug: string;
-        title: string;
-        description: string;
-        body?: string;
-        project_type: string;
-        downloads?: number;
-        followers?: number;
-        categories?: string[];
-        additional_categories?: string[];
-        loaders?: string[];
-        game_versions?: string[];
-        client_side?: string;
-        server_side?: string;
-        icon_url?: string;
-        published?: string;
-        updated?: string;
-        license?: { id?: string; name?: string };
-        source_url?: string;
-        issues_url?: string;
-        wiki_url?: string;
-        discord_url?: string;
-        gallery?: Array<{
-          url: string;
-          title?: string;
-          description?: string;
-          featured?: boolean;
-          ordering?: number;
-        }>;
-      };
-      return {
-        id: p.id,
-        slug: p.slug,
-        title: p.title,
-        description: p.description,
-        body: p.body ?? p.description,
-        project_type: p.project_type,
-        downloads: p.downloads ?? 0,
-        followers: p.followers ?? 0,
-        categories: p.categories ?? [],
-        additional_categories: p.additional_categories ?? [],
-        loaders: p.loaders ?? [],
-        game_versions: p.game_versions ?? [],
-        client_side: p.client_side ?? null,
-        server_side: p.server_side ?? null,
-        icon_url: p.icon_url ?? null,
-        published: p.published ?? null,
-        updated: p.updated ?? null,
-        license_id: p.license?.id ?? null,
-        license_name: p.license?.name ?? null,
-        source_url: p.source_url ?? null,
-        issues_url: p.issues_url ?? null,
-        wiki_url: p.wiki_url ?? null,
-        discord_url: p.discord_url ?? null,
-        gallery: p.gallery ?? [],
-      };
+  if (fallbackItem?.source !== 'CurseForge') {
+    try {
+      const resp = await fetch(
+        `https://api.modrinth.com/v2/project/${encodeURIComponent(projectIdOrSlug)}`,
+      );
+      if (resp.ok) {
+        const p = (await resp.json()) as {
+          id: string;
+          slug: string;
+          title: string;
+          description: string;
+          body?: string;
+          project_type: string;
+          downloads?: number;
+          followers?: number;
+          categories?: string[];
+          additional_categories?: string[];
+          loaders?: string[];
+          game_versions?: string[];
+          client_side?: string;
+          server_side?: string;
+          icon_url?: string;
+          published?: string;
+          updated?: string;
+          license?: { id?: string; name?: string };
+          source_url?: string;
+          issues_url?: string;
+          wiki_url?: string;
+          discord_url?: string;
+          gallery?: Array<{
+            url: string;
+            title?: string;
+            description?: string;
+            featured?: boolean;
+            ordering?: number;
+          }>;
+        };
+        return {
+          id: p.id,
+          slug: p.slug,
+          title: p.title,
+          description: p.description,
+          body: p.body ?? p.description,
+          project_type: p.project_type,
+          downloads: p.downloads ?? 0,
+          followers: p.followers ?? 0,
+          categories: p.categories ?? [],
+          additional_categories: p.additional_categories ?? [],
+          loaders: p.loaders ?? [],
+          game_versions: p.game_versions ?? [],
+          client_side: p.client_side ?? null,
+          server_side: p.server_side ?? null,
+          icon_url: p.icon_url ?? null,
+          published: p.published ?? null,
+          updated: p.updated ?? null,
+          license_id: p.license?.id ?? null,
+          license_name: p.license?.name ?? null,
+          source_url: p.source_url ?? null,
+          issues_url: p.issues_url ?? null,
+          wiki_url: p.wiki_url ?? null,
+          discord_url: p.discord_url ?? null,
+          gallery: p.gallery ?? [],
+        };
+      }
+    } catch {
+      // Fallback below when offline
     }
-  } catch {
-    // Fallback below when offline
   }
 
   const base =
@@ -1491,67 +1494,70 @@ export async function listContentProjectVersions(
   if (isTauriRuntime()) {
     return invoke<ContentProjectVersion[]>('list_content_project_versions', {
       projectId: projectIdOrSlug,
+      source: fallbackItem?.source ?? null,
     });
   }
 
-  try {
-    const resp = await fetch(
-      `https://api.modrinth.com/v2/project/${encodeURIComponent(projectIdOrSlug)}/version`,
-    );
-    if (resp.ok) {
-      const list = (await resp.json()) as Array<{
-        id: string;
-        project_id: string;
-        name?: string;
-        version_number: string;
-        changelog?: string;
-        version_type?: string;
-        game_versions?: string[];
-        loaders?: string[];
-        date_published: string;
-        downloads?: number;
-        featured?: boolean;
-        files?: Array<{
-          url: string;
-          filename: string;
-          primary?: boolean;
-          size?: number;
+  if (fallbackItem?.source !== 'CurseForge') {
+    try {
+      const resp = await fetch(
+        `https://api.modrinth.com/v2/project/${encodeURIComponent(projectIdOrSlug)}/version`,
+      );
+      if (resp.ok) {
+        const list = (await resp.json()) as Array<{
+          id: string;
+          project_id: string;
+          name?: string;
+          version_number: string;
+          changelog?: string;
+          version_type?: string;
+          game_versions?: string[];
+          loaders?: string[];
+          date_published: string;
+          downloads?: number;
+          featured?: boolean;
+          files?: Array<{
+            url: string;
+            filename: string;
+            primary?: boolean;
+            size?: number;
+          }>;
+          dependencies?: Array<{
+            version_id?: string;
+            project_id?: string;
+            dependency_type?: string;
+          }>;
         }>;
-        dependencies?: Array<{
-          version_id?: string;
-          project_id?: string;
-          dependency_type?: string;
-        }>;
-      }>;
-      if (Array.isArray(list)) {
-        return list.map((v) => ({
-          id: v.id,
-          project_id: v.project_id,
-          name: v.name?.trim() ? v.name : v.version_number,
-          version_number: v.version_number,
-          changelog: v.changelog ?? null,
-          version_type: v.version_type ?? 'release',
-          game_versions: v.game_versions ?? [],
-          loaders: v.loaders ?? [],
-          date_published: v.date_published,
-          downloads: v.downloads ?? 0,
-          featured: Boolean(v.featured),
-          files: (v.files ?? []).map((f) => ({
-            url: f.url,
-            filename: f.filename,
-            primary: Boolean(f.primary),
-            size: f.size ?? 0,
-          })),
-          dependencies: (v.dependencies ?? []).map((d) => ({
-            version_id: d.version_id ?? null,
-            project_id: d.project_id ?? null,
-            dependency_type: d.dependency_type ?? 'required',
-          })),
-        }));
+        if (Array.isArray(list)) {
+          return list.map((v) => ({
+            id: v.id,
+            project_id: v.project_id,
+            name: v.name?.trim() ? v.name : v.version_number,
+            version_number: v.version_number,
+            changelog: v.changelog ?? null,
+            version_type: v.version_type ?? 'release',
+            game_versions: v.game_versions ?? [],
+            loaders: v.loaders ?? [],
+            date_published: v.date_published,
+            downloads: v.downloads ?? 0,
+            featured: Boolean(v.featured),
+            files: (v.files ?? []).map((f) => ({
+              url: f.url,
+              filename: f.filename,
+              primary: Boolean(f.primary),
+              size: f.size ?? 0,
+            })),
+            dependencies: (v.dependencies ?? []).map((d) => ({
+              version_id: d.version_id ?? null,
+              project_id: d.project_id ?? null,
+              dependency_type: d.dependency_type ?? 'required',
+            })),
+          }));
+        }
       }
+    } catch {
+      // Fallback below when offline
     }
-  } catch {
-    // Fallback below when offline
   }
 
   const base =
@@ -2449,29 +2455,29 @@ export async function checkLauncherUpdate(
 ): Promise<UpdateCheckResult> {
   if (!isTauriRuntime()) {
     return {
-      current_version: '0.2.2',
-      latest_version: '0.2.2',
+      current_version: '0.3.0',
+      latest_version: '0.3.0',
       update_available: false,
-      release_title: 'v0.2.2 (Bản mới nhất)',
+      release_title: 'v0.3.0 (Bản mới nhất)',
       release_notes: 'Bạn đang sử dụng phiên bản mới nhất của Aetherium Launcher.',
       published_at: new Date().toISOString(),
       assets: [
         {
-          name: 'Aetherium-Launcher-v0.2.2-windows-x64.msi',
-          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.2.2/Aetherium-Launcher-v0.2.2-windows-x64.msi',
+          name: 'Aetherium-Launcher-v0.3.0-windows-x64.msi',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.3.0/Aetherium-Launcher-v0.3.0-windows-x64.msi',
           size: 78500000,
           kind: 'msi',
         },
         {
-          name: 'Aetherium-Launcher-v0.2.2-windows-x64-setup.exe',
-          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.2.2/Aetherium-Launcher-v0.2.2-windows-x64-setup.exe',
+          name: 'Aetherium-Launcher-v0.3.0-windows-x64-setup.exe',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.3.0/Aetherium-Launcher-v0.3.0-windows-x64-setup.exe',
           size: 82300000,
           kind: 'exe',
         },
       ],
       selected_asset: {
-        name: 'Aetherium-Launcher-v0.2.2-windows-x64.msi',
-        download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.2.2/Aetherium-Launcher-v0.2.2-windows-x64.msi',
+        name: 'Aetherium-Launcher-v0.3.0-windows-x64.msi',
+        download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.3.0/Aetherium-Launcher-v0.3.0-windows-x64.msi',
         size: 78500000,
         kind: 'msi',
       },

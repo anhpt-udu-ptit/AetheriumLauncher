@@ -76,13 +76,14 @@
   "content": {
     "title": "Mods, Modpacks & Shaders Browser",
     "searchPlaceholder": "Search Modrinth...",
+    "searchPlaceholderCurseForge": "Search CurseForge...",
     "source": "Source",
     "category": "Category",
     "targetInstance": "Target Instance",
     "install": "Install",
     "installed": "Installed",
     "batchUpdate": "Check & Batch Update",
-    "curseforgeKeyHint": "Modrinth works out-of-the-box without an API key."
+    "curseforgeKeyHint": "Modrinth works without an API key. CurseForge requires an x-api-key in Settings."
   },
   "accounts": {
     "title": "Accounts & 3D Skin Studio",

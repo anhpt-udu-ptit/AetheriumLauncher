@@ -89,6 +89,25 @@ function formatDate(iso?: string | null, lang: 'vi' | 'en' = 'vi'): string {
   });
 }
 
+function buildProjectPageUrl(
+  source: string,
+  projectType: string,
+  slug: string,
+): string {
+  if (source === 'CurseForge') {
+    const segment =
+      projectType === 'modpack'
+        ? 'modpacks'
+        : projectType === 'resourcepack'
+          ? 'texture-packs'
+          : projectType === 'shader'
+            ? 'shaders'
+            : 'mc-mods';
+    return `https://www.curseforge.com/minecraft/${segment}/${encodeURIComponent(slug)}`;
+  }
+  return `https://modrinth.com/${encodeURIComponent(projectType)}/${encodeURIComponent(slug)}`;
+}
+
 function isSafeHttpUrl(raw?: string | null): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
@@ -594,8 +613,12 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
 
   const projectLinks = [
     {
-      label: 'Modrinth',
-      url: `https://modrinth.com/${item.project_type}/${details?.slug ?? item.slug}`,
+      label: item.source === 'CurseForge' ? 'CurseForge' : 'Modrinth',
+      url: buildProjectPageUrl(
+        item.source,
+        details?.project_type ?? item.project_type,
+        details?.slug ?? item.slug,
+      ),
       icon: <ExternalLink className="h-3.5 w-3.5" />,
     },
     ...(isSafeHttpUrl(details?.source_url)
@@ -761,7 +784,7 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
                 <UiverseBadge tone="accent" className="uppercase text-[10px]">
                   {item.project_type}
                 </UiverseBadge>
-                <UiverseBadge tone="secondary">Modrinth</UiverseBadge>
+                <UiverseBadge tone="secondary">{item.source}</UiverseBadge>
               </div>
 
               <p
@@ -1014,8 +1037,8 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
               {loadingVersions ? (
                 <UiverseCard padding="lg" className="text-center py-10 text-xs">
                   {language === 'vi'
-                    ? 'Đang tải danh sách phiên bản từ Modrinth...'
-                    : 'Loading versions from Modrinth...'}
+                    ? `Đang tải danh sách phiên bản từ ${item.source}...`
+                    : `Loading versions from ${item.source}...`}
                 </UiverseCard>
               ) : filteredVersions.length > 0 ? (
                 <div className="flex flex-col gap-2.5">

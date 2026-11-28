@@ -1302,7 +1302,7 @@ export const SettingsPage: React.FC = () => {
             subtitleText={translate(language, 'app.subtitle')}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <UiverseBadge tone="accent">v{updateInfo?.current_version || '0.2.2'}</UiverseBadge>
+            <UiverseBadge tone="accent">v{updateInfo?.current_version || '0.3.0'}</UiverseBadge>
             <UiverseBadge tone="secondary">Multi-Kit Morphing Engine</UiverseBadge>
             <TactileButton
               variant="secondary"

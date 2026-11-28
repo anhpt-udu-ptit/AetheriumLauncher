@@ -7,6 +7,7 @@ import {
   ExternalLink,
   Filter,
   Heart,
+  KeyRound,
   Layers,
   Monitor,
   Package,
@@ -205,8 +206,27 @@ function formatEnvBadge(
   return null;
 }
 
+function buildExternalProjectUrl(item: ContentItem): string | null {
+  if (item.source === 'CurseForge') {
+    const segment =
+      item.project_type === 'modpack'
+        ? 'modpacks'
+        : item.project_type === 'resourcepack'
+          ? 'texture-packs'
+          : item.project_type === 'shader'
+            ? 'shaders'
+            : 'mc-mods';
+    return `https://www.curseforge.com/minecraft/${segment}/${encodeURIComponent(item.slug)}`;
+  }
+  if (item.source === 'Modrinth') {
+    return `https://modrinth.com/${encodeURIComponent(item.project_type)}/${encodeURIComponent(item.slug)}`;
+  }
+  return null;
+}
+
 export const ContentBrowserPage: React.FC = () => {
   const language = useLauncherStore((s) => s.language);
+  const settings = useLauncherStore((s) => s.settings);
   const instances = useLauncherStore((s) => s.instances);
   const selectedInstanceId = useLauncherStore((s) => s.selectedInstanceId);
   const globalSearchQuery = useLauncherStore((s) => s.globalSearchQuery);
@@ -215,7 +235,9 @@ export const ContentBrowserPage: React.FC = () => {
   const selectInstance = useLauncherStore((s) => s.selectInstance);
   const installModpackAsInstance = useLauncherStore((s) => s.installModpackAsInstance);
 
+  const [source, setSource] = useState<'Modrinth' | 'CurseForge'>('Modrinth');
   const [category, setCategory] = useState<ContentCategory>('mod');
+  const hasCurseForgeKey = Boolean(settings.curseforge_api_key?.trim());
   const [modpackMode, setModpackMode] = useState<'new' | 'existing'>('new');
   const [targetInstanceId, setTargetInstanceId] = useState<string>(
     selectedInstanceId ?? instances[0]?.id ?? '',
@@ -349,20 +371,26 @@ export const ContentBrowserPage: React.FC = () => {
 
   const runSearch = useCallback(
     async (searchText: string) => {
+      if (source === 'CurseForge' && !hasCurseForgeKey) {
+        setResults([]);
+        setSearchError(null);
+        setLoadingSearch(false);
+        return;
+      }
       setLoadingSearch(true);
       setSearchError(null);
       try {
         const items = await tauriClient.searchContent(
           searchText,
-          'Modrinth',
+          source,
           category,
           selectedVersions[0] ?? null,
           null,
           {
             mcVersions: selectedVersions,
             loaders: selectedLoaders,
-            categories: selectedCategories,
-            environment,
+            categories: source === 'Modrinth' ? selectedCategories : [],
+            environment: source === 'Modrinth' ? environment : 'all',
             sortBy,
             offset: pageIndex * pageSize,
             limit: pageSize,
@@ -377,6 +405,8 @@ export const ContentBrowserPage: React.FC = () => {
       }
     },
     [
+      source,
+      hasCurseForgeKey,
       category,
       selectedVersions,
       selectedLoaders,
@@ -842,7 +872,23 @@ export const ContentBrowserPage: React.FC = () => {
               }
             />
 
-            <UiverseBadge tone="accent">Modrinth API</UiverseBadge>
+            <div className="flex items-center gap-1.5">
+              {(['Modrinth', 'CurseForge'] as const).map((src) => (
+                <TactileButton
+                  key={src}
+                  variant={source === src ? 'primary' : 'secondary'}
+                  size="sm"
+                  onClick={() => {
+                    if (source === src) return;
+                    setSource(src);
+                    setSearchError(null);
+                    setPageIndex(0);
+                  }}
+                >
+                  {src}
+                </TactileButton>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -855,7 +901,11 @@ export const ContentBrowserPage: React.FC = () => {
                 setQuery(val);
                 setPageIndex(0);
               }}
-              placeholder={translate(language, 'content.searchPlaceholder')}
+              placeholder={
+                source === 'CurseForge'
+                  ? translate(language, 'content.searchPlaceholderCurseForge')
+                  : translate(language, 'content.searchPlaceholder')
+              }
               shortcutHint="Enter"
             />
           </div>
@@ -1036,6 +1086,35 @@ export const ContentBrowserPage: React.FC = () => {
         </UiverseCard>
       )}
 
+      {source === 'CurseForge' && !hasCurseForgeKey && (
+        <UiverseCard
+          padding="md"
+          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          style={{ borderColor: 'var(--ui-warning)' }}
+        >
+          <div className="flex items-start gap-2.5 min-w-0">
+            <KeyRound
+              className="h-4 w-4 shrink-0 mt-0.5"
+              style={{ color: 'var(--ui-warning)' }}
+            />
+            <div className="text-xs leading-relaxed" style={{ color: 'var(--ui-text-secondary)' }}>
+              {language === 'vi'
+                ? 'CurseForge yêu cầu CurseForge Core API Key (x-api-key) miễn phí từ console.curseforge.com. Nhập API Key trong Cài đặt để tìm kiếm và cài đặt mod/modpack từ CurseForge.'
+                : 'CurseForge requires a free CurseForge Core API Key (x-api-key) from console.curseforge.com. Add your key in Settings to browse and install from CurseForge.'}
+            </div>
+          </div>
+          <TactileButton
+            variant="primary"
+            size="sm"
+            className="shrink-0"
+            onClick={() => setActiveTab('settings')}
+            icon={<KeyRound className="h-3.5 w-3.5" />}
+          >
+            {language === 'vi' ? 'Mở Cài đặt API Key' : 'Open API Key Settings'}
+          </TactileButton>
+        </UiverseCard>
+      )}
+
       {searchError && (
         <UiverseCard padding="md" style={{ borderColor: 'var(--ui-danger)' }}>
           <div className="text-xs" style={{ color: 'var(--ui-danger)' }}>
@@ -1044,9 +1123,9 @@ export const ContentBrowserPage: React.FC = () => {
         </UiverseCard>
       )}
 
-      {/* Main 2-Column Modrinth Layout: Facet Sidebar (3 cols) + Results (9 cols) */}
+      {/* Main 2-Column Layout: Facet Sidebar (3 cols) + Results (9 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left 3 Cols: Modrinth Facet Filter Sidebar */}
+        {/* Left 3 Cols: Facet Filter Sidebar */}
         <UiverseCard
           padding="md"
           className="lg:col-span-3 flex flex-col gap-4 min-w-0"
@@ -1058,7 +1137,13 @@ export const ContentBrowserPage: React.FC = () => {
                 style={{ color: 'var(--ui-accent)' }}
               />
               <h2 className="font-display text-xs font-bold uppercase tracking-wide">
-                {language === 'vi' ? 'Bộ lọc Modrinth' : 'Filters'}
+                {source === 'CurseForge'
+                  ? language === 'vi'
+                    ? 'Bộ lọc CurseForge'
+                    : 'CurseForge Filters'
+                  : language === 'vi'
+                    ? 'Bộ lọc Modrinth'
+                    : 'Modrinth Filters'}
               </h2>
             </div>
             {hasActiveFilters && (
@@ -1188,7 +1273,8 @@ export const ContentBrowserPage: React.FC = () => {
             </div>
           )}
 
-          {/* 3. Dynamic Categories Facet */}
+          {/* 3. Dynamic Categories Facet (Modrinth) */}
+          {source === 'Modrinth' && (
           <div className="flex flex-col gap-2 pt-3 border-t border-[var(--ui-border-color)]">
             <span className="text-xs font-bold">
               {language === 'vi' ? 'Danh mục (Categories)' : 'Categories'}
@@ -1226,9 +1312,10 @@ export const ContentBrowserPage: React.FC = () => {
               })}
             </div>
           </div>
+          )}
 
           {/* 4. Resolution (ResourcePack) or Performance Impact (Shader) */}
-          {extraFacetOptions.length > 0 && (
+          {source === 'Modrinth' && extraFacetOptions.length > 0 && (
             <div className="flex flex-col gap-2 pt-3 border-t border-[var(--ui-border-color)]">
               <span className="text-xs font-bold">
                 {category === 'resourcepack'
@@ -1268,6 +1355,7 @@ export const ContentBrowserPage: React.FC = () => {
           )}
 
           {/* 5. Environment Facet */}
+          {source === 'Modrinth' && (
           <div className="flex flex-col gap-2 pt-3 border-t border-[var(--ui-border-color)]">
             <span className="text-xs font-bold">
               {language === 'vi' ? 'Môi trường chạy' : 'Environment'}
@@ -1306,6 +1394,7 @@ export const ContentBrowserPage: React.FC = () => {
               })}
             </div>
           </div>
+          )}
         </UiverseCard>
 
         {/* Right 9 Cols: Search Results & Pagination */}
@@ -1485,21 +1574,21 @@ export const ContentBrowserPage: React.FC = () => {
                           <Layers className="h-3.5 w-3.5" />
                         </button>
 
-                        {item.source === 'Modrinth' && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              tauriClient.openExternalUrl(
-                                `https://modrinth.com/${item.project_type}/${item.slug}`,
-                              )
-                            }
-                            className="inline-flex h-9 w-9 items-center justify-center rounded opacity-75 hover:opacity-100 transition-opacity"
-                            title="Open on Modrinth"
-                            aria-label={`Open ${item.title} on Modrinth`}
-                          >
-                            <ExternalLink className="h-3.5 w-3.5" />
-                          </button>
-                        )}
+                        {(() => {
+                          const extUrl = buildExternalProjectUrl(item);
+                          if (!extUrl) return null;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => tauriClient.openExternalUrl(extUrl)}
+                              className="inline-flex h-9 w-9 items-center justify-center rounded opacity-75 hover:opacity-100 transition-opacity"
+                              title={`Open on ${item.source}`}
+                              aria-label={`Open ${item.title} on ${item.source}`}
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                            </button>
+                          );
+                        })()}
 
                         {installed ? (
                           <UiverseBadge

@@ -1,3 +1,4 @@
+pub mod curseforge;
 pub mod modpack;
 pub mod modrinth;
 

@@ -712,9 +712,9 @@ async fn analyze_latest_crash(
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn search_content(
-    _state: State<'_, AppState>,
+    state: State<'_, AppState>,
     query: String,
-    _source: String,
+    source: String,
     project_type: String,
     mc_version: Option<String>,
     loader: Option<ModLoaderType>,
@@ -760,6 +760,24 @@ async fn search_content(
             }
         }
 
+        if source.trim().eq_ignore_ascii_case("CurseForge") {
+            let api_key = state.settings.lock().unwrap().curseforge_api_key.clone();
+            let cf_params = crate::services::content::curseforge::CurseForgeSearchParams {
+                query,
+                project_type,
+                mc_versions: resolved_versions,
+                loaders: resolved_loaders,
+                sort_by,
+                offset: offset.unwrap_or(0),
+                limit,
+            };
+            return crate::services::content::curseforge::search_curseforge(
+                api_key.as_deref(),
+                &cf_params,
+            )
+            .await;
+        }
+
         let resolved_categories: Vec<String> = categories
             .unwrap_or_default()
             .into_iter()
@@ -795,15 +813,43 @@ fn parse_loader_str_for_modpack(raw: Option<&str>) -> ModLoaderType {
 
 #[tauri::command]
 async fn get_content_project_details(
+    state: State<'_, AppState>,
     project_id: String,
+    source: Option<String>,
 ) -> AppResult<crate::services::content::ContentProjectDetails> {
+    if source
+        .as_deref()
+        .map(|s| s.trim().eq_ignore_ascii_case("CurseForge"))
+        .unwrap_or(false)
+    {
+        let api_key = state.settings.lock().unwrap().curseforge_api_key.clone();
+        return crate::services::content::curseforge::get_curseforge_project_details(
+            api_key.as_deref(),
+            &project_id,
+        )
+        .await;
+    }
     crate::services::content::modrinth::get_project_details(&project_id).await
 }
 
 #[tauri::command]
 async fn list_content_project_versions(
+    state: State<'_, AppState>,
     project_id: String,
+    source: Option<String>,
 ) -> AppResult<Vec<crate::services::content::ContentProjectVersion>> {
+    if source
+        .as_deref()
+        .map(|s| s.trim().eq_ignore_ascii_case("CurseForge"))
+        .unwrap_or(false)
+    {
+        let api_key = state.settings.lock().unwrap().curseforge_api_key.clone();
+        return crate::services::content::curseforge::list_curseforge_project_versions(
+            api_key.as_deref(),
+            &project_id,
+        )
+        .await;
+    }
     crate::services::content::modrinth::list_project_versions(&project_id).await
 }
 
@@ -816,22 +862,35 @@ async fn install_content_item(
 ) -> AppResult<InstalledModFile> {
     Box::pin(async move {
         let mut instance = state.get_instance(&instance_id)?;
-        let (data_root, concurrency) = {
+        let (data_root, concurrency, cf_api_key) = {
             let settings = state.settings.lock().unwrap();
             (
                 PathBuf::from(&settings.data_root),
                 settings.concurrent_downloads.clamp(1, 64),
+                settings.curseforge_api_key.clone(),
             )
         };
 
-        let installed = crate::services::content::modrinth::install_modrinth_item(
-            Some(&app),
-            &data_root,
-            &mut instance,
-            &item,
-            concurrency,
-        )
-        .await?;
+        let installed = if item.source.trim().eq_ignore_ascii_case("CurseForge") {
+            crate::services::content::curseforge::install_curseforge_item(
+                Some(&app),
+                cf_api_key.as_deref(),
+                &data_root,
+                &mut instance,
+                &item,
+                concurrency,
+            )
+            .await?
+        } else {
+            crate::services::content::modrinth::install_modrinth_item(
+                Some(&app),
+                &data_root,
+                &mut instance,
+                &item,
+                concurrency,
+            )
+            .await?
+        };
 
         if item.project_type.eq_ignore_ascii_case("modpack") {
             {
@@ -858,29 +917,44 @@ async fn install_modpack_as_instance(
     preferred_loader: Option<ModLoaderType>,
 ) -> AppResult<InstanceConfig> {
     Box::pin(async move {
-        let (data_root, concurrency, default_ram, default_jvm) = {
+        let (data_root, concurrency, default_ram, default_jvm, cf_api_key) = {
             let settings = state.settings.lock().unwrap();
             (
                 PathBuf::from(&settings.data_root),
                 settings.concurrent_downloads.clamp(1, 64),
                 settings.default_ram_mb.max(512),
                 settings.default_jvm_preset.clone(),
+                settings.curseforge_api_key.clone(),
             )
         };
+
+        let is_curseforge = item.source.trim().eq_ignore_ascii_case("CurseForge");
 
         if let Some(existing_id) = target_instance_id
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
         {
             let mut instance = state.get_instance(&existing_id)?;
-            crate::services::content::modrinth::install_modrinth_item(
-                Some(&app),
-                &data_root,
-                &mut instance,
-                &item,
-                concurrency,
-            )
-            .await?;
+            if is_curseforge {
+                crate::services::content::curseforge::install_curseforge_item(
+                    Some(&app),
+                    cf_api_key.as_deref(),
+                    &data_root,
+                    &mut instance,
+                    &item,
+                    concurrency,
+                )
+                .await?;
+            } else {
+                crate::services::content::modrinth::install_modrinth_item(
+                    Some(&app),
+                    &data_root,
+                    &mut instance,
+                    &item,
+                    concurrency,
+                )
+                .await?;
+            }
 
             {
                 let mut instances = state.instances.lock().unwrap();
@@ -947,15 +1021,28 @@ async fn install_modpack_as_instance(
             perf_config: InstancePerfConfig::default(),
         };
 
-        if let Err(err) = crate::services::content::modrinth::install_modrinth_item(
-            Some(&app),
-            &data_root,
-            &mut new_instance,
-            &item,
-            concurrency,
-        )
-        .await
-        {
+        let install_res = if is_curseforge {
+            crate::services::content::curseforge::install_curseforge_item(
+                Some(&app),
+                cf_api_key.as_deref(),
+                &data_root,
+                &mut new_instance,
+                &item,
+                concurrency,
+            )
+            .await
+        } else {
+            crate::services::content::modrinth::install_modrinth_item(
+                Some(&app),
+                &data_root,
+                &mut new_instance,
+                &item,
+                concurrency,
+            )
+            .await
+        };
+
+        if let Err(err) = install_res {
             let _ = std::fs::remove_dir_all(&inst_dir);
             return Err(err);
         }

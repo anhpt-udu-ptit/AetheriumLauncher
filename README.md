@@ -1,10 +1,10 @@
 # Aetherium Launcher
 
-![Version](https://img.shields.io/badge/version-0.2.2-blue)
+![Version](https://img.shields.io/badge/version-0.3.0-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-informational)
 
-Aetherium Launcher là trình khởi chạy Minecraft hiện đại được xây dựng trên nền tảng Tauri v2 và React 19, tích hợp hệ thống đa giao diện Morphing Engine lấy cảm hứng từ Uiverse UI Kits cùng bộ công cụ tối ưu phần cứng, quản lý instance, máy chủ, tài nguyên Modrinth và tự động cập nhật.
+Aetherium Launcher là trình khởi chạy Minecraft hiện đại được xây dựng trên nền tảng Tauri v2 và React 19, tích hợp hệ thống đa giao diện Morphing Engine lấy cảm hứng từ Uiverse UI Kits cùng bộ công cụ tối ưu phần cứng, quản lý instance, máy chủ, tài nguyên Modrinth & CurseForge và tự động cập nhật.
 
 ## Demo
 
@@ -17,7 +17,7 @@ Aetherium Launcher là trình khởi chạy Minecraft hiện đại được xâ
 - Tối ưu hiệu năng & phần cứng (Auto-Tune & OS Boost): Tự động nhận diện CPU (P-Core/E-Core), RAM và GPU rời; đề xuất bộ nhớ và cờ JVM/GC (PvP Low-Latency, Aikar, Generational ZGC, Shenandoah); hỗ trợ kích hoạt High Performance GPU/Power Plan trên Windows, lọc thư viện native đúng kiến trúc (hỗ trợ cả Minecraft 26.x / Java 25) và theo dõi telemetry tiến trình thực tế.
 - MC Tools Studio tích hợp: Tạo Totem of Undying kèm xem trước trực tiếp (hỗ trợ Classic/Slim, lớp ngoài 3D, độ phân giải 16×16/32×32 HD và pack format tới 69) và ảnh đại diện 2D từ skin, trình vẽ Skin Painter 64×64 kèm xem trước 3D, cùng xưởng đóng gói Resource Pack (Custom Paintings & pack format).
 - Danh bạ Máy chủ & Quick Play: Khám phá danh sách máy chủ tuyển chọn (Việt Nam & quốc tế), kiểm tra ping/MOTD thời gian thực, lưu vào `servers.dat` và kết nối nhanh trực tiếp vào máy chủ.
-- Trình duyệt Modrinth toàn diện: Tìm kiếm, xem chi tiết mô tả, thư viện ảnh, danh sách phiên bản, kiểm tra phụ thuộc, quét xung đột mod và cập nhật từng mod hoặc hàng loạt (bao gồm Quilt tương thích Fabric) miễn phí không cần API key.
+- Trình duyệt Modrinth & CurseForge: Tìm kiếm, xem chi tiết mô tả, thư viện ảnh, danh sách phiên bản, kiểm tra phụ thuộc, quét xung đột mod và cập nhật hàng loạt (hỗ trợ Mod, Modpack `.mrpack` / CurseForge `.zip`, Resource Pack và Shader; Modrinth miễn phí không cần API key, CurseForge dùng `x-api-key` cấu hình trong Cài đặt).
 - Quản lý đa tài khoản, Java & Tự động cập nhật: Hỗ trợ Microsoft OAuth2 Device Code, Offline + Local Yggdrasil Skin Server, Ely.by/LittleSkin; tự động tải JRE Adoptium/Azul Zulu; tích hợp System Tray và cơ chế tự động cập nhật an toàn qua GitHub Releases.
 
 ## Công nghệ sử dụng
@@ -30,14 +30,14 @@ Aetherium Launcher là trình khởi chạy Minecraft hiện đại được xâ
 
 Yêu cầu hệ thống: Windows 10/11 64-bit, Node.js 20 trở lên, Rust 1.80+ (với `cargo` và toolchain MinGW-w64 hoặc MSVC), Microsoft Edge WebView2 Runtime và Java Runtime Environment (JRE/JDK 8, 17, 21 hoặc 25 tùy phiên bản Minecraft).
 
-Liên kết tải Release: Truy cập trang [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v0.2.2) để tải gói cài đặt phù hợp với hệ thống Windows x64:
-- `Aetherium-Launcher-v0.2.2-windows-x64-setup.exe`: Bộ cài đặt NSIS tiêu chuẩn tự động thiết lập và tạo shortcut.
-- `Aetherium-Launcher-v0.2.2-windows-x64.msi`: Gói cài đặt Windows Installer (.msi).
-- `Aetherium-Launcher-v0.2.2-windows-x64-portable.zip`: Gói chạy ngay dạng Portable không cần cài đặt.
+Liên kết tải Release: Truy cập trang [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v0.3.0) để tải gói cài đặt phù hợp với hệ thống Windows x64:
+- `Aetherium-Launcher-v0.3.0-windows-x64-setup.exe`: Bộ cài đặt NSIS tiêu chuẩn tự động thiết lập và tạo shortcut.
+- `Aetherium-Launcher-v0.3.0-windows-x64.msi`: Gói cài đặt Windows Installer (.msi).
+- `Aetherium-Launcher-v0.3.0-windows-x64-portable.zip`: Gói chạy ngay dạng Portable không cần cài đặt.
 
 Xác minh tính toàn vẹn gói tải xuống bằng mã băm SHA-256 đối chiếu với tệp `SHA256SUMS.txt`:
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v0.2.2-windows-x64-setup.exe
+Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v0.3.0-windows-x64-setup.exe
 ```
 
 Các bước biên dịch và khởi chạy từ mã nguồn:
