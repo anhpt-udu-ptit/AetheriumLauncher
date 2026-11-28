@@ -175,7 +175,7 @@ export const InstancesPage: React.FC = () => {
   const [translateOptions, setTranslateOptions] = useState<TranslateInstanceOptions>({
     engine: 'AutoFreePool',
     include_kubejs: true,
-    include_ftb_quests: false,
+    include_ftb_quests: true,
     overwrite_existing_vi: false,
     auto_enable_pack: true,
     set_game_lang_vi: true,
@@ -2407,11 +2407,13 @@ export const InstancesPage: React.FC = () => {
                         {language === 'vi' ? 'FTB Quests' : 'FTB Quests'}
                       </span>
                       <span className="font-mono-tech text-base font-bold">
-                        {translateOptions.include_ftb_quests
-                          ? `${translateScan?.ftb_quest_strings ?? 0} (${translateScan?.ftb_quest_files ?? 0} file)`
-                          : language === 'vi'
-                            ? 'Tắt'
-                            : 'Off'}
+                        {`${translateScan?.ftb_quest_strings ?? 0} (${translateScan?.ftb_quest_files ?? 0} file)${
+                          translateOptions.include_ftb_quests
+                            ? ''
+                            : language === 'vi'
+                              ? ' • Tắt'
+                              : ' • Off'
+                        }`}
                       </span>
                     </div>
                   </div>
@@ -2514,8 +2516,8 @@ export const InstancesPage: React.FC = () => {
                         }
                         label={
                           language === 'vi'
-                            ? 'Dịch FTB Quests (.snbt) + Tự động Backup'
-                            : 'Translate FTB Quests (.snbt) + Auto Backup'
+                            ? 'Dịch FTB Quests (title, subtitle, description, lang/en_us.snbt + Backup)'
+                            : 'Translate FTB Quests (title, subtitle, description, lang/en_us.snbt + Backup)'
                         }
                       />
                       <UiverseToggle
@@ -2736,11 +2738,19 @@ export const InstancesPage: React.FC = () => {
                         </div>
                       </div>
 
-                      {translateResult.ftb_backup_path && (
+                      {(translateResult.ftb_quest_files_updated > 0 || translateResult.ftb_backup_path) && (
                         <div className="text-[11px] font-mono-tech truncate" style={{ color: 'var(--ui-text-secondary)' }}>
                           {language === 'vi'
-                            ? `FTB Quests (${translateResult.ftb_quest_files_updated} file, ${translateResult.ftb_quest_strings_translated} chuỗi) • Backup: ${translateResult.ftb_backup_path}`
-                            : `FTB Quests (${translateResult.ftb_quest_files_updated} files, ${translateResult.ftb_quest_strings_translated} strings) • Backup: ${translateResult.ftb_backup_path}`}
+                            ? `FTB Quests (${translateResult.ftb_quest_files_updated} file, ${translateResult.ftb_quest_strings_translated} chuỗi)${
+                                translateResult.ftb_backup_path
+                                  ? ` • Backup: ${translateResult.ftb_backup_path}`
+                                  : ' • Đã xuất lang/vi_vn.snbt'
+                              }`
+                            : `FTB Quests (${translateResult.ftb_quest_files_updated} files, ${translateResult.ftb_quest_strings_translated} strings)${
+                                translateResult.ftb_backup_path
+                                  ? ` • Backup: ${translateResult.ftb_backup_path}`
+                                  : ' • Generated lang/vi_vn.snbt'
+                              }`}
                         </div>
                       )}
 

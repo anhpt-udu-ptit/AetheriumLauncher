@@ -63,7 +63,7 @@ impl Default for TranslateInstanceOptions {
         Self {
             engine: TranslateEngineMode::AutoFreePool,
             include_kubejs: true,
-            include_ftb_quests: false,
+            include_ftb_quests: true,
             overwrite_existing_vi: false,
             auto_enable_pack: true,
             set_game_lang_vi: true,
@@ -361,6 +361,7 @@ pub fn mask_placeholders(input: &str) -> (String, Vec<String>) {
     let mut out = String::with_capacity(input.len() + 16);
     let mut tokens = Vec::new();
     let mut i = 0;
+    let mut prev_was_color_code = false;
 
     while i < input.len() {
         let rest = &input[i..];
@@ -376,9 +377,48 @@ pub fn mask_placeholders(input: &str) -> (String, Vec<String>) {
                 tokens.push(tok.to_string());
                 out.push_str(&format!("[[{}]]", idx));
                 i += len;
+                prev_was_color_code = true;
                 continue;
             }
         }
+
+        // 1b. FTB Quests / legacy ampersand hex (&#RRGGBB) & formatting (&x)
+        if rest.starts_with("&#") && rest.len() >= 8 && rest.is_char_boundary(8) {
+            if rest[2..8].bytes().all(|b| b.is_ascii_hexdigit()) {
+                let tok = &rest[..8];
+                let idx = tokens.len();
+                tokens.push(tok.to_string());
+                out.push_str(&format!("[[{}]]", idx));
+                i += 8;
+                prev_was_color_code = true;
+                continue;
+            }
+        }
+        if rest.starts_with('&') {
+            let prev_char = input[..i].chars().next_back();
+            let prev_is_alnum =
+                !prev_was_color_code && prev_char.is_some_and(|c| c.is_ascii_alphanumeric());
+            if !prev_is_alnum {
+                let mut chars = rest.chars();
+                let amp = chars.next().unwrap();
+                if let Some(code) = chars.next() {
+                    if matches!(
+                        code,
+                        '0'..='9' | 'a'..='f' | 'A'..='F' | 'k'..='o' | 'K'..='O' | 'r' | 'R'
+                    ) {
+                        let len = amp.len_utf8() + code.len_utf8();
+                        let tok = &rest[..len];
+                        let idx = tokens.len();
+                        tokens.push(tok.to_string());
+                        out.push_str(&format!("[[{}]]", idx));
+                        i += len;
+                        prev_was_color_code = true;
+                        continue;
+                    }
+                }
+            }
+        }
+        prev_was_color_code = false;
 
         // 2. Escaped & literal newlines
         if rest.starts_with("\\n") {
@@ -573,18 +613,24 @@ struct NamespaceLangData {
     vi_entries: BTreeMap<String, String>,
 }
 
-struct FtbQuestFieldHit {
+#[derive(Clone, PartialEq, Eq)]
+enum FtbSnbtKind {
+    QuestInline,
+    LangEnUs { vi_output_path: PathBuf },
+}
+
+struct FtbQuestStringHit {
     line_index: usize,
-    indent: String,
-    field_name: String,
+    start_byte: usize,
+    end_byte: usize,
     raw_value: String,
-    trailing_comma: bool,
 }
 
 struct FtbQuestFileData {
     abs_path: PathBuf,
+    kind: FtbSnbtKind,
     lines: Vec<String>,
-    hits: Vec<FtbQuestFieldHit>,
+    hits: Vec<FtbQuestStringHit>,
 }
 
 struct ExtractedInstanceData {
@@ -717,39 +763,266 @@ fn escape_snbt_string(s: &str) -> String {
     out
 }
 
-fn parse_snbt_field_line(line: &str) -> Option<(String, String, String, bool)> {
-    let trimmed_end = line.trim_end_matches('\r');
-    let indent_len = trimmed_end.len() - trimmed_end.trim_start().len();
-    let indent = trimmed_end[..indent_len].to_string();
-    let body = trimmed_end[indent_len..].trim_end();
+fn is_translatable_ftb_text(s: &str) -> bool {
+    let trimmed = s.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        return false;
+    }
+    // Pure localization key or FTB directive token like {ftbquests.foo}, {image:...}, {@pagebreak}
+    if trimmed.starts_with('{') && trimmed.ends_with('}') {
+        if !trimmed.contains(char::is_whitespace)
+            || trimmed.starts_with("{image:")
+            || trimmed.starts_with("{@")
+        {
+            return false;
+        }
+    }
+    // Pure Minecraft resource/tag ID like minecraft:diamond or #forge:ingots/iron
+    if !trimmed.contains(char::is_whitespace) && trimmed.contains(':') {
+        if trimmed
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '_' | '.' | ':' | '/' | '#' | '-'))
+        {
+            return false;
+        }
+    }
+    is_translatable_en_text(trimmed)
+}
 
-    for field in ["title", "subtitle"] {
-        if let Some(after_field) = body.strip_prefix(field) {
-            let after_colon = after_field.trim_start();
-            if let Some(after_c) = after_colon.strip_prefix(':') {
-                let val_part = after_c.trim_start();
-                if let Some(inner_start) = val_part.strip_prefix('"') {
-                    let (content, trailing_comma) = if let Some(s) = inner_start.strip_suffix("\",") {
-                        (s, true)
-                    } else if let Some(s) = inner_start.strip_suffix('"') {
-                        (s, false)
-                    } else {
-                        return None;
-                    };
-                    let unescaped = unescape_snbt_string(content);
-                    if unescaped.trim().is_empty()
-                        || unescaped.contains('{')
-                        || unescaped.contains('}')
-                        || !is_translatable_en_text(&unescaped)
-                    {
-                        return None;
-                    }
-                    return Some((indent, field.to_string(), unescaped, trailing_comma));
+fn find_snbt_quoted_spans(s: &str, base_offset: usize) -> Vec<(usize, usize, String)> {
+    let mut spans = Vec::new();
+    let bytes = s.as_bytes();
+    let mut i = 0;
+
+    while i < bytes.len() {
+        // Stop at unquoted line comment
+        if bytes[i] == b'#' || (bytes[i] == b'/' && bytes.get(i + 1) == Some(&b'/')) {
+            break;
+        }
+        if bytes[i] == b'"' || bytes[i] == b'\'' {
+            let quote = bytes[i];
+            let span_start = base_offset + i;
+            let content_start = i + 1;
+            i += 1;
+            let mut escaped = false;
+            while i < bytes.len() {
+                let b = bytes[i];
+                if escaped {
+                    escaped = false;
+                    i += 1;
+                } else if b == b'\\' {
+                    escaped = true;
+                    i += 1;
+                } else if b == quote {
+                    let raw_inner = &s[content_start..i];
+                    let span_end = base_offset + i + 1;
+                    spans.push((span_start, span_end, unescape_snbt_string(raw_inner)));
+                    i += 1;
+                    break;
+                } else {
+                    i += 1;
+                }
+            }
+        } else {
+            let ch = s[i..].chars().next().unwrap();
+            i += ch.len_utf8();
+        }
+    }
+    spans
+}
+
+fn split_snbt_key_value(line: &str) -> Option<(&str, &str, usize)> {
+    let bytes = line.as_bytes();
+    let mut i = 0;
+    let mut in_quote: Option<u8> = None;
+    let mut escaped = false;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = in_quote {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                in_quote = None;
+            }
+        } else {
+            if b == b'#' || (b == b'/' && bytes.get(i + 1) == Some(&b'/')) {
+                return None;
+            }
+            if b == b'"' || b == b'\'' {
+                in_quote = Some(b);
+            } else if b == b':' {
+                let key_part = line[..i].trim();
+                let after = &line[i + 1..];
+                let leading_ws = after.len() - after.trim_start().len();
+                let val_part = &after[leading_ws..];
+                let val_offset = i + 1 + leading_ws;
+                return Some((key_part, val_part, val_offset));
+            }
+        }
+        let ch = line[i..].chars().next().unwrap();
+        i += ch.len_utf8();
+    }
+    None
+}
+
+fn has_unquoted_close_bracket(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    let mut in_quote: Option<u8> = None;
+    let mut escaped = false;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = in_quote {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                in_quote = None;
+            }
+        } else {
+            if b == b'#' || (b == b'/' && bytes.get(i + 1) == Some(&b'/')) {
+                return false;
+            }
+            if b == b'"' || b == b'\'' {
+                in_quote = Some(b);
+            } else if b == b']' {
+                return true;
+            }
+        }
+        let ch = s[i..].chars().next().unwrap();
+        i += ch.len_utf8();
+    }
+    false
+}
+
+fn parse_ftb_snbt_lines(lines: &[String], is_lang_file: bool) -> Vec<FtbQuestStringHit> {
+    const INLINE_QUEST_KEYS: [&str; 7] = [
+        "title",
+        "subtitle",
+        "quest_subtitle",
+        "description",
+        "quest_desc",
+        "text",
+        "hover",
+    ];
+    let mut hits = Vec::new();
+    let mut in_translatable_array = false;
+
+    for (idx, line) in lines.iter().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') || trimmed.starts_with("//") {
+            continue;
+        }
+
+        if in_translatable_array {
+            for (start_byte, end_byte, raw_value) in find_snbt_quoted_spans(line, 0) {
+                if is_translatable_ftb_text(&raw_value) {
+                    hits.push(FtbQuestStringHit {
+                        line_index: idx,
+                        start_byte,
+                        end_byte,
+                        raw_value,
+                    });
+                }
+            }
+            if has_unquoted_close_bracket(line) {
+                in_translatable_array = false;
+            }
+            continue;
+        }
+
+        let Some((raw_key, val_str, val_offset)) = split_snbt_key_value(line) else {
+            continue;
+        };
+        let key_clean = raw_key
+            .trim()
+            .trim_matches('"')
+            .trim_matches('\'')
+            .trim();
+        if key_clean.is_empty() || key_clean.starts_with("//") || key_clean.starts_with('#') {
+            continue;
+        }
+
+        let eligible = if is_lang_file {
+            true
+        } else {
+            INLINE_QUEST_KEYS.contains(&key_clean)
+        };
+        if !eligible {
+            continue;
+        }
+
+        if val_str.starts_with('[') {
+            for (start_byte, end_byte, raw_value) in find_snbt_quoted_spans(val_str, val_offset) {
+                if is_translatable_ftb_text(&raw_value) {
+                    hits.push(FtbQuestStringHit {
+                        line_index: idx,
+                        start_byte,
+                        end_byte,
+                        raw_value,
+                    });
+                }
+            }
+            if !has_unquoted_close_bracket(val_str) {
+                in_translatable_array = true;
+            }
+        } else if val_str.starts_with('"') || val_str.starts_with('\'') {
+            if let Some((start_byte, end_byte, raw_value)) =
+                find_snbt_quoted_spans(val_str, val_offset).into_iter().next()
+            {
+                if is_translatable_ftb_text(&raw_value) {
+                    hits.push(FtbQuestStringHit {
+                        line_index: idx,
+                        start_byte,
+                        end_byte,
+                        raw_value,
+                    });
                 }
             }
         }
     }
-    None
+
+    hits
+}
+
+fn apply_ftb_hits_to_lines(
+    lines: &[String],
+    hits: &[FtbQuestStringHit],
+    cache: &BTreeMap<String, String>,
+) -> (Vec<String>, usize) {
+    let mut new_lines = lines.to_vec();
+    let mut by_line: BTreeMap<usize, Vec<&FtbQuestStringHit>> = BTreeMap::new();
+    for hit in hits {
+        by_line.entry(hit.line_index).or_default().push(hit);
+    }
+
+    let mut translated_count = 0usize;
+    for (line_idx, mut line_hits) in by_line {
+        line_hits.sort_by(|a, b| b.start_byte.cmp(&a.start_byte));
+        let line = &mut new_lines[line_idx];
+        for hit in line_hits {
+            if let Some(vi_text) = cache.get(&hit.raw_value) {
+                if hit.end_byte <= line.len()
+                    && line.is_char_boundary(hit.start_byte)
+                    && line.is_char_boundary(hit.end_byte)
+                {
+                    let replacement = format!("\"{}\"", escape_snbt_string(vi_text));
+                    line.replace_range(hit.start_byte..hit.end_byte, &replacement);
+                    translated_count += 1;
+                }
+            }
+        }
+    }
+
+    (new_lines, translated_count)
 }
 
 fn collect_snbt_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -770,41 +1043,70 @@ fn collect_snbt_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-fn scan_ftb_quests(mc_dir: &Path) -> Vec<FtbQuestFileData> {
-    let quests_dir = mc_dir.join("config").join("ftbquests").join("quests");
-    if !quests_dir.is_dir() {
-        return Vec::new();
+fn classify_ftb_snbt_file(root: &Path, path: &Path) -> Option<FtbSnbtKind> {
+    let rel = path
+        .strip_prefix(root)
+        .ok()?
+        .to_string_lossy()
+        .replace('\\', "/");
+    let lower = rel.to_ascii_lowercase();
+    if lower == "lang/en_us.snbt" {
+        return Some(FtbSnbtKind::LangEnUs {
+            vi_output_path: root.join("lang").join("vi_vn.snbt"),
+        });
     }
-    let mut paths = Vec::new();
-    collect_snbt_files_recursive(&quests_dir, &mut paths);
-    paths.sort();
-
-    let mut result = Vec::new();
-    for path in paths {
-        let Ok(raw) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let lines: Vec<String> = raw.lines().map(|l| l.to_string()).collect();
-        let mut hits = Vec::new();
-        for (idx, line) in lines.iter().enumerate() {
-            if let Some((indent, field_name, raw_value, trailing_comma)) =
-                parse_snbt_field_line(line)
-            {
-                hits.push(FtbQuestFieldHit {
-                    line_index: idx,
-                    indent,
-                    field_name,
-                    raw_value,
-                    trailing_comma,
-                });
+    if lower.starts_with("lang/en_us/") {
+        let suffix = &rel["lang/en_us/".len()..];
+        let mut vi_path = root.join("lang").join("vi_vn");
+        for seg in suffix.split('/') {
+            if !seg.is_empty() {
+                vi_path.push(seg);
             }
         }
-        if !hits.is_empty() {
-            result.push(FtbQuestFileData {
-                abs_path: path,
-                lines,
-                hits,
-            });
+        return Some(FtbSnbtKind::LangEnUs {
+            vi_output_path: vi_path,
+        });
+    }
+    if lower.starts_with("lang/") {
+        // Ignore existing non-en_us translation files (e.g. vi_vn.snbt, zh_cn.snbt)
+        return None;
+    }
+    Some(FtbSnbtKind::QuestInline)
+}
+
+fn scan_ftb_quests(mc_dir: &Path) -> Vec<FtbQuestFileData> {
+    let roots = [
+        mc_dir.join("config").join("ftbquests").join("quests"),
+        mc_dir.join("defaultconfigs").join("ftbquests").join("quests"),
+    ];
+
+    let mut result = Vec::new();
+    for quests_dir in roots {
+        if !quests_dir.is_dir() {
+            continue;
+        }
+        let mut paths = Vec::new();
+        collect_snbt_files_recursive(&quests_dir, &mut paths);
+        paths.sort();
+
+        for path in paths {
+            let Some(kind) = classify_ftb_snbt_file(&quests_dir, &path) else {
+                continue;
+            };
+            let Ok(raw) = std::fs::read_to_string(&path) else {
+                continue;
+            };
+            let lines: Vec<String> = raw.lines().map(|l| l.to_string()).collect();
+            let is_lang_file = matches!(kind, FtbSnbtKind::LangEnUs { .. });
+            let hits = parse_ftb_snbt_lines(&lines, is_lang_file);
+            if !hits.is_empty() {
+                result.push(FtbQuestFileData {
+                    abs_path: path,
+                    kind,
+                    lines,
+                    hits,
+                });
+            }
         }
     }
     result
@@ -880,11 +1182,7 @@ fn extract_instance_translatables(
         0
     };
 
-    let ftb_files = if options.include_ftb_quests {
-        scan_ftb_quests(&mc_dir)
-    } else {
-        Vec::new()
-    };
+    let ftb_files = scan_ftb_quests(&mc_dir);
 
     ExtractedInstanceData {
         mods_scanned,
@@ -922,12 +1220,14 @@ fn compute_scan_counts(
         }
     }
 
-    for f in &extracted.ftb_files {
-        for hit in &f.hits {
-            if cache.contains_key(&hit.raw_value) {
-                cached_keys += 1;
-            } else {
-                missing_unique.insert(hit.raw_value.clone());
+    if options.include_ftb_quests {
+        for f in &extracted.ftb_files {
+            for hit in &f.hits {
+                if cache.contains_key(&hit.raw_value) {
+                    cached_keys += 1;
+                } else {
+                    missing_unique.insert(hit.raw_value.clone());
+                }
             }
         }
     }
@@ -1250,8 +1550,8 @@ fn emit_progress(
 
 fn create_ftb_quests_backup(
     instance_dir: &Path,
-    quests_dir: &Path,
-    files: &[FtbQuestFileData],
+    mc_dir: &Path,
+    files: &[&FtbQuestFileData],
 ) -> AppResult<String> {
     let backups_dir = instance_dir.join("backups");
     std::fs::create_dir_all(&backups_dir)?;
@@ -1264,7 +1564,7 @@ fn create_ftb_quests_backup(
     for qf in files {
         let entry_name = qf
             .abs_path
-            .strip_prefix(quests_dir)
+            .strip_prefix(mc_dir)
             .unwrap_or(&qf.abs_path)
             .to_string_lossy()
             .replace('\\', "/");
@@ -1606,43 +1906,47 @@ pub async fn translate_instance_mods(
             extracted.ftb_files.len(),
             "Đang sao lưu và Việt hóa FTB Quests (.snbt)...".to_string(),
         );
-        let quests_dir = instance_dir
-            .join(".minecraft")
-            .join("config")
-            .join("ftbquests")
-            .join("quests");
-        match create_ftb_quests_backup(instance_dir, &quests_dir, &extracted.ftb_files) {
-            Ok(bpath) => ftb_backup_path = Some(bpath),
-            Err(e) => {
-                return Err(AppError::from(format!(
-                    "Không thể sao lưu FTB Quests trước khi sửa: {}",
-                    e
-                )));
+        let mc_dir = instance_dir.join(".minecraft");
+        let inline_files: Vec<&FtbQuestFileData> = extracted
+            .ftb_files
+            .iter()
+            .filter(|f| matches!(f.kind, FtbSnbtKind::QuestInline))
+            .collect();
+
+        if !inline_files.is_empty() {
+            match create_ftb_quests_backup(instance_dir, &mc_dir, &inline_files) {
+                Ok(bpath) => ftb_backup_path = Some(bpath),
+                Err(e) => {
+                    return Err(AppError::from(format!(
+                        "Không thể sao lưu FTB Quests trước khi sửa: {}",
+                        e
+                    )));
+                }
             }
         }
 
         for qf in &extracted.ftb_files {
-            let mut new_lines = qf.lines.clone();
-            let mut file_modified = false;
-            for hit in &qf.hits {
-                if let Some(vi_text) = cache.get(&hit.raw_value) {
-                    let comma = if hit.trailing_comma { "," } else { "" };
-                    new_lines[hit.line_index] = format!(
-                        "{}{}: \"{}\"{}",
-                        hit.indent,
-                        hit.field_name,
-                        escape_snbt_string(vi_text),
-                        comma
-                    );
-                    ftb_quest_strings_translated += 1;
-                    file_modified = true;
-                }
+            let (new_lines, hit_count) = apply_ftb_hits_to_lines(&qf.lines, &qf.hits, &cache);
+            if hit_count == 0 {
+                continue;
             }
-            if file_modified {
-                let mut out = new_lines.join("\n");
-                out.push('\n');
-                std::fs::write(&qf.abs_path, out)?;
-                ftb_quest_files_updated += 1;
+            let mut out = new_lines.join("\n");
+            out.push('\n');
+
+            match &qf.kind {
+                FtbSnbtKind::QuestInline => {
+                    std::fs::write(&qf.abs_path, out)?;
+                    ftb_quest_strings_translated += hit_count;
+                    ftb_quest_files_updated += 1;
+                }
+                FtbSnbtKind::LangEnUs { vi_output_path } => {
+                    if let Some(parent) = vi_output_path.parent() {
+                        std::fs::create_dir_all(parent)?;
+                    }
+                    std::fs::write(vi_output_path, out)?;
+                    ftb_quest_strings_translated += hit_count;
+                    ftb_quest_files_updated += 1;
+                }
             }
         }
     }
@@ -1809,6 +2113,165 @@ mod tests {
         assert_eq!(summary.total_en_keys, 2); // "123" ignored as non-alphabetic
         assert_eq!(summary.already_vi_keys, 1);
         assert_eq!(summary.missing_unique_strings, 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_mask_ftb_ampersand_color_codes() {
+        let input = "&6&lGetting Started&#FFAA00 Today! R&D is fine, D&D too.";
+        let (masked, tokens) = mask_placeholders(input);
+
+        assert!(!masked.contains("&6"));
+        assert!(!masked.contains("&l"));
+        assert!(!masked.contains("&#FFAA00"));
+        assert!(masked.contains("R&D"));
+        assert!(masked.contains("D&D"));
+        assert_eq!(unmask_placeholders(&masked, &tokens), input);
+    }
+
+    #[test]
+    fn test_ftb_quests_inline_multiline_description_and_single_quotes() {
+        let dir = unique_temp_dir("ftb_inline");
+        let inst_dir = dir.join("instance");
+        let data_root = dir.join("data");
+        let chap_dir = inst_dir
+            .join(".minecraft")
+            .join("config")
+            .join("ftbquests")
+            .join("quests")
+            .join("chapters");
+        std::fs::create_dir_all(&chap_dir).unwrap();
+        std::fs::create_dir_all(&data_root).unwrap();
+
+        let chapter_snbt = chap_dir.join("intro.snbt");
+        let content = concat!(
+            "{\n",
+            "  title: \"&aChapter One\"\n",
+            "  subtitle: ['Single quote subtitle']\n",
+            "  description: [\n",
+            "    \"Welcome to the pack!\"\n",
+            "    \"{image:kubejs:textures/banner.png width:100 height:50}\"\n",
+            "    \"{@pagebreak}\"\n",
+            "    \"minecraft:diamond\"\n",
+            "    \"Craft your first wooden pickaxe.\"\n",
+            "  ]\n",
+            "  tasks: [{\n",
+            "    title: \"Collect Logs\"\n",
+            "    item: \"minecraft:oak_log\"\n",
+            "  }]\n",
+            "}\n"
+        );
+        std::fs::write(&chapter_snbt, content).unwrap();
+
+        let opts = TranslateInstanceOptions::default();
+        let summary = scan_instance_translatables(&inst_dir, &data_root, &opts).unwrap();
+        assert_eq!(summary.ftb_quest_files, 1);
+        assert_eq!(summary.ftb_quest_strings, 5);
+
+        let ftb_files = scan_ftb_quests(&inst_dir.join(".minecraft"));
+        let mut cache = BTreeMap::new();
+        cache.insert("&aChapter One".to_string(), "&aChương Một".to_string());
+        cache.insert(
+            "Single quote subtitle".to_string(),
+            "Phụ đề ngoặc đơn".to_string(),
+        );
+        cache.insert(
+            "Welcome to the pack!".to_string(),
+            "Chào mừng đến gói mod!".to_string(),
+        );
+        cache.insert(
+            "Craft your first wooden pickaxe.".to_string(),
+            "Chế tạo cuốc gỗ đầu tiên.".to_string(),
+        );
+        cache.insert("Collect Logs".to_string(), "Thu thập Gỗ".to_string());
+
+        let (updated_lines, count) =
+            apply_ftb_hits_to_lines(&ftb_files[0].lines, &ftb_files[0].hits, &cache);
+        assert_eq!(count, 5);
+        let joined = updated_lines.join("\n");
+        assert!(joined.contains("title: \"&aChương Một\""));
+        assert!(joined.contains("subtitle: [\"Phụ đề ngoặc đơn\"]"));
+        assert!(joined.contains("\"Chào mừng đến gói mod!\""));
+        assert!(joined.contains("\"{image:kubejs:textures/banner.png width:100 height:50}\""));
+        assert!(joined.contains("\"Chế tạo cuốc gỗ đầu tiên.\""));
+        assert!(joined.contains("title: \"Thu thập Gỗ\""));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_ftb_quests_lang_en_us_snbt_generates_vi_vn_mirror() {
+        let dir = unique_temp_dir("ftb_lang");
+        let inst_dir = dir.join("instance");
+        let data_root = dir.join("data");
+        let lang_dir = inst_dir
+            .join(".minecraft")
+            .join("defaultconfigs")
+            .join("ftbquests")
+            .join("quests")
+            .join("lang");
+        let sub_en = lang_dir.join("en_us");
+        std::fs::create_dir_all(&sub_en).unwrap();
+        std::fs::create_dir_all(&data_root).unwrap();
+
+        std::fs::write(
+            lang_dir.join("en_us.snbt"),
+            concat!(
+                "{\n",
+                "  \"quest.1.title\": \"Begin Journey\"\n",
+                "  quest.1.quest_desc: [\n",
+                "    \"Mine some stone\"\n",
+                "    \"\"\n",
+                "    \"&eTip: Use JEI\"\n",
+                "  ]\n",
+                "}\n"
+            ),
+        )
+        .unwrap();
+        std::fs::write(
+            lang_dir.join("zh_cn.snbt"),
+            "{\n  \"quest.1.title\": \"Should Be Ignored\"\n}\n",
+        )
+        .unwrap();
+        std::fs::write(
+            sub_en.join("chapter_1.snbt"),
+            "{\n  chapter.1.title: \"Mining Age\"\n}\n",
+        )
+        .unwrap();
+
+        let opts = TranslateInstanceOptions::default();
+        let summary = scan_instance_translatables(&inst_dir, &data_root, &opts).unwrap();
+        // Only en_us.snbt (3 strings) + en_us/chapter_1.snbt (1 string); zh_cn.snbt ignored
+        assert_eq!(summary.ftb_quest_files, 2);
+        assert_eq!(summary.ftb_quest_strings, 4);
+
+        let ftb_files = scan_ftb_quests(&inst_dir.join(".minecraft"));
+        let mut cache = BTreeMap::new();
+        cache.insert("Begin Journey".to_string(), "Bắt đầu Hành trình".to_string());
+        cache.insert("Mine some stone".to_string(), "Đào một ít đá".to_string());
+        cache.insert("&eTip: Use JEI".to_string(), "&eMẹo: Dùng JEI".to_string());
+        cache.insert("Mining Age".to_string(), "Thời đại Khai khoáng".to_string());
+
+        for qf in &ftb_files {
+            if let FtbSnbtKind::LangEnUs { vi_output_path } = &qf.kind {
+                let (new_lines, hit_count) =
+                    apply_ftb_hits_to_lines(&qf.lines, &qf.hits, &cache);
+                assert!(hit_count > 0);
+                if let Some(parent) = vi_output_path.parent() {
+                    std::fs::create_dir_all(parent).unwrap();
+                }
+                std::fs::write(vi_output_path, new_lines.join("\n")).unwrap();
+            }
+        }
+
+        let vi_root = std::fs::read_to_string(lang_dir.join("vi_vn.snbt")).unwrap();
+        assert!(vi_root.contains("\"quest.1.title\": \"Bắt đầu Hành trình\""));
+        assert!(vi_root.contains("\"Đào một ít đá\""));
+        assert!(vi_root.contains("\"&eMẹo: Dùng JEI\""));
+
+        let vi_sub = std::fs::read_to_string(lang_dir.join("vi_vn").join("chapter_1.snbt")).unwrap();
+        assert!(vi_sub.contains("chapter.1.title: \"Thời đại Khai khoáng\""));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
