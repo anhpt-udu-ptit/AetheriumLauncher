@@ -83,6 +83,10 @@ pub struct TranslateScanSummary {
     pub kubejs_keys: usize,
     pub ftb_quest_files: usize,
     pub ftb_quest_strings: usize,
+    pub patchouli_files: usize,
+    pub patchouli_strings: usize,
+    pub advancement_files: usize,
+    pub advancement_strings: usize,
     pub detected_quest_systems: Vec<String>,
     pub existing_pack_present: bool,
     pub existing_pack_path: String,
@@ -113,6 +117,9 @@ pub struct TranslateInstanceResult {
     pub ftb_quest_files_updated: usize,
     pub ftb_quest_strings_translated: usize,
     pub ftb_backup_path: Option<String>,
+    pub patchouli_files_written: usize,
+    pub advancement_files_written: usize,
+    pub advancement_datapacks_written: usize,
     pub options_updated: bool,
     pub provider_usage: BTreeMap<String, usize>,
     pub warnings: Vec<String>,
@@ -192,6 +199,59 @@ pub fn pack_format_for_mc_version(mc_version: &str) -> u32 {
         11 | 12 => 3,
         9 | 10 => 2,
         0..=8 => 1,
+    }
+}
+
+pub fn data_pack_format_for_mc_version(mc_version: &str) -> u32 {
+    let clean = mc_version
+        .trim()
+        .split(['-', '+', ' '])
+        .next()
+        .unwrap_or("")
+        .trim();
+    let mut parts = clean.split('.');
+    let major = parts.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(1);
+    let minor = parts.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(21);
+    let patch = parts.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+
+    if major > 1 {
+        return 61;
+    }
+    if major == 0 {
+        return 4;
+    }
+    match minor {
+        22.. => 61,
+        21 => match patch {
+            4.. => 61,
+            2 | 3 => 57,
+            _ => 48,
+        },
+        20 => match patch {
+            5.. => 41,
+            3 | 4 => 26,
+            2 => 18,
+            _ => 15,
+        },
+        19 => match patch {
+            4.. => 12,
+            _ => 10,
+        },
+        18 => match patch {
+            2.. => 9,
+            _ => 8,
+        },
+        17 => 7,
+        16 => {
+            if patch >= 2 {
+                6
+            } else {
+                5
+            }
+        }
+        15 => 5,
+        13 | 14 => 4,
+        _ => 4,
     }
 }
 
@@ -325,14 +385,32 @@ fn match_braced_token(s: &str, start: usize) -> Option<usize> {
     } else if rest.starts_with('{') {
         if let Some(end_rel) = rest[1..].find('}') {
             let inner = &rest[1..1 + end_rel];
+            let max_len = if inner.starts_with("image:") || inner.starts_with('@') {
+                512
+            } else {
+                48
+            };
             if !inner.is_empty()
-                && inner.len() <= 48
+                && inner.len() <= max_len
                 && !inner.contains('{')
                 && !inner.contains('\n')
             {
                 return Some(start + 1 + end_rel + 1);
             }
         }
+    }
+    None
+}
+
+fn match_patchouli_macro(s: &str, start: usize) -> Option<usize> {
+    let rest = &s[start..];
+    if !rest.starts_with("$(") {
+        return None;
+    }
+    let end_rel = rest[2..].find(')')?;
+    let inner = &rest[2..2 + end_rel];
+    if inner.len() <= 96 && !inner.contains('\n') {
+        return Some(start + 2 + end_rel + 1);
     }
     None
 }
@@ -421,6 +499,17 @@ pub fn mask_placeholders(input: &str) -> (String, Vec<String>) {
             }
         }
         prev_was_color_code = false;
+
+        // 1c. Patchouli formatting macros: $(...) e.g. $(item), $(l), $()
+        if rest.starts_with("$(") {
+            if let Some(end) = match_patchouli_macro(input, i) {
+                let idx = tokens.len();
+                tokens.push(input[i..end].to_string());
+                out.push_str(&format!("[[{}]]", idx));
+                i = end;
+                continue;
+            }
+        }
 
         // 2. Escaped & literal newlines
         if rest.starts_with("\\n") {
@@ -626,6 +715,7 @@ enum JsonQuestSystem {
     BetterQuesting,
     Heracles,
     Hqm,
+    Bountiful,
 }
 
 struct FtbQuestStringHit {
@@ -633,6 +723,7 @@ struct FtbQuestStringHit {
     start_byte: usize,
     end_byte: usize,
     raw_value: String,
+    component_texts: Vec<String>,
 }
 
 struct FtbQuestFileData {
@@ -661,7 +752,17 @@ impl QuestFileData {
 
     fn string_count(&self) -> usize {
         match self {
-            Self::FtbSnbt(f) => f.hits.len(),
+            Self::FtbSnbt(f) => f
+                .hits
+                .iter()
+                .map(|h| {
+                    if h.component_texts.is_empty() {
+                        1
+                    } else {
+                        h.component_texts.len()
+                    }
+                })
+                .sum(),
             Self::JsonFile { strings, .. } => strings.len(),
         }
     }
@@ -673,14 +774,29 @@ impl QuestFileData {
         }
     }
 
-    fn collect_strings_into(&self, cached_keys: &mut usize, missing_unique: &mut BTreeSet<String>, cache: &BTreeMap<String, String>) {
+    fn collect_strings_into(
+        &self,
+        cached_keys: &mut usize,
+        missing_unique: &mut BTreeSet<String>,
+        cache: &BTreeMap<String, String>,
+    ) {
         match self {
             Self::FtbSnbt(f) => {
                 for hit in &f.hits {
-                    if cache.contains_key(&hit.raw_value) {
-                        *cached_keys += 1;
+                    if hit.component_texts.is_empty() {
+                        if cache.contains_key(&hit.raw_value) {
+                            *cached_keys += 1;
+                        } else {
+                            missing_unique.insert(hit.raw_value.clone());
+                        }
                     } else {
-                        missing_unique.insert(hit.raw_value.clone());
+                        for s in &hit.component_texts {
+                            if cache.contains_key(s) {
+                                *cached_keys += 1;
+                            } else {
+                                missing_unique.insert(s.clone());
+                            }
+                        }
                     }
                 }
             }
@@ -697,11 +813,26 @@ impl QuestFileData {
     }
 }
 
+struct PatchouliEntryData {
+    key: (String, String, String),
+    output_zip_path: String,
+    raw_json: Value,
+    strings: Vec<String>,
+}
+
+struct AdvancementEntryData {
+    data_zip_path: String,
+    raw_json: Value,
+    strings: Vec<String>,
+}
+
 struct ExtractedInstanceData {
     mods_scanned: usize,
     kubejs_keys: usize,
     namespaces: BTreeMap<String, NamespaceLangData>,
     quest_files: Vec<QuestFileData>,
+    patchouli_entries: Vec<PatchouliEntryData>,
+    advancement_entries: Vec<AdvancementEntryData>,
     detected_quest_systems: Vec<String>,
 }
 
@@ -735,18 +866,63 @@ fn parse_jar_lang_entry_path(entry_name: &str) -> Option<(String, bool, bool)> {
     }
 }
 
-fn scan_kubejs_lang(
-    mc_dir: &Path,
+fn scan_lang_dir_into(
+    lang_dir: &Path,
+    ns_name: &str,
     namespaces: &mut BTreeMap<String, NamespaceLangData>,
 ) -> usize {
-    let assets_dir = mc_dir.join("kubejs").join("assets");
+    if !lang_dir.is_dir() {
+        return 0;
+    }
+    let Ok(entries) = std::fs::read_dir(lang_dir) else {
+        return 0;
+    };
+    let mut added_en = 0usize;
+    let ns_data = namespaces.entry(ns_name.to_string()).or_default();
+    for entry in entries.flatten() {
+        let p = entry.path();
+        if !p.is_file() {
+            continue;
+        }
+        let Some(fname) = p.file_name().and_then(|s| s.to_str()) else {
+            continue;
+        };
+        let lower = fname.to_ascii_lowercase();
+        let (is_en, is_json) = match lower.as_str() {
+            "en_us.json" => (true, true),
+            "en_us.lang" => (true, false),
+            "vi_vn.json" => (false, true),
+            "vi_vn.lang" => (false, false),
+            _ => continue,
+        };
+        if let Ok(raw) = std::fs::read_to_string(&p) {
+            let parsed = if is_json {
+                parse_lang_json(&raw)
+            } else {
+                parse_legacy_lang(&raw)
+            };
+            if is_en {
+                added_en += parsed.len();
+                ns_data.en_entries.extend(parsed);
+            } else {
+                ns_data.vi_entries.extend(parsed);
+            }
+        }
+    }
+    added_en
+}
+
+fn scan_assets_root_into(
+    assets_dir: &Path,
+    namespaces: &mut BTreeMap<String, NamespaceLangData>,
+) -> usize {
     if !assets_dir.is_dir() {
         return 0;
     }
-    let mut added_en = 0usize;
-    let Ok(entries) = std::fs::read_dir(&assets_dir) else {
+    let Ok(entries) = std::fs::read_dir(assets_dir) else {
         return 0;
     };
+    let mut added_en = 0usize;
     for entry in entries.flatten() {
         let ns_path = entry.path();
         if !ns_path.is_dir() {
@@ -755,40 +931,278 @@ fn scan_kubejs_lang(
         let Some(ns_name) = ns_path.file_name().and_then(|s| s.to_str()) else {
             continue;
         };
-        let lang_dir = ns_path.join("lang");
-        if !lang_dir.is_dir() {
+        added_en += scan_lang_dir_into(&ns_path.join("lang"), ns_name, namespaces);
+    }
+    added_en
+}
+
+fn scan_zip_lang_into(
+    zip_path: &Path,
+    namespaces: &mut BTreeMap<String, NamespaceLangData>,
+) -> usize {
+    let Ok(file) = File::open(zip_path) else {
+        return 0;
+    };
+    let Ok(mut archive) = ZipArchive::new(file) else {
+        return 0;
+    };
+    let mut added_en = 0usize;
+    for idx in 0..archive.len() {
+        let Ok(mut entry) = archive.by_index(idx) else {
+            continue;
+        };
+        if entry.is_dir() {
             continue;
         }
-        let ns_data = namespaces.entry(ns_name.to_string()).or_default();
-        for fname in ["en_us.json", "en_us.lang"] {
-            let p = lang_dir.join(fname);
-            if p.is_file() {
-                if let Ok(raw) = std::fs::read_to_string(&p) {
-                    let parsed = if fname.ends_with(".json") {
-                        parse_lang_json(&raw)
-                    } else {
-                        parse_legacy_lang(&raw)
-                    };
-                    added_en += parsed.len();
-                    ns_data.en_entries.extend(parsed);
-                }
-            }
+        let Some((ns, is_en, is_json)) = parse_jar_lang_entry_path(entry.name()) else {
+            continue;
+        };
+        let mut buf = String::new();
+        if entry.read_to_string(&mut buf).is_err() {
+            continue;
         }
-        for fname in ["vi_vn.json", "vi_vn.lang"] {
-            let p = lang_dir.join(fname);
-            if p.is_file() {
-                if let Ok(raw) = std::fs::read_to_string(&p) {
-                    let parsed = if fname.ends_with(".json") {
-                        parse_lang_json(&raw)
-                    } else {
-                        parse_legacy_lang(&raw)
-                    };
-                    ns_data.vi_entries.extend(parsed);
-                }
+        let parsed = if is_json {
+            parse_lang_json(&buf)
+        } else {
+            parse_legacy_lang(&buf)
+        };
+        let ns_data = namespaces.entry(ns).or_default();
+        if is_en {
+            added_en += parsed.len();
+            ns_data.en_entries.extend(parsed);
+        } else {
+            ns_data.vi_entries.extend(parsed);
+        }
+    }
+    added_en
+}
+
+fn scan_kubejs_lang(
+    mc_dir: &Path,
+    namespaces: &mut BTreeMap<String, NamespaceLangData>,
+) -> usize {
+    scan_assets_root_into(&mc_dir.join("kubejs").join("assets"), namespaces)
+}
+
+fn scan_external_lang_sources(
+    mc_dir: &Path,
+    namespaces: &mut BTreeMap<String, NamespaceLangData>,
+) -> usize {
+    let mut added_en = 0usize;
+    // Direct namespace roots: resources/<ns>/lang/ and config/txloader/load/<ns>/lang/
+    added_en += scan_assets_root_into(&mc_dir.join("resources"), namespaces);
+    added_en += scan_assets_root_into(
+        &mc_dir.join("config").join("txloader").join("load"),
+        namespaces,
+    );
+
+    // Pack loader roots containing pack folders (assets/<ns>/lang) or .zip packs
+    let pack_roots = [
+        mc_dir.join("config").join("openloader").join("resources"),
+        mc_dir.join("global_packs").join("required_resources"),
+        mc_dir.join("config").join("paxi").join("resourcepacks"),
+    ];
+    for root in pack_roots {
+        if !root.is_dir() {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                added_en += scan_assets_root_into(&p.join("assets"), namespaces);
+            } else if p
+                .extension()
+                .and_then(|s| s.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+            {
+                added_en += scan_zip_lang_into(&p, namespaces);
             }
         }
     }
     added_en
+}
+
+fn process_json_string_field(
+    obj: &mut serde_json::Map<String, Value>,
+    key: &str,
+    cache: Option<&BTreeMap<String, String>>,
+    collected: &mut Vec<String>,
+    applied_count: &mut usize,
+) {
+    if let Some(Value::String(s)) = obj.get_mut(key) {
+        if is_translatable_ftb_text(s) {
+            if let Some(c) = cache {
+                if let Some(vi) = c.get(s.as_str()) {
+                    *s = vi.clone();
+                    *applied_count += 1;
+                }
+            } else {
+                collected.push(s.clone());
+            }
+        }
+    }
+}
+
+fn parse_patchouli_entry_path(entry_name: &str) -> Option<(String, String, String, bool)> {
+    // Matches (assets|data)/<ns>/patchouli_books/<book>/(en_us|vi_vn)/<rest>.json
+    let normalized = entry_name.replace('\\', "/");
+    let trimmed = normalized.trim_start_matches('/');
+    let parts: Vec<&str> = trimmed.split('/').filter(|s| !s.is_empty()).collect();
+    if parts.len() < 6 {
+        return None;
+    }
+    if !matches!(parts[0], "assets" | "data") || parts[2] != "patchouli_books" {
+        return None;
+    }
+    let ns = parts[1].trim();
+    let book = parts[3].trim();
+    if ns.is_empty() || book.is_empty() {
+        return None;
+    }
+    let is_en = match parts[4].to_ascii_lowercase().as_str() {
+        "en_us" => true,
+        "vi_vn" => false,
+        _ => return None,
+    };
+    let rest = parts[5..].join("/");
+    if !rest.to_ascii_lowercase().ends_with(".json") {
+        return None;
+    }
+    Some((ns.to_string(), book.to_string(), rest, is_en))
+}
+
+fn process_patchouli_json(
+    val: &mut Value,
+    cache: Option<&BTreeMap<String, String>>,
+) -> (Vec<String>, usize) {
+    let mut collected = Vec::new();
+    let mut applied_count = 0usize;
+    let Some(root) = val.as_object_mut() else {
+        return (collected, applied_count);
+    };
+
+    for key in ["name", "description", "landing_text"] {
+        process_json_string_field(root, key, cache, &mut collected, &mut applied_count);
+    }
+
+    if let Some(Value::Array(pages)) = root.get_mut("pages") {
+        for page in pages.iter_mut() {
+            if let Some(pobj) = page.as_object_mut() {
+                for key in [
+                    "title",
+                    "text",
+                    "text2",
+                    "header",
+                    "heading",
+                    "subtitle",
+                    "link_text",
+                ] {
+                    process_json_string_field(
+                        pobj,
+                        key,
+                        cache,
+                        &mut collected,
+                        &mut applied_count,
+                    );
+                }
+            }
+        }
+    }
+
+    (collected, applied_count)
+}
+
+fn parse_advancement_entry_path(entry_name: &str) -> Option<String> {
+    // Matches data/<ns>/(advancements|advancement)/<rest>.json (skips recipes)
+    let normalized = entry_name.replace('\\', "/");
+    let trimmed = normalized.trim_start_matches('/');
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("/recipes/") || lower.contains("/recipe/") {
+        return None;
+    }
+    let parts: Vec<&str> = trimmed.split('/').filter(|s| !s.is_empty()).collect();
+    if parts.len() < 4 || parts[0] != "data" {
+        return None;
+    }
+    if parts[1].trim().is_empty() || !matches!(parts[2], "advancements" | "advancement") {
+        return None;
+    }
+    if !lower.ends_with(".json") {
+        return None;
+    }
+    Some(parts.join("/"))
+}
+
+fn walk_mc_text_component(
+    val: &mut Value,
+    cache: Option<&BTreeMap<String, String>>,
+    collected: &mut Vec<String>,
+    applied: &mut usize,
+) {
+    match val {
+        Value::String(s) => {
+            if is_translatable_ftb_text(s) {
+                if let Some(c) = cache {
+                    if let Some(vi) = c.get(s.as_str()) {
+                        *s = vi.clone();
+                        *applied += 1;
+                    }
+                } else {
+                    collected.push(s.clone());
+                }
+            }
+        }
+        Value::Object(map) => {
+            // Never overwrite "translate" localization keys; only translate inline "text"
+            if let Some(Value::String(s)) = map.get_mut("text") {
+                if is_translatable_ftb_text(s) {
+                    if let Some(c) = cache {
+                        if let Some(vi) = c.get(s.as_str()) {
+                            *s = vi.clone();
+                            *applied += 1;
+                        }
+                    } else {
+                        collected.push(s.clone());
+                    }
+                }
+            }
+            if let Some(Value::Array(extra)) = map.get_mut("extra") {
+                for item in extra.iter_mut() {
+                    walk_mc_text_component(item, cache, collected, applied);
+                }
+            }
+        }
+        Value::Array(arr) => {
+            for item in arr.iter_mut() {
+                walk_mc_text_component(item, cache, collected, applied);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn process_advancement_json(
+    val: &mut Value,
+    cache: Option<&BTreeMap<String, String>>,
+) -> (Vec<String>, usize) {
+    let mut collected = Vec::new();
+    let mut applied = 0usize;
+    let Some(root) = val.as_object_mut() else {
+        return (collected, applied);
+    };
+    let Some(Value::Object(display)) = root.get_mut("display") else {
+        return (collected, applied);
+    };
+    if let Some(title) = display.get_mut("title") {
+        walk_mc_text_component(title, cache, &mut collected, &mut applied);
+    }
+    if let Some(desc) = display.get_mut("description") {
+        walk_mc_text_component(desc, cache, &mut collected, &mut applied);
+    }
+    (collected, applied)
 }
 
 fn unescape_snbt_string(raw: &str) -> String {
@@ -968,16 +1382,207 @@ fn has_unquoted_close_bracket(s: &str) -> bool {
     false
 }
 
+const INLINE_FTB_QUEST_KEYS: [&str; 7] = [
+    "title",
+    "subtitle",
+    "quest_subtitle",
+    "description",
+    "quest_desc",
+    "text",
+    "hover",
+];
+
+fn build_ftb_hit(
+    line_index: usize,
+    start_byte: usize,
+    end_byte: usize,
+    raw_value: String,
+) -> Option<FtbQuestStringHit> {
+    let trimmed = raw_value.trim();
+    if trimmed.starts_with('{') || trimmed.starts_with('[') {
+        if let Ok(mut json_val) = serde_json::from_str::<Value>(trimmed) {
+            let mut comp_texts = Vec::new();
+            let mut dummy = 0usize;
+            walk_mc_text_component(&mut json_val, None, &mut comp_texts, &mut dummy);
+            if !comp_texts.is_empty() {
+                return Some(FtbQuestStringHit {
+                    line_index,
+                    start_byte,
+                    end_byte,
+                    raw_value,
+                    component_texts: comp_texts,
+                });
+            }
+            // JSON object/array with no translatable inline text (e.g. {"translate":"..."})
+            return None;
+        }
+    }
+    if is_translatable_ftb_text(&raw_value) {
+        Some(FtbQuestStringHit {
+            line_index,
+            start_byte,
+            end_byte,
+            raw_value,
+            component_texts: Vec::new(),
+        })
+    } else {
+        None
+    }
+}
+
+fn read_one_snbt_quoted_span(line: &str, quote_pos: usize) -> Option<(usize, usize, String)> {
+    let bytes = line.as_bytes();
+    let quote = *bytes.get(quote_pos)?;
+    if quote != b'"' && quote != b'\'' {
+        return None;
+    }
+    let content_start = quote_pos + 1;
+    let mut i = content_start;
+    let mut escaped = false;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if escaped {
+            escaped = false;
+            i += 1;
+        } else if b == b'\\' {
+            escaped = true;
+            i += 1;
+        } else if b == quote {
+            let raw_inner = &line[content_start..i];
+            let span_end = i + 1;
+            return Some((quote_pos, span_end, unescape_snbt_string(raw_inner)));
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
+fn extract_snbt_key_before_colon(line: &str, colon_pos: usize) -> &str {
+    let before = line[..colon_pos].trim_end();
+    if before.is_empty() {
+        return "";
+    }
+    let bytes = before.as_bytes();
+    let last = bytes[bytes.len() - 1];
+    if last == b'"' || last == b'\'' {
+        let mut idx = bytes.len() - 1;
+        while idx > 0 {
+            idx -= 1;
+            if bytes[idx] == last && (idx == 0 || bytes[idx - 1] != b'\\') {
+                return before[idx + 1..bytes.len() - 1].trim();
+            }
+        }
+        return "";
+    }
+    let mut start = bytes.len();
+    while start > 0 {
+        let b = bytes[start - 1];
+        if b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-') {
+            start -= 1;
+        } else {
+            break;
+        }
+    }
+    &before[start..]
+}
+
+fn scan_inline_snbt_keys_on_line(
+    line: &str,
+    line_idx: usize,
+    hits: &mut Vec<FtbQuestStringHit>,
+) -> bool {
+    let bytes = line.as_bytes();
+    let mut i = 0usize;
+    let mut in_quote: Option<u8> = None;
+    let mut escaped = false;
+
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = in_quote {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == q {
+                in_quote = None;
+            }
+            let ch = line[i..].chars().next().unwrap();
+            i += ch.len_utf8();
+            continue;
+        }
+
+        if b == b'#' || (b == b'/' && bytes.get(i + 1) == Some(&b'/')) {
+            break;
+        }
+        if b == b'"' || b == b'\'' {
+            in_quote = Some(b);
+            i += 1;
+            continue;
+        }
+        if b == b':' {
+            let key = extract_snbt_key_before_colon(line, i);
+            if INLINE_FTB_QUEST_KEYS.contains(&key) {
+                let mut val_start = i + 1;
+                while val_start < bytes.len() && bytes[val_start].is_ascii_whitespace() {
+                    val_start += 1;
+                }
+                if val_start < bytes.len() {
+                    let vb = bytes[val_start];
+                    if vb == b'"' || vb == b'\'' {
+                        if let Some((sb, eb, raw_val)) =
+                            read_one_snbt_quoted_span(line, val_start)
+                        {
+                            if let Some(hit) = build_ftb_hit(line_idx, sb, eb, raw_val) {
+                                hits.push(hit);
+                            }
+                            i = eb;
+                            continue;
+                        }
+                    } else if vb == b'[' {
+                        let mut j = val_start + 1;
+                        let mut closed = false;
+                        while j < bytes.len() {
+                            let jb = bytes[j];
+                            if jb == b'#' || (jb == b'/' && bytes.get(j + 1) == Some(&b'/')) {
+                                break;
+                            }
+                            if jb == b'"' || jb == b'\'' {
+                                if let Some((sb, eb, raw_val)) = read_one_snbt_quoted_span(line, j)
+                                {
+                                    if let Some(hit) = build_ftb_hit(line_idx, sb, eb, raw_val) {
+                                        hits.push(hit);
+                                    }
+                                    j = eb;
+                                    continue;
+                                } else {
+                                    break;
+                                }
+                            } else if jb == b']' {
+                                closed = true;
+                                j += 1;
+                                break;
+                            }
+                            let ch = line[j..].chars().next().unwrap();
+                            j += ch.len_utf8();
+                        }
+                        if !closed {
+                            return true;
+                        }
+                        i = j;
+                        continue;
+                    }
+                }
+            }
+        }
+        let ch = line[i..].chars().next().unwrap();
+        i += ch.len_utf8();
+    }
+
+    false
+}
+
 fn parse_ftb_snbt_lines(lines: &[String], is_lang_file: bool) -> Vec<FtbQuestStringHit> {
-    const INLINE_QUEST_KEYS: [&str; 7] = [
-        "title",
-        "subtitle",
-        "quest_subtitle",
-        "description",
-        "quest_desc",
-        "text",
-        "hover",
-    ];
     let mut hits = Vec::new();
     let mut in_translatable_array = false;
 
@@ -989,17 +1594,19 @@ fn parse_ftb_snbt_lines(lines: &[String], is_lang_file: bool) -> Vec<FtbQuestStr
 
         if in_translatable_array {
             for (start_byte, end_byte, raw_value) in find_snbt_quoted_spans(line, 0) {
-                if is_translatable_ftb_text(&raw_value) {
-                    hits.push(FtbQuestStringHit {
-                        line_index: idx,
-                        start_byte,
-                        end_byte,
-                        raw_value,
-                    });
+                if let Some(hit) = build_ftb_hit(idx, start_byte, end_byte, raw_value) {
+                    hits.push(hit);
                 }
             }
             if has_unquoted_close_bracket(line) {
                 in_translatable_array = false;
+            }
+            continue;
+        }
+
+        if !is_lang_file {
+            if scan_inline_snbt_keys_on_line(line, idx, &mut hits) {
+                in_translatable_array = true;
             }
             continue;
         }
@@ -1016,24 +1623,10 @@ fn parse_ftb_snbt_lines(lines: &[String], is_lang_file: bool) -> Vec<FtbQuestStr
             continue;
         }
 
-        let eligible = if is_lang_file {
-            true
-        } else {
-            INLINE_QUEST_KEYS.contains(&key_clean)
-        };
-        if !eligible {
-            continue;
-        }
-
         if val_str.starts_with('[') {
             for (start_byte, end_byte, raw_value) in find_snbt_quoted_spans(val_str, val_offset) {
-                if is_translatable_ftb_text(&raw_value) {
-                    hits.push(FtbQuestStringHit {
-                        line_index: idx,
-                        start_byte,
-                        end_byte,
-                        raw_value,
-                    });
+                if let Some(hit) = build_ftb_hit(idx, start_byte, end_byte, raw_value) {
+                    hits.push(hit);
                 }
             }
             if !has_unquoted_close_bracket(val_str) {
@@ -1043,13 +1636,8 @@ fn parse_ftb_snbt_lines(lines: &[String], is_lang_file: bool) -> Vec<FtbQuestStr
             if let Some((start_byte, end_byte, raw_value)) =
                 find_snbt_quoted_spans(val_str, val_offset).into_iter().next()
             {
-                if is_translatable_ftb_text(&raw_value) {
-                    hits.push(FtbQuestStringHit {
-                        line_index: idx,
-                        start_byte,
-                        end_byte,
-                        raw_value,
-                    });
+                if let Some(hit) = build_ftb_hit(idx, start_byte, end_byte, raw_value) {
+                    hits.push(hit);
                 }
             }
         }
@@ -1074,38 +1662,34 @@ fn apply_ftb_hits_to_lines(
         line_hits.sort_by(|a, b| b.start_byte.cmp(&a.start_byte));
         let line = &mut new_lines[line_idx];
         for hit in line_hits {
-            if let Some(vi_text) = cache.get(&hit.raw_value) {
-                if hit.end_byte <= line.len()
-                    && line.is_char_boundary(hit.start_byte)
-                    && line.is_char_boundary(hit.end_byte)
-                {
+            if hit.end_byte > line.len()
+                || !line.is_char_boundary(hit.start_byte)
+                || !line.is_char_boundary(hit.end_byte)
+            {
+                continue;
+            }
+            if hit.component_texts.is_empty() {
+                if let Some(vi_text) = cache.get(&hit.raw_value) {
                     let replacement = format!("\"{}\"", escape_snbt_string(vi_text));
                     line.replace_range(hit.start_byte..hit.end_byte, &replacement);
                     translated_count += 1;
+                }
+            } else if let Ok(mut json_val) = serde_json::from_str::<Value>(hit.raw_value.trim()) {
+                let mut dummy = Vec::new();
+                let mut applied = 0usize;
+                walk_mc_text_component(&mut json_val, Some(cache), &mut dummy, &mut applied);
+                if applied > 0 {
+                    if let Ok(serialized) = serde_json::to_string(&json_val) {
+                        let replacement = format!("\"{}\"", escape_snbt_string(&serialized));
+                        line.replace_range(hit.start_byte..hit.end_byte, &replacement);
+                        translated_count += applied;
+                    }
                 }
             }
         }
     }
 
     (new_lines, translated_count)
-}
-
-fn collect_snbt_files_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_snbt_files_recursive(&path, out);
-        } else if path
-            .extension()
-            .and_then(|s| s.to_str())
-            .is_some_and(|e| e.eq_ignore_ascii_case("snbt"))
-        {
-            out.push(path);
-        }
-    }
 }
 
 fn classify_ftb_snbt_file(root: &Path, path: &Path) -> Option<FtbSnbtKind> {
@@ -1143,6 +1727,8 @@ fn scan_ftb_quests(mc_dir: &Path) -> Vec<FtbQuestFileData> {
     let roots = [
         mc_dir.join("config").join("ftbquests").join("quests"),
         mc_dir.join("defaultconfigs").join("ftbquests").join("quests"),
+        mc_dir.join("config").join("ftbquests").join("normal"),
+        mc_dir.join("defaultconfigs").join("ftbquests").join("normal"),
     ];
 
     let mut result = Vec::new();
@@ -1151,7 +1737,7 @@ fn scan_ftb_quests(mc_dir: &Path) -> Vec<FtbQuestFileData> {
             continue;
         }
         let mut paths = Vec::new();
-        collect_snbt_files_recursive(&quests_dir, &mut paths);
+        collect_files_by_ext_recursive(&quests_dir, "snbt", &mut paths);
         paths.sort();
 
         for path in paths {
@@ -1333,60 +1919,88 @@ fn walk_heracles_json(
     }
 }
 
-fn process_hqm_field(
-    obj: &mut serde_json::Map<String, Value>,
-    key: &str,
-    cache: Option<&BTreeMap<String, String>>,
-    collected: &mut Vec<String>,
-    applied_count: &mut usize,
-) {
-    if let Some(Value::String(s)) = obj.get_mut(key) {
-        if is_translatable_ftb_text(s) {
-            if let Some(c) = cache {
-                if let Some(vi) = c.get(s.as_str()) {
-                    *s = vi.clone();
-                    *applied_count += 1;
-                }
-            } else {
-                collected.push(s.clone());
-            }
-        }
-    }
-}
-
 fn walk_hqm_json(
     val: &mut Value,
     cache: Option<&BTreeMap<String, String>>,
     collected: &mut Vec<String>,
     applied_count: &mut usize,
 ) {
-    let Some(root) = val.as_object_mut() else {
-        return;
-    };
-    process_hqm_field(root, "name", cache, collected, applied_count);
-    process_hqm_field(root, "description", cache, collected, applied_count);
+    match val {
+        Value::Object(root) => {
+            process_json_string_field(root, "name", cache, collected, applied_count);
+            process_json_string_field(root, "description", cache, collected, applied_count);
 
-    if let Some(Value::Array(quests)) = root.get_mut("quests") {
-        for q in quests.iter_mut() {
-            if let Some(qobj) = q.as_object_mut() {
-                process_hqm_field(qobj, "name", cache, collected, applied_count);
-                process_hqm_field(qobj, "description", cache, collected, applied_count);
-                if let Some(Value::Array(tasks)) = qobj.get_mut("tasks") {
-                    for t in tasks.iter_mut() {
-                        if let Some(tobj) = t.as_object_mut() {
-                            process_hqm_field(tobj, "description", cache, collected, applied_count);
-                            process_hqm_field(
-                                tobj,
-                                "longDescription",
-                                cache,
-                                collected,
-                                applied_count,
-                            );
+            if let Some(Value::Array(quests)) = root.get_mut("quests") {
+                for q in quests.iter_mut() {
+                    if let Some(qobj) = q.as_object_mut() {
+                        process_json_string_field(qobj, "name", cache, collected, applied_count);
+                        process_json_string_field(
+                            qobj,
+                            "description",
+                            cache,
+                            collected,
+                            applied_count,
+                        );
+                        if let Some(Value::Array(tasks)) = qobj.get_mut("tasks") {
+                            for t in tasks.iter_mut() {
+                                if let Some(tobj) = t.as_object_mut() {
+                                    process_json_string_field(
+                                        tobj,
+                                        "description",
+                                        cache,
+                                        collected,
+                                        applied_count,
+                                    );
+                                    process_json_string_field(
+                                        tobj,
+                                        "longDescription",
+                                        cache,
+                                        collected,
+                                        applied_count,
+                                    );
+                                }
+                            }
                         }
                     }
                 }
             }
+            if let Some(Value::Array(markers)) = root.get_mut("markers") {
+                for m in markers.iter_mut() {
+                    if let Some(mobj) = m.as_object_mut() {
+                        process_json_string_field(mobj, "name", cache, collected, applied_count);
+                    }
+                }
+            }
         }
+        Value::Array(items) => {
+            for item in items.iter_mut() {
+                walk_hqm_json(item, cache, collected, applied_count);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn walk_bountiful_json(
+    val: &mut Value,
+    cache: Option<&BTreeMap<String, String>>,
+    collected: &mut Vec<String>,
+    applied_count: &mut usize,
+) {
+    match val {
+        Value::Object(map) => {
+            process_json_string_field(map, "name", cache, collected, applied_count);
+            process_json_string_field(map, "description", cache, collected, applied_count);
+            for child in map.values_mut() {
+                walk_bountiful_json(child, cache, collected, applied_count);
+            }
+        }
+        Value::Array(arr) => {
+            for item in arr.iter_mut() {
+                walk_bountiful_json(item, cache, collected, applied_count);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -1407,8 +2021,32 @@ fn process_json_quest_value(
         JsonQuestSystem::Hqm => {
             walk_hqm_json(val, cache, &mut collected, &mut applied_count);
         }
+        JsonQuestSystem::Bountiful => {
+            walk_bountiful_json(val, cache, &mut collected, &mut applied_count);
+        }
     }
     (collected, applied_count)
+}
+
+fn load_json_quest_files(paths: Vec<PathBuf>, system: JsonQuestSystem) -> Vec<QuestFileData> {
+    let mut out = Vec::new();
+    for path in paths {
+        let Ok(raw) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        let Ok(mut val) = serde_json::from_str::<Value>(&raw) else {
+            continue;
+        };
+        let (strings, _) = process_json_quest_value(system, &mut val, None);
+        if !strings.is_empty() {
+            out.push(QuestFileData::JsonFile {
+                abs_path: path,
+                system,
+                strings,
+            });
+        }
+    }
+    out
 }
 
 fn scan_betterquesting_quests(mc_dir: &Path) -> Vec<QuestFileData> {
@@ -1445,33 +2083,16 @@ fn scan_betterquesting_quests(mc_dir: &Path) -> Vec<QuestFileData> {
 
     candidate_paths.sort();
     candidate_paths.dedup();
-
-    let mut out = Vec::new();
-    for path in candidate_paths {
+    candidate_paths.retain(|path| {
         let fname_lower = path
             .file_name()
             .and_then(|s| s.to_str())
             .map(|s| s.to_ascii_lowercase())
             .unwrap_or_default();
-        if matches!(fname_lower.as_str(), "questsettings.json" | "questloot.json") {
-            continue;
-        }
-        let Ok(raw) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let Ok(mut val) = serde_json::from_str::<Value>(&raw) else {
-            continue;
-        };
-        let (strings, _) = process_json_quest_value(JsonQuestSystem::BetterQuesting, &mut val, None);
-        if !strings.is_empty() {
-            out.push(QuestFileData::JsonFile {
-                abs_path: path,
-                system: JsonQuestSystem::BetterQuesting,
-                strings,
-            });
-        }
-    }
-    out
+        !matches!(fname_lower.as_str(), "questsettings.json" | "questloot.json")
+    });
+
+    load_json_quest_files(candidate_paths, JsonQuestSystem::BetterQuesting)
 }
 
 fn scan_heracles_quests(mc_dir: &Path) -> Vec<QuestFileData> {
@@ -1487,31 +2108,39 @@ fn scan_heracles_quests(mc_dir: &Path) -> Vec<QuestFileData> {
     }
     candidate_paths.sort();
     candidate_paths.dedup();
-
-    let mut out = Vec::new();
-    for path in candidate_paths {
-        let Ok(raw) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let Ok(mut val) = serde_json::from_str::<Value>(&raw) else {
-            continue;
-        };
-        let (strings, _) = process_json_quest_value(JsonQuestSystem::Heracles, &mut val, None);
-        if !strings.is_empty() {
-            out.push(QuestFileData::JsonFile {
-                abs_path: path,
-                system: JsonQuestSystem::Heracles,
-                strings,
-            });
-        }
-    }
-    out
+    load_json_quest_files(candidate_paths, JsonQuestSystem::Heracles)
 }
 
 fn scan_hqm_quests(mc_dir: &Path) -> Vec<QuestFileData> {
+    let hqm_dir = mc_dir.join("config").join("hqm");
     let roots = [
-        mc_dir.join("config").join("hqm").join("default").join("sets"),
-        mc_dir.join("config").join("hqm").join("quests"),
+        hqm_dir.join("default").join("sets"),
+        hqm_dir.join("quests"),
+    ];
+    let mut candidate_paths = Vec::new();
+    for r in roots {
+        if r.is_dir() {
+            collect_files_by_ext_recursive(&r, "json", &mut candidate_paths);
+        }
+    }
+    for single in [
+        hqm_dir.join("quests.json"),
+        hqm_dir.join("default").join("bags.json"),
+        hqm_dir.join("default").join("reputations.json"),
+    ] {
+        if single.is_file() {
+            candidate_paths.push(single);
+        }
+    }
+    candidate_paths.sort();
+    candidate_paths.dedup();
+    load_json_quest_files(candidate_paths, JsonQuestSystem::Hqm)
+}
+
+fn scan_bountiful_quests(mc_dir: &Path) -> Vec<QuestFileData> {
+    let roots = [
+        mc_dir.join("config").join("bountiful").join("bounty_pools"),
+        mc_dir.join("config").join("bountiful").join("bounty_decrees"),
     ];
     let mut candidate_paths = Vec::new();
     for r in roots {
@@ -1521,25 +2150,7 @@ fn scan_hqm_quests(mc_dir: &Path) -> Vec<QuestFileData> {
     }
     candidate_paths.sort();
     candidate_paths.dedup();
-
-    let mut out = Vec::new();
-    for path in candidate_paths {
-        let Ok(raw) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let Ok(mut val) = serde_json::from_str::<Value>(&raw) else {
-            continue;
-        };
-        let (strings, _) = process_json_quest_value(JsonQuestSystem::Hqm, &mut val, None);
-        if !strings.is_empty() {
-            out.push(QuestFileData::JsonFile {
-                abs_path: path,
-                system: JsonQuestSystem::Hqm,
-                strings,
-            });
-        }
-    }
-    out
+    load_json_quest_files(candidate_paths, JsonQuestSystem::Bountiful)
 }
 
 fn scan_all_quests(mc_dir: &Path) -> (Vec<QuestFileData>, Vec<String>) {
@@ -1572,7 +2183,306 @@ fn scan_all_quests(mc_dir: &Path) -> (Vec<QuestFileData>, Vec<String>) {
         quest_files.extend(hqm);
     }
 
+    let bountiful = scan_bountiful_quests(mc_dir);
+    if !bountiful.is_empty() {
+        systems.push("Bountiful".to_string());
+        quest_files.extend(bountiful);
+    }
+
     (quest_files, systems)
+}
+
+fn record_patchouli_json(
+    key: (String, String, String),
+    output_zip_path: String,
+    is_en: bool,
+    raw: &str,
+    en_map: &mut BTreeMap<(String, String, String), PatchouliEntryData>,
+    vi_keys: &mut std::collections::HashSet<(String, String, String)>,
+) {
+    if !is_en {
+        vi_keys.insert(key);
+        return;
+    }
+    let Ok(mut val) = serde_json::from_str::<Value>(raw) else {
+        return;
+    };
+    let (strings, _) = process_patchouli_json(&mut val, None);
+    if !strings.is_empty() {
+        en_map.insert(
+            key.clone(),
+            PatchouliEntryData {
+                key,
+                output_zip_path,
+                raw_json: val,
+                strings,
+            },
+        );
+    }
+}
+
+fn record_advancement_json(
+    data_zip_path: String,
+    raw: &str,
+    adv_map: &mut BTreeMap<String, AdvancementEntryData>,
+) {
+    let Ok(mut val) = serde_json::from_str::<Value>(raw) else {
+        return;
+    };
+    let (strings, _) = process_advancement_json(&mut val, None);
+    if !strings.is_empty() {
+        adv_map.insert(
+            data_zip_path.clone(),
+            AdvancementEntryData {
+                data_zip_path,
+                raw_json: val,
+                strings,
+            },
+        );
+    }
+}
+
+fn scan_zip_patchouli_entries(
+    zip_path: &Path,
+    en_map: &mut BTreeMap<(String, String, String), PatchouliEntryData>,
+    vi_keys: &mut std::collections::HashSet<(String, String, String)>,
+) {
+    let Ok(file) = File::open(zip_path) else {
+        return;
+    };
+    let Ok(mut archive) = ZipArchive::new(file) else {
+        return;
+    };
+    for idx in 0..archive.len() {
+        let Ok(mut entry) = archive.by_index(idx) else {
+            continue;
+        };
+        if entry.is_dir() {
+            continue;
+        }
+        let Some((ns, book, rest, is_en)) = parse_patchouli_entry_path(entry.name()) else {
+            continue;
+        };
+        let mut buf = String::new();
+        if entry.read_to_string(&mut buf).is_err() {
+            continue;
+        }
+        let key = (
+            ns.to_ascii_lowercase(),
+            book.to_ascii_lowercase(),
+            rest.to_ascii_lowercase(),
+        );
+        let out_path = format!("assets/{}/patchouli_books/{}/vi_vn/{}", ns, book, rest);
+        record_patchouli_json(key, out_path, is_en, &buf, en_map, vi_keys);
+    }
+}
+
+fn scan_zip_advancement_entries(
+    zip_path: &Path,
+    adv_map: &mut BTreeMap<String, AdvancementEntryData>,
+) {
+    let Ok(file) = File::open(zip_path) else {
+        return;
+    };
+    let Ok(mut archive) = ZipArchive::new(file) else {
+        return;
+    };
+    for idx in 0..archive.len() {
+        let Ok(mut entry) = archive.by_index(idx) else {
+            continue;
+        };
+        if entry.is_dir() {
+            continue;
+        }
+        let Some(data_zip_path) = parse_advancement_entry_path(entry.name()) else {
+            continue;
+        };
+        let mut buf = String::new();
+        if entry.read_to_string(&mut buf).is_err() {
+            continue;
+        }
+        record_advancement_json(data_zip_path, &buf, adv_map);
+    }
+}
+
+fn scan_external_patchouli_and_advancements(
+    mc_dir: &Path,
+    en_map: &mut BTreeMap<(String, String, String), PatchouliEntryData>,
+    vi_keys: &mut std::collections::HashSet<(String, String, String)>,
+    adv_map: &mut BTreeMap<String, AdvancementEntryData>,
+) {
+    // 1. Standalone Patchouli folder: .minecraft/patchouli_books/<book>/(en_us|vi_vn)/<rest>.json
+    let standalone_books = mc_dir.join("patchouli_books");
+    if standalone_books.is_dir() {
+        let mut json_paths = Vec::new();
+        collect_files_by_ext_recursive(&standalone_books, "json", &mut json_paths);
+        json_paths.sort();
+        for path in json_paths {
+            let Ok(rel) = path.strip_prefix(&standalone_books) else {
+                continue;
+            };
+            let rel_str = rel.to_string_lossy().replace('\\', "/");
+            let parts: Vec<&str> = rel_str.split('/').filter(|s| !s.is_empty()).collect();
+            if parts.len() >= 3 {
+                let book = parts[0];
+                let lang = parts[1].to_ascii_lowercase();
+                if matches!(lang.as_str(), "en_us" | "vi_vn") {
+                    let is_en = lang == "en_us";
+                    let rest = parts[2..].join("/");
+                    if let Ok(raw) = std::fs::read_to_string(&path) {
+                        let key = (
+                            "patchouli".to_string(),
+                            book.to_ascii_lowercase(),
+                            rest.to_ascii_lowercase(),
+                        );
+                        let out_path = format!(
+                            "assets/patchouli/patchouli_books/{}/vi_vn/{}",
+                            book, rest
+                        );
+                        record_patchouli_json(key, out_path, is_en, &raw, en_map, vi_keys);
+                    }
+                }
+            }
+        }
+    }
+
+    // 2. kubejs/assets Patchouli books
+    let kubejs_dir = mc_dir.join("kubejs");
+    let kubejs_assets = kubejs_dir.join("assets");
+    if kubejs_assets.is_dir() {
+        let mut json_paths = Vec::new();
+        collect_files_by_ext_recursive(&kubejs_assets, "json", &mut json_paths);
+        json_paths.sort();
+        for path in json_paths {
+            let Ok(rel) = path.strip_prefix(&kubejs_dir) else {
+                continue;
+            };
+            let rel_str = rel.to_string_lossy().replace('\\', "/");
+            if let Some((ns, book, rest, is_en)) = parse_patchouli_entry_path(&rel_str) {
+                if let Ok(raw) = std::fs::read_to_string(&path) {
+                    let key = (
+                        ns.to_ascii_lowercase(),
+                        book.to_ascii_lowercase(),
+                        rest.to_ascii_lowercase(),
+                    );
+                    let out_path = format!("assets/{}/patchouli_books/{}/vi_vn/{}", ns, book, rest);
+                    record_patchouli_json(key, out_path, is_en, &raw, en_map, vi_keys);
+                }
+            }
+        }
+    }
+
+    // 3. Resource pack loader roots for Patchouli books
+    let rp_roots = [
+        mc_dir.join("config").join("openloader").join("resources"),
+        mc_dir.join("global_packs").join("required_resources"),
+        mc_dir.join("config").join("paxi").join("resourcepacks"),
+    ];
+    for root in rp_roots {
+        if !root.is_dir() {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                let mut json_paths = Vec::new();
+                collect_files_by_ext_recursive(&p, "json", &mut json_paths);
+                json_paths.sort();
+                for jp in json_paths {
+                    let Ok(rel) = jp.strip_prefix(&p) else {
+                        continue;
+                    };
+                    let rel_str = rel.to_string_lossy().replace('\\', "/");
+                    if let Some((ns, book, rest, is_en)) = parse_patchouli_entry_path(&rel_str) {
+                        if let Ok(raw) = std::fs::read_to_string(&jp) {
+                            let key = (
+                                ns.to_ascii_lowercase(),
+                                book.to_ascii_lowercase(),
+                                rest.to_ascii_lowercase(),
+                            );
+                            let out_path =
+                                format!("assets/{}/patchouli_books/{}/vi_vn/{}", ns, book, rest);
+                            record_patchouli_json(key, out_path, is_en, &raw, en_map, vi_keys);
+                        }
+                    }
+                }
+            } else if p
+                .extension()
+                .and_then(|s| s.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+            {
+                scan_zip_patchouli_entries(&p, en_map, vi_keys);
+            }
+        }
+    }
+
+    // 4. kubejs/data Advancements
+    let kubejs_data = kubejs_dir.join("data");
+    if kubejs_data.is_dir() {
+        let mut json_paths = Vec::new();
+        collect_files_by_ext_recursive(&kubejs_data, "json", &mut json_paths);
+        json_paths.sort();
+        for path in json_paths {
+            let Ok(rel) = path.strip_prefix(&kubejs_dir) else {
+                continue;
+            };
+            let rel_str = rel.to_string_lossy().replace('\\', "/");
+            if let Some(data_zip_path) = parse_advancement_entry_path(&rel_str) {
+                if let Ok(raw) = std::fs::read_to_string(&path) {
+                    record_advancement_json(data_zip_path, &raw, adv_map);
+                }
+            }
+        }
+    }
+
+    // 5. Datapack loader roots for Advancements
+    let dp_roots = [
+        mc_dir.join("config").join("openloader").join("data"),
+        mc_dir.join("global_packs").join("required_data"),
+        mc_dir.join("config").join("paxi").join("datapacks"),
+    ];
+    for root in dp_roots {
+        if !root.is_dir() {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let p = entry.path();
+            if p.is_dir() {
+                let mut json_paths = Vec::new();
+                collect_files_by_ext_recursive(&p, "json", &mut json_paths);
+                json_paths.sort();
+                for jp in json_paths {
+                    let Ok(rel) = jp.strip_prefix(&p) else {
+                        continue;
+                    };
+                    let rel_str = rel.to_string_lossy().replace('\\', "/");
+                    if let Some(data_zip_path) = parse_advancement_entry_path(&rel_str) {
+                        if let Ok(raw) = std::fs::read_to_string(&jp) {
+                            record_advancement_json(data_zip_path, &raw, adv_map);
+                        }
+                    }
+                }
+            } else if p
+                .extension()
+                .and_then(|s| s.to_str())
+                .is_some_and(|e| e.eq_ignore_ascii_case("zip"))
+            {
+                let is_self_output = p
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .is_some_and(|n| n.eq_ignore_ascii_case("Auto_Vietnamese_Advancements.zip"));
+                if !is_self_output {
+                    scan_zip_advancement_entries(&p, adv_map);
+                }
+            }
+        }
+    }
 }
 
 fn extract_instance_translatables(
@@ -1583,6 +2493,11 @@ fn extract_instance_translatables(
     let mods_dir = mc_dir.join("mods");
     let mut namespaces: BTreeMap<String, NamespaceLangData> = BTreeMap::new();
     let mut mods_scanned = 0usize;
+    let mut patchouli_en_map: BTreeMap<(String, String, String), PatchouliEntryData> =
+        BTreeMap::new();
+    let mut patchouli_vi_keys: std::collections::HashSet<(String, String, String)> =
+        std::collections::HashSet::new();
+    let mut advancement_map: BTreeMap<String, AdvancementEntryData> = BTreeMap::new();
 
     if mods_dir.is_dir() {
         if let Ok(entries) = std::fs::read_dir(&mods_dir) {
@@ -1616,23 +2531,51 @@ fn extract_instance_translatables(
                     if entry.is_dir() {
                         continue;
                     }
-                    let Some((ns, is_en, is_json)) = parse_jar_lang_entry_path(entry.name()) else {
-                        continue;
-                    };
-                    let mut buf = String::new();
-                    if entry.read_to_string(&mut buf).is_err() {
-                        continue;
-                    }
-                    let parsed = if is_json {
-                        parse_lang_json(&buf)
-                    } else {
-                        parse_legacy_lang(&buf)
-                    };
-                    let ns_data = namespaces.entry(ns).or_default();
-                    if is_en {
-                        ns_data.en_entries.extend(parsed);
-                    } else {
-                        ns_data.vi_entries.extend(parsed);
+                    let entry_name = entry.name().to_string();
+                    if let Some((ns, is_en, is_json)) = parse_jar_lang_entry_path(&entry_name) {
+                        let mut buf = String::new();
+                        if entry.read_to_string(&mut buf).is_err() {
+                            continue;
+                        }
+                        let parsed = if is_json {
+                            parse_lang_json(&buf)
+                        } else {
+                            parse_legacy_lang(&buf)
+                        };
+                        let ns_data = namespaces.entry(ns).or_default();
+                        if is_en {
+                            ns_data.en_entries.extend(parsed);
+                        } else {
+                            ns_data.vi_entries.extend(parsed);
+                        }
+                    } else if let Some((ns, book, rest, is_en)) =
+                        parse_patchouli_entry_path(&entry_name)
+                    {
+                        let mut buf = String::new();
+                        if entry.read_to_string(&mut buf).is_err() {
+                            continue;
+                        }
+                        let key = (
+                            ns.to_ascii_lowercase(),
+                            book.to_ascii_lowercase(),
+                            rest.to_ascii_lowercase(),
+                        );
+                        let out_path =
+                            format!("assets/{}/patchouli_books/{}/vi_vn/{}", ns, book, rest);
+                        record_patchouli_json(
+                            key,
+                            out_path,
+                            is_en,
+                            &buf,
+                            &mut patchouli_en_map,
+                            &mut patchouli_vi_keys,
+                        );
+                    } else if let Some(data_zip_path) = parse_advancement_entry_path(&entry_name) {
+                        let mut buf = String::new();
+                        if entry.read_to_string(&mut buf).is_err() {
+                            continue;
+                        }
+                        record_advancement_json(data_zip_path, &buf, &mut advancement_map);
                     }
                 }
             }
@@ -1644,14 +2587,37 @@ fn extract_instance_translatables(
     } else {
         0
     };
+    let _external_lang_keys = scan_external_lang_sources(&mc_dir, &mut namespaces);
 
-    let (quest_files, detected_quest_systems) = scan_all_quests(&mc_dir);
+    scan_external_patchouli_and_advancements(
+        &mc_dir,
+        &mut patchouli_en_map,
+        &mut patchouli_vi_keys,
+        &mut advancement_map,
+    );
+
+    if !options.overwrite_existing_vi {
+        patchouli_en_map.retain(|k, _| !patchouli_vi_keys.contains(k));
+    }
+
+    let patchouli_entries: Vec<PatchouliEntryData> = patchouli_en_map.into_values().collect();
+    let advancement_entries: Vec<AdvancementEntryData> = advancement_map.into_values().collect();
+
+    let (quest_files, mut detected_quest_systems) = scan_all_quests(&mc_dir);
+    if !patchouli_entries.is_empty() {
+        detected_quest_systems.push("Patchouli Books".to_string());
+    }
+    if !advancement_entries.is_empty() {
+        detected_quest_systems.push("Advancements".to_string());
+    }
 
     ExtractedInstanceData {
         mods_scanned,
         kubejs_keys,
         namespaces,
         quest_files,
+        patchouli_entries,
+        advancement_entries,
         detected_quest_systems,
     }
 }
@@ -1688,6 +2654,24 @@ fn compute_scan_counts(
         for qf in &extracted.quest_files {
             qf.collect_strings_into(&mut cached_keys, &mut missing_unique, cache);
         }
+        for pe in &extracted.patchouli_entries {
+            for s in &pe.strings {
+                if cache.contains_key(s) {
+                    cached_keys += 1;
+                } else {
+                    missing_unique.insert(s.clone());
+                }
+            }
+        }
+        for ae in &extracted.advancement_entries {
+            for s in &ae.strings {
+                if cache.contains_key(s) {
+                    cached_keys += 1;
+                } else {
+                    missing_unique.insert(s.clone());
+                }
+            }
+        }
     }
 
     (total_en_keys, already_vi_keys, cached_keys, missing_unique)
@@ -1709,6 +2693,16 @@ pub fn scan_instance_translatables(
         .join("resourcepacks")
         .join(&pack_file_name);
     let ftb_quest_strings: usize = extracted.quest_files.iter().map(|f| f.string_count()).sum();
+    let patchouli_strings: usize = extracted
+        .patchouli_entries
+        .iter()
+        .map(|e| e.strings.len())
+        .sum();
+    let advancement_strings: usize = extracted
+        .advancement_entries
+        .iter()
+        .map(|e| e.strings.len())
+        .sum();
 
     Ok(TranslateScanSummary {
         mods_scanned: extracted.mods_scanned,
@@ -1720,6 +2714,10 @@ pub fn scan_instance_translatables(
         kubejs_keys: extracted.kubejs_keys,
         ftb_quest_files: extracted.quest_files.len(),
         ftb_quest_strings,
+        patchouli_files: extracted.patchouli_entries.len(),
+        patchouli_strings,
+        advancement_files: extracted.advancement_entries.len(),
+        advancement_strings,
         detected_quest_systems: extracted.detected_quest_systems,
         existing_pack_present: pack_path.is_file(),
         existing_pack_path: pack_path.to_string_lossy().to_string(),
@@ -2040,6 +3038,7 @@ pub fn update_options_for_translation_pack(
     pack_file_name: &str,
     auto_enable_pack: bool,
     set_lang_vi: bool,
+    legacy_vi_case: bool,
 ) -> AppResult<bool> {
     if !auto_enable_pack && !set_lang_vi {
         return Ok(false);
@@ -2077,13 +3076,18 @@ pub fn update_options_for_translation_pack(
     }
 
     if set_lang_vi {
+        let target_lang = if legacy_vi_case {
+            "lang:vi_VN"
+        } else {
+            "lang:vi_vn"
+        };
         if let Some(lang_line) = lines.iter_mut().find(|l| l.starts_with("lang:")) {
-            if lang_line.trim() != "lang:vi_vn" {
-                *lang_line = "lang:vi_vn".to_string();
+            if lang_line.trim() != target_lang {
+                *lang_line = target_lang.to_string();
                 changed = true;
             }
         } else {
-            lines.push("lang:vi_vn".to_string());
+            lines.push(target_lang.to_string());
             changed = true;
         }
     }
@@ -2103,6 +3107,92 @@ pub fn update_options_for_translation_pack(
     }
 
     Ok(false)
+}
+
+fn build_advancements_datapack_bytes(
+    entries: &[AdvancementEntryData],
+    cache: &BTreeMap<String, String>,
+    mc_version: &str,
+) -> AppResult<(Vec<u8>, usize)> {
+    let mut rendered_entries: Vec<(String, Vec<u8>)> = Vec::new();
+    for ae in entries {
+        let mut cloned = ae.raw_json.clone();
+        let (_, applied) = process_advancement_json(&mut cloned, Some(cache));
+        if applied > 0 {
+            let bytes = serde_json::to_vec_pretty(&cloned)?;
+            rendered_entries.push((ae.data_zip_path.clone(), bytes));
+        }
+    }
+    if rendered_entries.is_empty() {
+        return Ok((Vec::new(), 0));
+    }
+
+    let dp_format = data_pack_format_for_mc_version(mc_version);
+    let mcmeta = serde_json::json!({
+        "pack": {
+            "pack_format": dp_format,
+            "description": "Auto Vietnamese Mod Advancements (vi_vn) - Aetherium Launcher"
+        }
+    });
+
+    let mut cursor = std::io::Cursor::new(Vec::new());
+    {
+        let mut writer = ZipWriter::new(&mut cursor);
+        let zip_opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        writer.start_file("pack.mcmeta", zip_opts)?;
+        writer.write_all(serde_json::to_string_pretty(&mcmeta)?.as_bytes())?;
+        for (path, bytes) in &rendered_entries {
+            writer.start_file(path, zip_opts)?;
+            writer.write_all(bytes)?;
+        }
+        writer.finish()?;
+    }
+
+    Ok((cursor.into_inner(), rendered_entries.len()))
+}
+
+fn deploy_advancements_datapack(mc_dir: &Path, zip_bytes: &[u8]) -> AppResult<usize> {
+    if zip_bytes.is_empty() {
+        return Ok(0);
+    }
+    let dp_name = "Auto_Vietnamese_Advancements.zip";
+    let mut written = 0usize;
+
+    // 1. Existing saves/<world>/datapacks/
+    let saves_dir = mc_dir.join("saves");
+    if saves_dir.is_dir() {
+        if let Ok(worlds) = std::fs::read_dir(&saves_dir) {
+            for entry in worlds.flatten() {
+                let world_dir = entry.path();
+                if world_dir.is_dir() {
+                    let dp_dir = world_dir.join("datapacks");
+                    std::fs::create_dir_all(&dp_dir)?;
+                    std::fs::write(dp_dir.join(dp_name), zip_bytes)?;
+                    written += 1;
+                }
+            }
+        }
+    }
+
+    // 2. Existing global datapack loader directories
+    for loader_dir in [
+        mc_dir.join("config").join("openloader").join("data"),
+        mc_dir.join("global_packs").join("required_data"),
+        mc_dir.join("config").join("paxi").join("datapacks"),
+    ] {
+        if loader_dir.is_dir() {
+            std::fs::write(loader_dir.join(dp_name), zip_bytes)?;
+            written += 1;
+        }
+    }
+
+    // 3. Reference copy in .minecraft/datapacks/ for future worlds
+    let ref_dp_dir = mc_dir.join("datapacks");
+    std::fs::create_dir_all(&ref_dp_dir)?;
+    std::fs::write(ref_dp_dir.join(dp_name), zip_bytes)?;
+    written += 1;
+
+    Ok(written)
 }
 
 pub async fn translate_instance_mods(
@@ -2308,6 +3398,7 @@ pub async fn translate_instance_mods(
         *provider_usage.entry("cache".to_string()).or_insert(0) += keys_from_cache;
     }
 
+    let mut patchouli_files_written = 0usize;
     {
         let file = File::create(&pack_path)?;
         let mut writer = ZipWriter::new(file);
@@ -2353,10 +3444,22 @@ pub async fn translate_instance_mods(
                 writer.write_all(formatted_lang.as_bytes())?;
             }
         }
+
+        if options.include_ftb_quests {
+            for pe in &extracted.patchouli_entries {
+                let mut cloned = pe.raw_json.clone();
+                let (_, applied) = process_patchouli_json(&mut cloned, Some(&cache));
+                if applied > 0 {
+                    writer.start_file(&pe.output_zip_path, zip_opts)?;
+                    writer.write_all(serde_json::to_string_pretty(&cloned)?.as_bytes())?;
+                    patchouli_files_written += 1;
+                }
+            }
+        }
         writer.finish()?;
     }
 
-    // Optional In-Game Quests translation + backup (FTB Quests, BetterQuesting, Heracles, HQM)
+    // Optional In-Game Quests translation + backup (FTB Quests, BetterQuesting, Heracles, HQM, Bountiful)
     let mut ftb_quest_files_updated = 0usize;
     let mut ftb_quest_strings_translated = 0usize;
     let mut ftb_backup_path: Option<String> = None;
@@ -2445,12 +3548,25 @@ pub async fn translate_instance_mods(
         }
     }
 
+    let mut advancement_files_written = 0usize;
+    let mut advancement_datapacks_written = 0usize;
+    if options.include_ftb_quests && !extracted.advancement_entries.is_empty() {
+        let (dp_bytes, files_count) =
+            build_advancements_datapack_bytes(&extracted.advancement_entries, &cache, mc_version)?;
+        if files_count > 0 {
+            advancement_files_written = files_count;
+            advancement_datapacks_written =
+                deploy_advancements_datapack(&instance_dir.join(".minecraft"), &dp_bytes)?;
+        }
+    }
+
     let options_path = instance_dir.join(".minecraft").join("options.txt");
     let options_updated = update_options_for_translation_pack(
         &options_path,
         &pack_file_name,
         options.auto_enable_pack,
         options.set_game_lang_vi,
+        pack_format <= 2,
     )?;
 
     emit_progress(
@@ -2479,6 +3595,9 @@ pub async fn translate_instance_mods(
         ftb_quest_files_updated,
         ftb_quest_strings_translated,
         ftb_backup_path,
+        patchouli_files_written,
+        advancement_files_written,
+        advancement_datapacks_written,
         options_updated,
         provider_usage,
         warnings,
@@ -2553,6 +3672,7 @@ mod tests {
             "Auto_Vietnamese_Mods.zip",
             true,
             true,
+            false,
         )
         .unwrap();
         assert!(changed);
@@ -2567,9 +3687,23 @@ mod tests {
             "Auto_Vietnamese_Mods.zip",
             true,
             true,
+            false,
         )
         .unwrap();
         assert!(!changed_again);
+
+        // Legacy MC 1.7.10-1.10 case writes lang:vi_VN
+        let changed_legacy = update_options_for_translation_pack(
+            &options_path,
+            "Auto_Vietnamese_Mods.zip",
+            true,
+            true,
+            true,
+        )
+        .unwrap();
+        assert!(changed_legacy);
+        let legacy_updated = std::fs::read_to_string(&options_path).unwrap();
+        assert!(legacy_updated.contains("lang:vi_VN"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2954,6 +4088,309 @@ mod tests {
         assert_eq!(q_count, 5);
         assert_eq!(q_val["quests"][0]["name"], "Xây Nơi Trú Ẩn");
         assert_eq!(q_val["quests"][0]["tasks"][0]["description"], "Thu thập ván gỗ");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_mask_patchouli_macros_and_long_ftb_image_token() {
+        let long_img = "{image:custom_pack:textures/quests/very_long_folder_path_banner_example_image.png width:200 height:100 align:1}";
+        let input = format!(
+            "Craft $(item)Wooden Pickaxe$() with $(l:getting_started)guide$(/l) and {}",
+            long_img
+        );
+        let (masked, tokens) = mask_placeholders(&input);
+
+        assert!(!masked.contains("$(item)"));
+        assert!(!masked.contains("$()"));
+        assert!(!masked.contains("$(l:getting_started)"));
+        assert!(!masked.contains("$(/l)"));
+        assert!(!masked.contains("{image:"));
+        assert_eq!(unmask_placeholders(&masked, &tokens), input);
+    }
+
+    #[test]
+    fn test_ftb_quests_1_12_normal_and_compact_inline_snbt() {
+        let dir = unique_temp_dir("ftb_112_compact");
+        let inst_dir = dir.join("instance");
+        let data_root = dir.join("data");
+        let normal_dir = inst_dir
+            .join(".minecraft")
+            .join("config")
+            .join("ftbquests")
+            .join("normal")
+            .join("chapters");
+        std::fs::create_dir_all(&normal_dir).unwrap();
+        std::fs::create_dir_all(&data_root).unwrap();
+
+        let quest_snbt = normal_dir.join("chapter.snbt");
+        std::fs::write(
+            &quest_snbt,
+            concat!(
+                "{ id: \"1\", title: \"Craft Axe\", description: [\"Chop wood\", \"Make planks\"] }\n",
+                "{ title: \"{\\\"text\\\":\\\"Click here\\\",\\\"color\\\":\\\"gold\\\"}\" }\n"
+            ),
+        )
+        .unwrap();
+
+        let opts = TranslateInstanceOptions::default();
+        let summary = scan_instance_translatables(&inst_dir, &data_root, &opts).unwrap();
+        assert_eq!(summary.ftb_quest_files, 1);
+        assert_eq!(summary.ftb_quest_strings, 4);
+        assert!(summary.detected_quest_systems.contains(&"FTB Quests".to_string()));
+
+        let ftb_files = scan_ftb_quests(&inst_dir.join(".minecraft"));
+        let mut cache = BTreeMap::new();
+        cache.insert("Craft Axe".to_string(), "Chế Rìu".to_string());
+        cache.insert("Chop wood".to_string(), "Chặt gỗ".to_string());
+        cache.insert("Make planks".to_string(), "Làm ván gỗ".to_string());
+        cache.insert("Click here".to_string(), "Nhấn vào đây".to_string());
+
+        let (updated, count) =
+            apply_ftb_hits_to_lines(&ftb_files[0].lines, &ftb_files[0].hits, &cache);
+        assert_eq!(count, 4);
+        let joined = updated.join("\n");
+        assert!(joined.contains("title: \"Chế Rìu\""));
+        assert!(joined.contains("\"Chặt gỗ\""));
+        assert!(joined.contains("\"Làm ván gỗ\""));
+        assert!(joined.contains("Nhấn vào đây"));
+        assert!(joined.contains("gold"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_patchouli_book_in_jar_translated_to_vi_vn() {
+        let dir = unique_temp_dir("patchouli_jar");
+        let inst_dir = dir.join("instance");
+        let data_root = dir.join("data");
+        let mods_dir = inst_dir.join(".minecraft").join("mods");
+        std::fs::create_dir_all(&mods_dir).unwrap();
+        std::fs::create_dir_all(&data_root).unwrap();
+
+        let jar_path = mods_dir.join("botania_like.jar");
+        {
+            let file = File::create(&jar_path).unwrap();
+            let mut writer = ZipWriter::new(file);
+            let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+            writer
+                .start_file(
+                    "data/botanialike/patchouli_books/lexicon/en_us/entries/basics/flowers.json",
+                    opts,
+                )
+                .unwrap();
+            writer
+                .write_all(
+                    br#"{
+                      "name": "Mystical Flowers",
+                      "pages": [
+                        {
+                          "type": "patchouli:text",
+                          "title": "Gathering Petals",
+                          "text": "Collect $(item)Mystical Petals$() from meadows."
+                        }
+                      ]
+                    }"#,
+                )
+                .unwrap();
+            writer.finish().unwrap();
+        }
+
+        let opts = TranslateInstanceOptions::default();
+        let summary = scan_instance_translatables(&inst_dir, &data_root, &opts).unwrap();
+        assert_eq!(summary.patchouli_files, 1);
+        assert_eq!(summary.patchouli_strings, 3);
+        assert!(summary
+            .detected_quest_systems
+            .contains(&"Patchouli Books".to_string()));
+
+        let extracted = extract_instance_translatables(&inst_dir, &opts);
+        let mut cache = BTreeMap::new();
+        cache.insert("Mystical Flowers".to_string(), "Hoa Huyền Bí".to_string());
+        cache.insert("Gathering Petals".to_string(), "Thu Thập Cánh Hoa".to_string());
+        cache.insert(
+            "Collect $(item)Mystical Petals$() from meadows.".to_string(),
+            "Thu thập $(item)Cánh Hoa Huyền Bí$() từ đồng cỏ.".to_string(),
+        );
+
+        let pe = &extracted.patchouli_entries[0];
+        assert_eq!(
+            pe.output_zip_path,
+            "assets/botanialike/patchouli_books/lexicon/vi_vn/entries/basics/flowers.json"
+        );
+        let mut cloned = pe.raw_json.clone();
+        let (_, applied) = process_patchouli_json(&mut cloned, Some(&cache));
+        assert_eq!(applied, 3);
+        assert_eq!(cloned["name"], "Hoa Huyền Bí");
+        assert_eq!(cloned["pages"][0]["title"], "Thu Thập Cánh Hoa");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_advancement_inline_vs_translate_key() {
+        let dir = unique_temp_dir("advancement_jar");
+        let inst_dir = dir.join("instance");
+        let data_root = dir.join("data");
+        let mc_dir = inst_dir.join(".minecraft");
+        let mods_dir = mc_dir.join("mods");
+        let world_dir = mc_dir.join("saves").join("MyWorld");
+        std::fs::create_dir_all(&mods_dir).unwrap();
+        std::fs::create_dir_all(&world_dir).unwrap();
+        std::fs::create_dir_all(&data_root).unwrap();
+
+        let jar_path = mods_dir.join("quest_adv.jar");
+        {
+            let file = File::create(&jar_path).unwrap();
+            let mut writer = ZipWriter::new(file);
+            let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+            writer
+                .start_file("data/myquestmod/advancements/root.json", opts)
+                .unwrap();
+            writer
+                .write_all(
+                    br#"{
+                      "display": {
+                        "title": "Age of Machines",
+                        "description": { "text": "Build your first generator.", "extra": [" And power it!"] }
+                      }
+                    }"#,
+                )
+                .unwrap();
+            writer
+                .start_file("data/myquestmod/advancements/translated_via_lang.json", opts)
+                .unwrap();
+            writer
+                .write_all(
+                    br#"{
+                      "display": {
+                        "title": { "translate": "advancement.myquestmod.lang.title" },
+                        "description": { "translate": "advancement.myquestmod.lang.desc" }
+                      }
+                    }"#,
+                )
+                .unwrap();
+            writer.finish().unwrap();
+        }
+
+        let opts = TranslateInstanceOptions::default();
+        let summary = scan_instance_translatables(&inst_dir, &data_root, &opts).unwrap();
+        assert_eq!(summary.advancement_files, 1);
+        assert_eq!(summary.advancement_strings, 3);
+        assert!(summary
+            .detected_quest_systems
+            .contains(&"Advancements".to_string()));
+
+        let extracted = extract_instance_translatables(&inst_dir, &opts);
+        let mut cache = BTreeMap::new();
+        cache.insert("Age of Machines".to_string(), "Kỷ Nguyên Máy Móc".to_string());
+        cache.insert(
+            "Build your first generator.".to_string(),
+            "Chế tạo máy phát điện đầu tiên.".to_string(),
+        );
+        cache.insert(" And power it!".to_string(), " Và cấp nguồn cho nó!".to_string());
+
+        let (dp_bytes, written_files) =
+            build_advancements_datapack_bytes(&extracted.advancement_entries, &cache, "1.20.1")
+                .unwrap();
+        assert_eq!(written_files, 1);
+        let dp_count = deploy_advancements_datapack(&mc_dir, &dp_bytes).unwrap();
+        assert_eq!(dp_count, 2); // saves/MyWorld/datapacks + .minecraft/datapacks
+        assert!(world_dir
+            .join("datapacks")
+            .join("Auto_Vietnamese_Advancements.zip")
+            .is_file());
+        assert!(mc_dir
+            .join("datapacks")
+            .join("Auto_Vietnamese_Advancements.zip")
+            .is_file());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_external_txloader_and_resources_lang_scanned() {
+        let dir = unique_temp_dir("external_lang");
+        let inst_dir = dir.join("instance");
+        let data_root = dir.join("data");
+        let mc_dir = inst_dir.join(".minecraft");
+
+        let res_lang = mc_dir.join("resources").join("customquests").join("lang");
+        let tx_lang = mc_dir
+            .join("config")
+            .join("txloader")
+            .join("load")
+            .join("gtnh")
+            .join("lang");
+        std::fs::create_dir_all(&res_lang).unwrap();
+        std::fs::create_dir_all(&tx_lang).unwrap();
+        std::fs::create_dir_all(&data_root).unwrap();
+
+        std::fs::write(res_lang.join("en_US.lang"), "quest.custom.title=Custom Quest Title\n")
+            .unwrap();
+        std::fs::write(
+            tx_lang.join("en_us.json"),
+            r#"{"gtnh.quest.1.desc":"Mine 64 Iron Ore"}"#,
+        )
+        .unwrap();
+
+        let opts = TranslateInstanceOptions::default();
+        let summary = scan_instance_translatables(&inst_dir, &data_root, &opts).unwrap();
+        assert_eq!(summary.namespaces_found, 2);
+        assert_eq!(summary.total_en_keys, 2);
+        assert_eq!(summary.missing_unique_strings, 2);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_bountiful_quest_pool_translation() {
+        let dir = unique_temp_dir("bountiful_quests");
+        let inst_dir = dir.join("instance");
+        let data_root = dir.join("data");
+        let pools_dir = inst_dir
+            .join(".minecraft")
+            .join("config")
+            .join("bountiful")
+            .join("bounty_pools");
+        std::fs::create_dir_all(&pools_dir).unwrap();
+        std::fs::create_dir_all(&data_root).unwrap();
+
+        let pool_path = pools_dir.join("farmer.json");
+        std::fs::write(
+            &pool_path,
+            r#"{
+              "content": {
+                "wheat_bounty": {
+                  "type": "item",
+                  "content": "minecraft:wheat",
+                  "name": "Harvest Fresh Wheat",
+                  "unitWorth": 10
+                }
+              }
+            }"#,
+        )
+        .unwrap();
+
+        let opts = TranslateInstanceOptions::default();
+        let summary = scan_instance_translatables(&inst_dir, &data_root, &opts).unwrap();
+        assert_eq!(summary.ftb_quest_files, 1);
+        assert_eq!(summary.ftb_quest_strings, 1);
+        assert!(summary.detected_quest_systems.contains(&"Bountiful".to_string()));
+
+        let mut cache = BTreeMap::new();
+        cache.insert(
+            "Harvest Fresh Wheat".to_string(),
+            "Thu Hoạch Lúa Mì Tươi".to_string(),
+        );
+        let mut val: Value = serde_json::from_str(&std::fs::read_to_string(&pool_path).unwrap()).unwrap();
+        let (_, count) = process_json_quest_value(JsonQuestSystem::Bountiful, &mut val, Some(&cache));
+        assert_eq!(count, 1);
+        assert_eq!(
+            val["content"]["wheat_bounty"]["name"],
+            "Thu Hoạch Lúa Mì Tươi"
+        );
+        assert_eq!(val["content"]["wheat_bounty"]["content"], "minecraft:wheat");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

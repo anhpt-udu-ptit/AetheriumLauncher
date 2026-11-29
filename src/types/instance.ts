@@ -166,6 +166,10 @@ export interface TranslateScanSummary {
   kubejs_keys: number;
   ftb_quest_files: number;
   ftb_quest_strings: number;
+  patchouli_files?: number;
+  patchouli_strings?: number;
+  advancement_files?: number;
+  advancement_strings?: number;
   detected_quest_systems?: string[];
   existing_pack_present: boolean;
   existing_pack_path: string;
@@ -194,6 +198,9 @@ export interface TranslateInstanceResult {
   ftb_quest_files_updated: number;
   ftb_quest_strings_translated: number;
   ftb_backup_path?: string | null;
+  patchouli_files_written?: number;
+  advancement_files_written?: number;
+  advancement_datapacks_written?: number;
   options_updated: boolean;
   provider_usage: Record<string, number>;
   warnings: string[];

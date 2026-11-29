@@ -2407,7 +2407,15 @@ export const InstancesPage: React.FC = () => {
                         {language === 'vi' ? 'Hệ thống Quest' : 'Quest Mods'}
                       </span>
                       <span className="font-mono-tech text-base font-bold">
-                        {`${translateScan?.ftb_quest_strings ?? 0} (${translateScan?.ftb_quest_files ?? 0} file)${
+                        {`${
+                          (translateScan?.ftb_quest_strings ?? 0) +
+                          (translateScan?.patchouli_strings ?? 0) +
+                          (translateScan?.advancement_strings ?? 0)
+                        } (${
+                          (translateScan?.ftb_quest_files ?? 0) +
+                          (translateScan?.patchouli_files ?? 0) +
+                          (translateScan?.advancement_files ?? 0)
+                        } file)${
                           translateOptions.include_ftb_quests
                             ? ''
                             : language === 'vi'
@@ -2525,8 +2533,8 @@ export const InstancesPage: React.FC = () => {
                         }
                         label={
                           language === 'vi'
-                            ? 'Dịch toàn bộ Quest In-game (FTB Quests, BetterQuesting/GTNH, Heracles, HQM + Backup)'
-                            : 'Translate All In-game Quests (FTB Quests, BetterQuesting/GTNH, Heracles, HQM + Backup)'
+                            ? 'Dịch mô tả Nhiệm vụ, Sách hướng dẫn & Thành tựu trong Mod (FTB Quests, BetterQuesting/GTNH, Heracles, HQM, Bountiful, Patchouli, Advancements + Backup)'
+                            : 'Translate Mod Quest Descriptions, Guidebooks & Advancements (FTB Quests, BetterQuesting/GTNH, Heracles, HQM, Bountiful, Patchouli, Advancements + Backup)'
                         }
                       />
                       <UiverseToggle
@@ -2760,6 +2768,26 @@ export const InstancesPage: React.FC = () => {
                                   ? ` • Backup: ${translateResult.ftb_backup_path}`
                                   : ' • Generated lang/vi_vn.snbt'
                               }`}
+                        </div>
+                      )}
+
+                      {((translateResult.patchouli_files_written ?? 0) > 0 ||
+                        (translateResult.advancement_files_written ?? 0) > 0) && (
+                        <div className="text-[11px] font-mono-tech truncate" style={{ color: 'var(--ui-text-secondary)' }}>
+                          {[
+                            (translateResult.patchouli_files_written ?? 0) > 0
+                              ? language === 'vi'
+                                ? `Sách Patchouli: ${translateResult.patchouli_files_written} file (trong Resource Pack)`
+                                : `Patchouli Books: ${translateResult.patchouli_files_written} files (in Resource Pack)`
+                              : null,
+                            (translateResult.advancement_files_written ?? 0) > 0
+                              ? language === 'vi'
+                                ? `Thành tựu Mod: ${translateResult.advancement_files_written} file (${translateResult.advancement_datapacks_written ?? 0} datapack ZIP)`
+                                : `Mod Advancements: ${translateResult.advancement_files_written} files (${translateResult.advancement_datapacks_written ?? 0} datapack ZIPs)`
+                              : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' • ')}
                         </div>
                       )}
 
