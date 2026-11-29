@@ -15,11 +15,12 @@ use crate::error::{AppError, AppResult};
 use crate::services::downloader::shared_http_client;
 
 const DEFAULT_PACK_NAME: &str = "Auto_Vietnamese_Mods.zip";
-const BING_AUTH_URL: &str = "https://edge.microsoft.com/translate/auth";
-const BING_TRANSLATE_URL: &str =
-    "https://api-edge.cognitive.microsofttranslator.com/translate?from=en&to=vi&api-version=3.0";
+const BING_TRANSLATOR_PAGE_URL: &str = "https://www.bing.com/translator";
+const BING_WEB_TRANSLATE_URL: &str = "https://www.bing.com/ttranslatev3";
 const GOOGLE_GTX_URL: &str =
     "https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=vi&dt=t&q=";
+const GOOGLE_CLIENTS5_URL: &str =
+    "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=vi&q=";
 const LINGVA_MIRRORS: [&str; 2] = ["https://lingva.ml", "https://lingva.lunar.icu"];
 const EDGE_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
 const GLOSSARY_TERMS: [&str; 13] = [
@@ -2724,48 +2725,221 @@ pub fn scan_instance_translatables(
     })
 }
 
+struct BingWebSession {
+    ig: String,
+    iid_base: String,
+    key: String,
+    token: String,
+    cookie_header: Option<String>,
+    request_counter: u32,
+    fetched_at: Instant,
+}
+
 struct BingTokenCache {
-    token: Option<String>,
-    fetched_at: Option<Instant>,
+    session: Option<BingWebSession>,
+}
+
+fn parse_bing_web_session(html: &str) -> Result<(String, String, String, String), String> {
+    let ig = html
+        .find("IG:\"")
+        .and_then(|pos| {
+            let rest = &html[pos + 4..];
+            let end = rest.find('"')?;
+            let val = &rest[..end];
+            if !val.is_empty() && val.chars().all(|c| c.is_ascii_alphanumeric()) {
+                Some(val.to_string())
+            } else {
+                None
+            }
+        })
+        .ok_or_else(|| "Bing Translator page missing IG session token".to_string())?;
+
+    let iid_base = html
+        .find("data-iid=\"")
+        .and_then(|pos| {
+            let rest = &html[pos + 10..];
+            let end = rest.find('"')?;
+            let val = rest[..end].trim();
+            (!val.is_empty()).then(|| val.to_string())
+        })
+        .unwrap_or_else(|| "translator.5023".to_string());
+
+    let (key, token) = html
+        .find("params_AbusePreventionHelper")
+        .and_then(|pos| {
+            let after_name = html[pos + "params_AbusePreventionHelper".len()..].trim_start();
+            let after_eq = after_name.strip_prefix('=')?.trim_start();
+            let after_bracket = after_eq.strip_prefix('[')?.trim_start();
+            let comma_pos = after_bracket.find(',')?;
+            let raw_key = after_bracket[..comma_pos].trim();
+            if raw_key.is_empty() || !raw_key.chars().all(|c| c.is_ascii_digit()) {
+                return None;
+            }
+            let after_comma = after_bracket[comma_pos + 1..].trim_start();
+            let after_quote = after_comma.strip_prefix('"')?;
+            let end_quote = after_quote.find('"')?;
+            let raw_token = &after_quote[..end_quote];
+            if raw_token.is_empty() {
+                return None;
+            }
+            Some((raw_key.to_string(), raw_token.to_string()))
+        })
+        .ok_or_else(|| "Bing Translator page missing AbusePreventionHelper credentials".to_string())?;
+
+    Ok((ig, iid_base, key, token))
 }
 
 impl BingTokenCache {
     fn new() -> Self {
-        Self {
-            token: None,
-            fetched_at: None,
-        }
+        Self { session: None }
     }
 
-    async fn get_token(&mut self, client: &reqwest::Client) -> Result<String, String> {
-        if let (Some(tok), Some(at)) = (&self.token, self.fetched_at) {
-            if at.elapsed() < Duration::from_secs(420) {
-                return Ok(tok.clone());
+    fn invalidate(&mut self) {
+        self.session = None;
+    }
+
+    async fn next_session_params(
+        &mut self,
+        client: &reqwest::Client,
+    ) -> Result<(String, String, String, String, Option<String>, u32), String> {
+        let expired = self
+            .session
+            .as_ref()
+            .map(|s| s.fetched_at.elapsed() >= Duration::from_secs(600))
+            .unwrap_or(true);
+
+        if expired {
+            let resp = client
+                .get(BING_TRANSLATOR_PAGE_URL)
+                .header("User-Agent", EDGE_USER_AGENT)
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .timeout(Duration::from_secs(15))
+                .send()
+                .await
+                .map_err(|e| format!("Bing translator page request failed: {}", e))?;
+            if !resp.status().is_success() {
+                return Err(format!("Bing translator page returned HTTP {}", resp.status()));
             }
+            let cookies: Vec<String> = resp
+                .headers()
+                .get_all(reqwest::header::SET_COOKIE)
+                .iter()
+                .filter_map(|v| v.to_str().ok())
+                .filter_map(|raw| raw.split(';').next().map(str::trim))
+                .filter(|kv| !kv.is_empty())
+                .map(str::to_string)
+                .collect();
+            let cookie_header = (!cookies.is_empty()).then(|| cookies.join("; "));
+            let html = resp
+                .text()
+                .await
+                .map_err(|e| format!("Failed reading Bing translator page: {}", e))?;
+            let (ig, iid_base, key, token) = parse_bing_web_session(&html)?;
+            self.session = Some(BingWebSession {
+                ig,
+                iid_base,
+                key,
+                token,
+                cookie_header,
+                request_counter: 0,
+                fetched_at: Instant::now(),
+            });
         }
-        let resp = client
-            .get(BING_AUTH_URL)
+
+        let sess = self.session.as_mut().expect("session populated");
+        sess.request_counter = sess.request_counter.saturating_add(1);
+        Ok((
+            sess.ig.clone(),
+            sess.iid_base.clone(),
+            sess.key.clone(),
+            sess.token.clone(),
+            sess.cookie_header.clone(),
+            sess.request_counter,
+        ))
+    }
+}
+
+fn parse_bing_web_response(val: &Value) -> Result<String, (bool, String)> {
+    if let Some(code) = val.get("statusCode").and_then(|v| v.as_i64()) {
+        return Err((true, format!("Bing Web returned statusCode {}", code)));
+    }
+    val.as_array()
+        .and_then(|arr| arr.first())
+        .and_then(|item| item.get("translations"))
+        .and_then(|v| v.as_array())
+        .and_then(|arr| arr.first())
+        .and_then(|t| t.get("text"))
+        .and_then(|s| s.as_str())
+        .map(str::to_string)
+        .ok_or_else(|| (false, "Bing Web response missing translation text".to_string()))
+}
+
+async fn translate_single_bing_web(
+    client: &reqwest::Client,
+    session_cache: &mut BingTokenCache,
+    text: &str,
+) -> Result<String, String> {
+    for attempt in 0..2 {
+        let (ig, iid_base, key, token, cookie_header, counter) =
+            session_cache.next_session_params(client).await?;
+        let url = format!(
+            "{}?isVertical=1&&IG={}&IID={}.{}",
+            BING_WEB_TRANSLATE_URL, ig, iid_base, counter
+        );
+        let body = format!(
+            "fromLang=en&to=vi&text={}&token={}&key={}",
+            percent_encode(text),
+            percent_encode(&token),
+            percent_encode(&key)
+        );
+
+        let mut req = client
+            .post(&url)
             .header("User-Agent", EDGE_USER_AGENT)
-            .timeout(Duration::from_secs(15))
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .header("Origin", "https://www.bing.com")
+            .header("Referer", BING_TRANSLATOR_PAGE_URL)
+            .timeout(Duration::from_secs(25))
+            .body(body);
+
+        if let Some(ref cookie) = cookie_header {
+            req = req.header(reqwest::header::COOKIE, cookie);
+        }
+
+        let resp = req
             .send()
             .await
-            .map_err(|e| format!("Bing auth request failed: {}", e))?;
-        if !resp.status().is_success() {
-            return Err(format!("Bing auth returned HTTP {}", resp.status()));
+            .map_err(|e| format!("Bing Web translate request failed: {}", e))?;
+        let status = resp.status();
+        if matches!(status.as_u16(), 401 | 403 | 429) {
+            session_cache.invalidate();
+            if attempt == 0 {
+                continue;
+            }
+            return Err(format!("Bing Web session rejected (HTTP {})", status));
         }
-        let tok = resp
-            .text()
+        if !status.is_success() {
+            return Err(format!("Bing Web translate returned HTTP {}", status));
+        }
+
+        let val: Value = resp
+            .json()
             .await
-            .map_err(|e| format!("Failed reading Bing auth token: {}", e))?
-            .trim()
-            .to_string();
-        if tok.is_empty() {
-            return Err("Bing auth returned empty token".to_string());
+            .map_err(|e| format!("Bing Web response JSON parse error: {}", e))?;
+        match parse_bing_web_response(&val) {
+            Ok(tr) => return Ok(tr),
+            Err((retryable, msg)) => {
+                if retryable {
+                    session_cache.invalidate();
+                    if attempt == 0 {
+                        continue;
+                    }
+                }
+                return Err(msg);
+            }
         }
-        self.token = Some(tok.clone());
-        self.fetched_at = Some(Instant::now());
-        Ok(tok)
     }
+    Err("Bing Web translate failed after session refresh".to_string())
 }
 
 async fn translate_batch_bing_edge(
@@ -2776,56 +2950,135 @@ async fn translate_batch_bing_edge(
     if texts.is_empty() {
         return Ok(Vec::new());
     }
-    let token = token_cache.get_token(client).await?;
-    let body: Vec<Value> = texts
-        .iter()
-        .map(|t| serde_json::json!({ "Text": t }))
-        .collect();
+    const DELIM: &str = "\n<<<MCSEP>>>\n";
+    let mut results = Vec::with_capacity(texts.len());
+    let mut chunk_start = 0usize;
 
+    while chunk_start < texts.len() {
+        let mut chunk_end = chunk_start;
+        let mut joined = String::new();
+        while chunk_end < texts.len() {
+            let candidate = if chunk_end == chunk_start {
+                texts[chunk_end].clone()
+            } else {
+                format!("{}{}{}", joined, DELIM, texts[chunk_end])
+            };
+            if chunk_end > chunk_start && candidate.len() > 900 {
+                break;
+            }
+            joined = candidate;
+            chunk_end += 1;
+        }
+
+        let chunk_slice = &texts[chunk_start..chunk_end];
+        let translated_joined = translate_single_bing_web(client, token_cache, &joined).await?;
+        let parts: Vec<String> = translated_joined
+            .split("<<<MCSEP>>>")
+            .map(|p| p.trim().to_string())
+            .collect();
+
+        if parts.len() == chunk_slice.len() {
+            results.extend(parts);
+        } else {
+            for item in chunk_slice {
+                let single = translate_single_bing_web(client, token_cache, item).await?;
+                results.push(single);
+            }
+        }
+        chunk_start = chunk_end;
+    }
+
+    Ok(results)
+}
+
+fn parse_google_clients5_response(val: &Value) -> Result<String, String> {
+    if let Some(s) = val
+        .as_array()
+        .and_then(|arr| arr.first())
+        .and_then(|v| v.as_str())
+    {
+        return Ok(s.to_string());
+    }
+    if let Some(s) = val
+        .as_array()
+        .and_then(|arr| arr.first())
+        .and_then(|v| v.as_array())
+        .and_then(|inner| inner.first())
+        .and_then(|v| v.as_str())
+    {
+        return Ok(s.to_string());
+    }
+    Err("Google Clients5 invalid response shape".to_string())
+}
+
+async fn translate_single_google_clients5(
+    client: &reqwest::Client,
+    text: &str,
+) -> Result<String, String> {
+    let url = format!("{}{}", GOOGLE_CLIENTS5_URL, percent_encode(text));
     let resp = client
-        .post(BING_TRANSLATE_URL)
+        .get(&url)
         .header("User-Agent", EDGE_USER_AGENT)
-        .header("Authorization", format!("Bearer {}", token))
-        .header("Content-Type", "application/json")
-        .timeout(Duration::from_secs(25))
-        .json(&body)
+        .timeout(Duration::from_secs(20))
         .send()
         .await
-        .map_err(|e| format!("Bing translate request failed: {}", e))?;
-
-    if resp.status().as_u16() == 401 || resp.status().as_u16() == 403 {
-        token_cache.token = None;
-        token_cache.fetched_at = None;
-        return Err(format!("Bing token rejected (HTTP {})", resp.status()));
-    }
+        .map_err(|e| format!("Google Clients5 failed: {}", e))?;
     if !resp.status().is_success() {
-        return Err(format!("Bing translate returned HTTP {}", resp.status()));
+        return Err(format!("Google Clients5 returned HTTP {}", resp.status()));
     }
-
-    let parsed: Vec<Value> = resp
+    let val: Value = resp
         .json()
         .await
-        .map_err(|e| format!("Bing response JSON parse error: {}", e))?;
-    if parsed.len() != texts.len() {
-        return Err(format!(
-            "Bing batch size mismatch: expected {}, got {}",
-            texts.len(),
-            parsed.len()
-        ));
+        .map_err(|e| format!("Google Clients5 JSON parse error: {}", e))?;
+    parse_google_clients5_response(&val)
+}
+
+async fn translate_batch_google_clients5(
+    client: &reqwest::Client,
+    texts: &[String],
+) -> Result<Vec<String>, String> {
+    if texts.is_empty() {
+        return Ok(Vec::new());
+    }
+    const DELIM: &str = "\n<<<MCSEP>>>\n";
+    let mut results = Vec::with_capacity(texts.len());
+    let mut chunk_start = 0usize;
+
+    while chunk_start < texts.len() {
+        let mut chunk_end = chunk_start;
+        let mut joined = String::new();
+        while chunk_end < texts.len() {
+            let candidate = if chunk_end == chunk_start {
+                texts[chunk_end].clone()
+            } else {
+                format!("{}{}{}", joined, DELIM, texts[chunk_end])
+            };
+            if chunk_end > chunk_start && percent_encode(&candidate).len() > 3400 {
+                break;
+            }
+            joined = candidate;
+            chunk_end += 1;
+        }
+
+        let chunk_slice = &texts[chunk_start..chunk_end];
+        let translated_joined = translate_single_google_clients5(client, &joined).await?;
+        let parts: Vec<String> = translated_joined
+            .split("<<<MCSEP>>>")
+            .map(|p| p.trim().to_string())
+            .collect();
+
+        if parts.len() == chunk_slice.len() {
+            results.extend(parts);
+        } else {
+            for item in chunk_slice {
+                let single = translate_single_google_clients5(client, item).await?;
+                results.push(single);
+            }
+        }
+        chunk_start = chunk_end;
     }
 
-    let mut out = Vec::with_capacity(texts.len());
-    for item in parsed {
-        let text = item
-            .get("translations")
-            .and_then(|v| v.as_array())
-            .and_then(|arr| arr.first())
-            .and_then(|t| t.get("text"))
-            .and_then(|s| s.as_str())
-            .ok_or_else(|| "Bing response missing translation text".to_string())?;
-        out.push(text.to_string());
-    }
-    Ok(out)
+    Ok(results)
 }
 
 async fn translate_single_google_gtx(
@@ -3276,23 +3529,31 @@ pub async fn translate_instance_mods(
                             match translate_batch_google_gtx(client, &masked_inputs).await {
                                 Ok(res) => ("google_gtx", res),
                                 Err(gtx_err) => {
-                                    match translate_batch_lingva(
-                                        client,
-                                        &masked_inputs,
-                                        &mut lingva_cursor,
-                                    )
-                                    .await
+                                    match translate_batch_google_clients5(client, &masked_inputs)
+                                        .await
                                     {
-                                        Ok(res) => ("lingva", res),
-                                        Err(lingva_err) => {
-                                            warnings.push(format!(
-                                                "Batch {} tất cả provider lỗi (Bing: {}; GTX: {}; Lingva: {}).",
-                                                batch_idx + 1,
-                                                bing_err,
-                                                gtx_err,
-                                                lingva_err
-                                            ));
-                                            ("none", masked_inputs.clone())
+                                        Ok(res) => ("google_c5", res),
+                                        Err(c5_err) => {
+                                            match translate_batch_lingva(
+                                                client,
+                                                &masked_inputs,
+                                                &mut lingva_cursor,
+                                            )
+                                            .await
+                                            {
+                                                Ok(res) => ("lingva", res),
+                                                Err(lingva_err) => {
+                                                    warnings.push(format!(
+                                                        "Batch {} tất cả provider lỗi (Bing: {}; GTX: {}; Clients5: {}; Lingva: {}).",
+                                                        batch_idx + 1,
+                                                        bing_err,
+                                                        gtx_err,
+                                                        c5_err,
+                                                        lingva_err
+                                                    ));
+                                                    ("none", masked_inputs.clone())
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -4393,5 +4654,53 @@ mod tests {
         assert_eq!(val["content"]["wheat_bounty"]["content"], "minecraft:wheat");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_parse_bing_web_session_extracts_ig_iid_key_and_token() {
+        let html = r#"
+            <html>
+              <head><script>var _G={IG:"92C46D27568C47B7BC6AF84587AB845B"};</script></head>
+              <body>
+                <div data-iid="translator.5023"></div>
+                <script>var params_AbusePreventionHelper = [1795995216605,"dEo7Av74kbi_abc",3600000];</script>
+              </body>
+            </html>
+        "#;
+        let (ig, iid, key, token) =
+            parse_bing_web_session(html).expect("valid Bing Translator HTML should parse");
+        assert_eq!(ig, "92C46D27568C47B7BC6AF84587AB845B");
+        assert_eq!(iid, "translator.5023");
+        assert_eq!(key, "1795995216605");
+        assert_eq!(token, "dEo7Av74kbi_abc");
+
+        assert!(parse_bing_web_session("<html>no credentials</html>").is_err());
+        assert!(parse_bing_web_session(r#"IG:"ABC123""#).is_err());
+    }
+
+    #[test]
+    fn test_parse_bing_and_clients5_responses() {
+        let bing_ok = serde_json::json!([
+            {
+                "translations": [{"text": "Kiếm Sắt\n<<<MCSEP>>>\nCúp Kim Cương", "to": "vi"}],
+                "detectedLanguage": {"language": "en"}
+            }
+        ]);
+        assert_eq!(
+            parse_bing_web_response(&bing_ok).unwrap(),
+            "Kiếm Sắt\n<<<MCSEP>>>\nCúp Kim Cương"
+        );
+
+        let bing_err = serde_json::json!({"statusCode": 205, "errorMessage": "Invalid request"});
+        let err = parse_bing_web_response(&bing_err).unwrap_err();
+        assert!(err.0, "statusCode object should trigger session invalidation retry");
+
+        let c5_flat = serde_json::json!(["Kiếm sắt"]);
+        assert_eq!(parse_google_clients5_response(&c5_flat).unwrap(), "Kiếm sắt");
+
+        let c5_nested = serde_json::json!([["Kiếm sắt", "en"]]);
+        assert_eq!(parse_google_clients5_response(&c5_nested).unwrap(), "Kiếm sắt");
+
+        assert!(parse_google_clients5_response(&serde_json::json!({})).is_err());
     }
 }
