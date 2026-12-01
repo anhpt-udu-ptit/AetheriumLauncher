@@ -1893,6 +1893,8 @@ export interface UpdateInstanceInput {
   name?: string;
   ramMb?: number;
   jvmPreset?: JvmPreset;
+  loader?: ModLoaderType;
+  loaderVersion?: string;
   javaPath?: string;
   customJvmArgs?: string[];
   resolutionWidth?: number;
@@ -1909,6 +1911,8 @@ export async function updateInstanceConfig(
       name: input.name ?? null,
       ramMb: input.ramMb ?? null,
       jvmPreset: input.jvmPreset ?? null,
+      loader: input.loader ?? null,
+      loaderVersion: input.loaderVersion ?? null,
       javaPath: input.javaPath ?? null,
       customJvmArgs: input.customJvmArgs ?? null,
       resolutionWidth: input.resolutionWidth ?? null,
@@ -1922,6 +1926,16 @@ export async function updateInstanceConfig(
   if (input.name) target.name = input.name;
   if (input.ramMb) target.ram_mb = input.ramMb;
   if (input.jvmPreset) target.jvm_preset = input.jvmPreset;
+  if (input.loader) {
+    target.loader = input.loader;
+    if (input.loader === 'Vanilla') target.loader_version = null;
+  }
+  if (input.loaderVersion !== undefined) {
+    target.loader_version =
+      target.loader === 'Vanilla' || !input.loaderVersion.trim()
+        ? null
+        : input.loaderVersion.trim();
+  }
   if (input.javaPath !== undefined) target.java_path = input.javaPath || null;
   if (input.customJvmArgs) target.custom_jvm_args = input.customJvmArgs;
   if (input.resolutionWidth) target.resolution_width = input.resolutionWidth;
@@ -2449,29 +2463,29 @@ export async function checkLauncherUpdate(
 ): Promise<UpdateCheckResult> {
   if (!isTauriRuntime()) {
     return {
-      current_version: '0.7.2',
-      latest_version: '0.7.2',
+      current_version: '0.7.4',
+      latest_version: '0.7.4',
       update_available: false,
-      release_title: 'v0.7.2 (Bản mới nhất)',
+      release_title: 'v0.7.4 (Bản mới nhất)',
       release_notes: 'Bạn đang sử dụng phiên bản mới nhất của Aetherium Launcher.',
       published_at: new Date().toISOString(),
       assets: [
         {
-          name: 'Aetherium-Launcher-v0.7.2-windows-x64.msi',
-          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.7.2/Aetherium-Launcher-v0.7.2-windows-x64.msi',
+          name: 'Aetherium-Launcher-v0.7.4-windows-x64.msi',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.7.4/Aetherium-Launcher-v0.7.4-windows-x64.msi',
           size: 78500000,
           kind: 'msi',
         },
         {
-          name: 'Aetherium-Launcher-v0.7.2-windows-x64-setup.exe',
-          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.7.2/Aetherium-Launcher-v0.7.2-windows-x64-setup.exe',
+          name: 'Aetherium-Launcher-v0.7.4-windows-x64-setup.exe',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.7.4/Aetherium-Launcher-v0.7.4-windows-x64-setup.exe',
           size: 82300000,
           kind: 'exe',
         },
       ],
       selected_asset: {
-        name: 'Aetherium-Launcher-v0.7.2-windows-x64.msi',
-        download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.7.2/Aetherium-Launcher-v0.7.2-windows-x64.msi',
+        name: 'Aetherium-Launcher-v0.7.4-windows-x64.msi',
+        download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.7.4/Aetherium-Launcher-v0.7.4-windows-x64.msi',
         size: 78500000,
         kind: 'msi',
       },

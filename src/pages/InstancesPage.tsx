@@ -166,6 +166,10 @@ export const InstancesPage: React.FC = () => {
   const [editName, setEditName] = useState('');
   const [editRamMb, setEditRamMb] = useState(4096);
   const [editJvmPreset, setEditJvmPreset] = useState<JvmPreset>('AikarG1GC');
+  const [editLoader, setEditLoader] = useState<ModLoaderType>('Vanilla');
+  const [editLoaderVersion, setEditLoaderVersion] = useState('');
+  const [editLoaderVersions, setEditLoaderVersions] = useState<LoaderVersionEntry[]>([]);
+  const [loadingEditLoaders, setLoadingEditLoaders] = useState(false);
 
   // Options.txt Editor state
   const [mcOptions, setMcOptions] = useState<MinecraftOptionsSummary | null>(null);
@@ -252,6 +256,32 @@ export const InstancesPage: React.FC = () => {
         setNewLoaderVersion('');
       });
   }, [createOpen, newLoader, newMcVersion]);
+
+  // Load Loader versions for Edit Instance modal
+  useEffect(() => {
+    if (!editOpen || !selectedInstance || editLoader === 'Vanilla') {
+      setEditLoaderVersions([]);
+      setLoadingEditLoaders(false);
+      if (editLoader === 'Vanilla') setEditLoaderVersion('');
+      return;
+    }
+    let active = true;
+    setLoadingEditLoaders(true);
+    tauriClient
+      .listLoaderVersions(editLoader, selectedInstance.mc_version)
+      .then((list) => {
+        if (active) setEditLoaderVersions(list);
+      })
+      .catch(() => {
+        if (active) setEditLoaderVersions([]);
+      })
+      .finally(() => {
+        if (active) setLoadingEditLoaders(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [editOpen, editLoader, selectedInstance?.mc_version]);
 
   const loadInspectorData = useCallback(async () => {
     if (!selectedInstance) return;
@@ -1006,6 +1036,8 @@ export const InstancesPage: React.FC = () => {
                       setEditName(selectedInstance.name);
                       setEditRamMb(selectedInstance.ram_mb);
                       setEditJvmPreset(selectedInstance.jvm_preset);
+                      setEditLoader(selectedInstance.loader);
+                      setEditLoaderVersion(selectedInstance.loader_version ?? '');
                       setEditOpen(true);
                     }}
                     icon={<Pencil className="h-3.5 w-3.5" />}
@@ -2824,7 +2856,7 @@ export const InstancesPage: React.FC = () => {
           className="fixed inset-0 z-50 flex items-center justify-center p-4"
           style={{ background: 'rgba(0, 0, 0, 0.65)', backdropFilter: 'blur(6px)' }}
         >
-          <UiverseCard elevated padding="lg" className="w-full max-w-md flex flex-col gap-4">
+          <UiverseCard elevated padding="lg" className="w-full max-w-md flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between">
               <h2 className="font-display text-sm font-bold">
                 {language === 'vi' ? 'Chỉnh sửa Instance' : 'Edit Instance'}
@@ -2841,6 +2873,66 @@ export const InstancesPage: React.FC = () => {
                 onChange={(e) => setEditName(e.target.value)}
               />
             </label>
+            <div className="flex flex-col gap-2 text-xs">
+              <span className="font-semibold">
+                {translate(language, 'instances.modLoader')} ({selectedInstance.mc_version})
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {LOADERS.map((ldr) => (
+                  <TactileButton
+                    key={ldr}
+                    variant={editLoader === ldr ? 'primary' : 'secondary'}
+                    size="sm"
+                    onClick={() => {
+                      if (ldr !== editLoader) {
+                        setEditLoader(ldr);
+                        setEditLoaderVersion('');
+                      }
+                    }}
+                  >
+                    {ldr}
+                  </TactileButton>
+                ))}
+              </div>
+            </div>
+            {editLoader !== 'Vanilla' && (
+              <div className="flex flex-col gap-1 text-xs">
+                <span className="font-semibold">
+                  {translate(language, 'instances.loaderVersion')}
+                </span>
+                <UiverseSelect
+                  ariaLabel="Edit Loader Version"
+                  value={editLoaderVersion}
+                  onChange={setEditLoaderVersion}
+                  options={[
+                    {
+                      value: '',
+                      label: loadingEditLoaders
+                        ? language === 'vi'
+                          ? 'Đang tải danh sách phiên bản...'
+                          : 'Loading versions...'
+                        : language === 'vi'
+                          ? 'Tự động (Bản mới nhất)'
+                          : 'Auto (Latest Compatible)',
+                    },
+                    ...(editLoaderVersion &&
+                    !editLoaderVersions.some((lv) => lv.version === editLoaderVersion)
+                      ? [
+                          {
+                            value: editLoaderVersion,
+                            label: `${editLoaderVersion} (${language === 'vi' ? 'Hiện tại' : 'Current'})`,
+                          },
+                        ]
+                      : []),
+                    ...editLoaderVersions.map((lv) => ({
+                      value: lv.version,
+                      label: `${lv.version} ${lv.stable ? '(Stable)' : '(Beta)'}`,
+                    })),
+                  ]}
+                  className="w-full"
+                />
+              </div>
+            )}
             <label className="flex flex-col gap-1 text-xs">
               <div className="flex justify-between font-semibold">
                 <span>{translate(language, 'instances.ramMb')}</span>
@@ -2880,6 +2972,8 @@ export const InstancesPage: React.FC = () => {
                       name: editName,
                       ramMb: editRamMb,
                       jvmPreset: editJvmPreset,
+                      loader: editLoader,
+                      loaderVersion: editLoader === 'Vanilla' ? '' : editLoaderVersion,
                     });
                     setEditOpen(false);
                   } catch (err) {

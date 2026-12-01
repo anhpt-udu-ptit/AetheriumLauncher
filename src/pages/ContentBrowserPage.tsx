@@ -368,6 +368,7 @@ export const ContentBrowserPage: React.FC = () => {
     selectedInstanceId ?? instances[0]?.id ?? '',
   );
   const [autoFilterByInstance, setAutoFilterByInstance] = useState(true);
+  const [hideInstalledMods, setHideInstalledMods] = useState(false);
   const [query, setQuery] = useState(globalSearchQuery);
 
   // Modrinth-style Facet Filters
@@ -621,13 +622,35 @@ export const ContentBrowserPage: React.FC = () => {
     setPageIndex(0);
   };
 
-  const isItemInstalled = (item: ContentItem): boolean => {
-    if (item.project_type === 'modpack') return false;
-    const slugLower = item.slug.toLowerCase();
-    return installedMods.some((m) =>
-      m.file_name.toLowerCase().includes(slugLower),
-    );
-  };
+  const isItemInstalled = useCallback(
+    (item: ContentItem): boolean => {
+      if (item.project_type === 'modpack') return false;
+      const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+      const slugLower = item.slug.toLowerCase();
+      const slugNorm = norm(item.slug);
+      const titleNorm = norm(item.title);
+      return installedMods.some((m) => {
+        if (slugLower.length >= 2 && m.file_name.toLowerCase().includes(slugLower)) {
+          return true;
+        }
+        if (m.mod_id && slugNorm.length >= 2 && norm(m.mod_id) === slugNorm) {
+          return true;
+        }
+        if (m.display_name && titleNorm.length >= 3 && norm(m.display_name) === titleNorm) {
+          return true;
+        }
+        return false;
+      });
+    },
+    [installedMods],
+  );
+
+  const visibleResults = useMemo(() => {
+    if (!hideInstalledMods || category !== 'mod' || !targetInstance) return results;
+    return results.filter((item) => !isItemInstalled(item));
+  }, [hideInstalledMods, category, targetInstance, results, isItemInstalled]);
+
+  const hiddenInstalledCount = results.length - visibleResults.length;
 
   const resolvePreferredLoader = (raw?: string): ModLoaderType | null => {
     switch (raw?.toLowerCase()) {
@@ -1009,6 +1032,16 @@ export const ContentBrowserPage: React.FC = () => {
                   : 'Sync to Instance'
               }
             />
+
+            {category === 'mod' && targetInstance && (
+              <UiverseToggle
+                checked={hideInstalledMods}
+                onChange={setHideInstalledMods}
+                label={
+                  language === 'vi' ? 'Ẩn mod đã cài' : 'Hide installed'
+                }
+              />
+            )}
 
             <div className="flex items-center gap-1.5">
               {(['Modrinth', 'CurseForge'] as const).map((src) => (
@@ -1552,9 +1585,35 @@ export const ContentBrowserPage: React.FC = () => {
                 <UiverseCard key={idx} padding="md" className="h-44 animate-pulse" />
               ))}
             </div>
-          ) : results.length > 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {results.map((item) => {
+          ) : visibleResults.length > 0 ? (
+            <>
+              {hiddenInstalledCount > 0 && (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-xs border"
+                  style={{
+                    background: 'var(--ui-bg-elevated)',
+                    borderColor: 'var(--ui-border-color)',
+                    borderRadius: 'var(--ui-radius-control)',
+                    color: 'var(--ui-text-secondary)',
+                  }}
+                >
+                  <span>
+                    {language === 'vi'
+                      ? `Đã ẩn ${hiddenInstalledCount} mod đã cài trong "${targetInstance?.name}"`
+                      : `Hidden ${hiddenInstalledCount} installed mod(s) in "${targetInstance?.name}"`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setHideInstalledMods(false)}
+                    className="font-mono-tech hover:underline"
+                    style={{ color: 'var(--ui-accent)' }}
+                  >
+                    {language === 'vi' ? 'Hiện lại' : 'Show all'}
+                  </button>
+                </div>
+              )}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {visibleResults.map((item) => {
                 const installed = isItemInstalled(item);
                 const envLabel = formatEnvBadge(
                   item.client_side,
@@ -1780,7 +1839,8 @@ export const ContentBrowserPage: React.FC = () => {
                   </UiverseCard>
                 );
               })}
-            </div>
+              </div>
+            </>
           ) : (
             <UiverseCard padding="lg" className="text-center py-12">
               <Package
@@ -1788,21 +1848,37 @@ export const ContentBrowserPage: React.FC = () => {
                 style={{ color: 'var(--ui-text-muted)' }}
               />
               <p className="text-sm font-medium">
-                {language === 'vi'
-                  ? 'Không tìm thấy nội dung phù hợp với bộ lọc hiện tại.'
-                  : 'No matching content items found for the current filters.'}
+                {hiddenInstalledCount > 0
+                  ? language === 'vi'
+                    ? `Tất cả ${hiddenInstalledCount} mod trên trang này đã được cài trong "${targetInstance?.name}".`
+                    : `All ${hiddenInstalledCount} mod(s) on this page are already installed in "${targetInstance?.name}".`
+                  : language === 'vi'
+                    ? 'Không tìm thấy nội dung phù hợp với bộ lọc hiện tại.'
+                    : 'No matching content items found for the current filters.'}
               </p>
-              {hasActiveFilters && (
+              {hiddenInstalledCount > 0 ? (
                 <div className="mt-3">
                   <TactileButton
                     variant="secondary"
                     size="sm"
-                    onClick={clearAllFilters}
-                    icon={<RotateCcw className="h-3.5 w-3.5" />}
+                    onClick={() => setHideInstalledMods(false)}
                   >
-                    {language === 'vi' ? 'Xóa toàn bộ bộ lọc' : 'Clear all filters'}
+                    {language === 'vi' ? 'Hiện mod đã cài' : 'Show installed mods'}
                   </TactileButton>
                 </div>
+              ) : (
+                hasActiveFilters && (
+                  <div className="mt-3">
+                    <TactileButton
+                      variant="secondary"
+                      size="sm"
+                      onClick={clearAllFilters}
+                      icon={<RotateCcw className="h-3.5 w-3.5" />}
+                    >
+                      {language === 'vi' ? 'Xóa toàn bộ bộ lọc' : 'Clear all filters'}
+                    </TactileButton>
+                  </div>
+                )
               )}
             </UiverseCard>
           )}

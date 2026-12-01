@@ -1512,6 +1512,8 @@ async fn update_instance(
     name: Option<String>,
     ram_mb: Option<u32>,
     jvm_preset: Option<JvmPreset>,
+    loader: Option<ModLoaderType>,
+    loader_version: Option<String>,
     java_path: Option<String>,
     custom_jvm_args: Option<Vec<String>>,
     resolution_width: Option<u32>,
@@ -1532,6 +1534,19 @@ async fn update_instance(
         }
         if let Some(preset) = jvm_preset {
             target.jvm_preset = preset;
+        }
+        if let Some(ldr) = loader {
+            target.loader = ldr;
+            if matches!(target.loader, ModLoaderType::Vanilla) {
+                target.loader_version = None;
+            }
+        }
+        if let Some(lv) = loader_version {
+            target.loader_version = if matches!(target.loader, ModLoaderType::Vanilla) || lv.trim().is_empty() {
+                None
+            } else {
+                Some(lv.trim().to_string())
+            };
         }
         if let Some(jp) = java_path {
             target.java_path = if jp.trim().is_empty() { None } else { Some(jp.trim().to_string()) };
