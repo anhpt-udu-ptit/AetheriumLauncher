@@ -267,6 +267,20 @@ fn has_cape_for_uuid(data_root: &Path, uuid_nodash: &str, account: Option<&Accou
         .is_some_and(|u| !u.trim().is_empty())
 }
 
+fn strip_hash_suffix(id: &str) -> &str {
+    if let Some((prefix, suffix)) = id.rsplit_once('_') {
+        if suffix.len() == 8 && suffix.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return prefix;
+        }
+    }
+    id
+}
+
+fn short_sha1_hex(bytes: &[u8]) -> String {
+    let digest = Sha1::digest(bytes);
+    hex::encode(&digest[..4])
+}
+
 fn build_signed_profile_json(
     ctx: &SkinServerContext,
     uuid_nodash: &str,
@@ -274,11 +288,20 @@ fn build_signed_profile_json(
     skin_variant: &SkinVariant,
     include_cape: bool,
 ) -> AppResult<Vec<u8>> {
-    let skin_url = format!("http://127.0.0.1:{}/textures/{}", ctx.port, uuid_nodash);
+    let skin_bytes = resolve_texture_bytes_with_cache(&ctx.data_root, ctx.accounts.as_ref(), uuid_nodash);
+    let skin_hash = short_sha1_hex(&skin_bytes);
+    let skin_url = format!(
+        "http://127.0.0.1:{}/textures/{}_{}",
+        ctx.port, uuid_nodash, skin_hash
+    );
     let cape_url_owned = if include_cape {
+        let cape_id = format!("{}_cape", uuid_nodash);
+        let cape_bytes =
+            resolve_texture_bytes_with_cache(&ctx.data_root, ctx.accounts.as_ref(), &cape_id);
+        let cape_hash = short_sha1_hex(&cape_bytes);
         Some(format!(
-            "http://127.0.0.1:{}/textures/{}_cape",
-            ctx.port, uuid_nodash
+            "http://127.0.0.1:{}/textures/{}_cape_{}",
+            ctx.port, uuid_nodash, cape_hash
         ))
     } else {
         None
@@ -558,7 +581,8 @@ fn resolve_texture_bytes_with_cache(
     texture_id: &str,
 ) -> Vec<u8> {
     let stripped = texture_id.strip_suffix(".png").unwrap_or(texture_id);
-    let safe_id: String = stripped
+    let base_id = strip_hash_suffix(stripped);
+    let safe_id: String = base_id
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
         .collect();
@@ -729,6 +753,71 @@ fn handle_request(ctx: &SkinServerContext, mut request: tiny_http::Request) {
             respond_bytes(request, 200, "image/png", png_bytes);
             return;
         }
+
+        // 6. GET /api/users/profiles/minecraft/<username> & /minecraftservices/minecraft/profile/lookup/name/<username>
+        let lookup_name = path
+            .strip_prefix("/api/users/profiles/minecraft/")
+            .or_else(|| path.strip_prefix("/minecraftservices/minecraft/profile/lookup/name/"));
+        if let Some(raw_name) = lookup_name {
+            let clean_name: String = url_decode_simple(raw_name)
+                .trim()
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(64)
+                .collect();
+            if clean_name.is_empty() {
+                respond_empty(request, 404);
+                return;
+            }
+            let (uuid_nodash, display_name) =
+                match find_account_by_username(&ctx.data_root, ctx.accounts.as_ref(), &clean_name)
+                {
+                    Some(acc) => (normalize_uuid(&acc.uuid), acc.username),
+                    None => (normalize_uuid(&generate_offline_uuid(&clean_name)), clean_name),
+                };
+            let body = serde_json::to_vec(&serde_json::json!({
+                "id": uuid_nodash,
+                "name": display_name,
+            }))
+            .unwrap_or_default();
+            respond_bytes(request, 200, "application/json", body);
+            return;
+        }
+    }
+
+    // 7. POST /api/profiles/minecraft & /minecraftservices/minecraft/profile/lookup/bulk/byname
+    if *request.method() == Method::Post
+        && (path == "/api/profiles/minecraft"
+            || path == "/minecraftservices/minecraft/profile/lookup/bulk/byname")
+    {
+        let mut raw_body = Vec::new();
+        let _ = request.as_reader().take(64 * 1024).read_to_end(&mut raw_body);
+        let names = serde_json::from_slice::<Vec<String>>(&raw_body).unwrap_or_default();
+        let mut profiles = Vec::new();
+        for raw_name in names.into_iter().take(64) {
+            let clean_name: String = raw_name
+                .trim()
+                .chars()
+                .filter(|c| !c.is_control())
+                .take(64)
+                .collect();
+            if clean_name.is_empty() {
+                continue;
+            }
+            let (uuid_nodash, display_name) =
+                match find_account_by_username(&ctx.data_root, ctx.accounts.as_ref(), &clean_name)
+                {
+                    Some(acc) => (normalize_uuid(&acc.uuid), acc.username),
+                    None => (normalize_uuid(&generate_offline_uuid(&clean_name)), clean_name),
+                };
+            profiles.push(serde_json::json!({
+                "id": uuid_nodash,
+                "name": display_name,
+            }));
+        }
+        let body = serde_json::to_vec(&profiles).unwrap_or_default();
+        respond_bytes(request, 200, "application/json", body);
+        return;
     }
 
     respond_empty(request, 404);
@@ -1160,7 +1249,24 @@ mod tests {
         assert!(!tex_b64.is_empty());
         assert!(!sig_b64.is_empty());
 
-        // 4. GET /textures/<id> fallback 64x64 PNG
+        // 4. GET /textures/<id> and hashed texture URL from profile
+        let tex_url = serde_json::from_slice::<serde_json::Value>(
+            &STANDARD.decode(tex_b64).expect("decode textures base64"),
+        )
+        .expect("textures json")["textures"]["SKIN"]["url"]
+            .as_str()
+            .expect("skin url")
+            .to_string();
+        let hashed_png_bytes = client
+            .get(&tex_url)
+            .send()
+            .await
+            .expect("GET hashed texture")
+            .bytes()
+            .await
+            .expect("hashed png bytes");
+        assert!(hashed_png_bytes.starts_with(&PNG_MAGIC));
+
         let png_bytes = client
             .get(format!(
                 "{}/textures/8667ba71b85a4004af54457a9734eed7",
@@ -1173,6 +1279,28 @@ mod tests {
             .await
             .expect("png bytes");
         assert!(png_bytes.starts_with(&PNG_MAGIC));
+
+        // 5. GET /api/users/profiles/minecraft/<username> and POST /api/profiles/minecraft
+        let lookup_res = client
+            .get(format!("{}/api/users/profiles/minecraft/Steve", base))
+            .send()
+            .await
+            .expect("GET username lookup");
+        assert_eq!(lookup_res.status().as_u16(), 200);
+        let lookup_json: serde_json::Value = lookup_res.json().await.expect("lookup json");
+        assert_eq!(lookup_json["name"].as_str(), Some("Steve"));
+        assert!(!lookup_json["id"].as_str().unwrap_or("").is_empty());
+
+        let bulk_res = client
+            .post(format!("{}/api/profiles/minecraft", base))
+            .json(&vec!["Steve"])
+            .send()
+            .await
+            .expect("POST bulk lookup");
+        assert_eq!(bulk_res.status().as_u16(), 200);
+        let bulk_json: serde_json::Value = bulk_res.json().await.expect("bulk json");
+        assert_eq!(bulk_json.as_array().map(|a| a.len()), Some(1));
+        assert_eq!(bulk_json[0]["name"].as_str(), Some("Steve"));
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

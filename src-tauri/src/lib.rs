@@ -120,6 +120,12 @@ fn upsert_account(state: &AppState, profile: AccountProfile) -> AppResult<Accoun
             let kept_id = existing.id.clone();
             let mut updated = profile.clone();
             updated.id = kept_id;
+            if updated.skin_url.is_none() {
+                updated.skin_url = existing.skin_url.clone();
+            }
+            if updated.cape_url.is_none() {
+                updated.cape_url = existing.cape_url.clone();
+            }
             *existing = updated.clone();
             *state.active_account_id.lock().unwrap() = Some(existing.id.clone());
             drop(accounts);
@@ -131,6 +137,52 @@ fn upsert_account(state: &AppState, profile: AccountProfile) -> AppResult<Accoun
     *state.active_account_id.lock().unwrap() = Some(profile.id.clone());
     state.save_all()?;
     Ok(profile)
+}
+
+fn hydrate_account_skin_fields(data_root: &std::path::Path, acc: &mut AccountProfile) {
+    use base64::Engine as _;
+    const PNG_MAGIC: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+    if let Some(ref raw) = acc.skin_url {
+        let norm = crate::services::auth::microsoft::normalize_mojang_texture_url(raw);
+        if norm != *raw {
+            acc.skin_url = Some(norm);
+        }
+    }
+    if let Some(ref raw) = acc.cape_url {
+        let norm = crate::services::auth::microsoft::normalize_mojang_texture_url(raw);
+        if norm != *raw {
+            acc.cape_url = Some(norm);
+        }
+    }
+
+    let norm_uuid = crate::services::auth::offline::normalize_uuid(&acc.uuid);
+    if norm_uuid.is_empty() {
+        return;
+    }
+    let skins_dir = data_root.join("shared").join("skins");
+    if acc.skin_url.as_deref().map(str::trim).unwrap_or("").is_empty() {
+        let skin_path = skins_dir.join(format!("{}.png", norm_uuid));
+        if let Ok(bytes) = std::fs::read(&skin_path) {
+            if bytes.starts_with(&PNG_MAGIC) {
+                acc.skin_url = Some(format!(
+                    "data:image/png;base64,{}",
+                    base64::engine::general_purpose::STANDARD.encode(&bytes)
+                ));
+            }
+        }
+    }
+    if acc.cape_url.as_deref().map(str::trim).unwrap_or("").is_empty() {
+        let cape_path = skins_dir.join(format!("{}_cape.png", norm_uuid));
+        if let Ok(bytes) = std::fs::read(&cape_path) {
+            if bytes.starts_with(&PNG_MAGIC) {
+                acc.cape_url = Some(format!(
+                    "data:image/png;base64,{}",
+                    base64::engine::general_purpose::STANDARD.encode(&bytes)
+                ));
+            }
+        }
+    }
 }
 
 #[tauri::command]
@@ -166,13 +218,18 @@ async fn update_settings(
 
 #[tauri::command]
 async fn list_accounts(state: State<'_, AppState>) -> AppResult<Vec<AccountProfile>> {
+    let data_root = state.data_root();
     let active_id = state.active_account_id.lock().unwrap().clone();
     let mut accounts: Vec<AccountProfile> = state
         .accounts
         .lock()
         .unwrap()
         .iter()
-        .map(AccountProfile::redacted_for_ipc)
+        .map(|acc| {
+            let mut safe = acc.redacted_for_ipc();
+            hydrate_account_skin_fields(&data_root, &mut safe);
+            safe
+        })
         .collect();
     if let Some(active) = active_id {
         if let Some(pos) = accounts.iter().position(|a| a.id == active) {
@@ -295,14 +352,22 @@ async fn update_account_skin(
     is_cape: bool,
     skin_variant: Option<SkinVariant>,
 ) -> AppResult<AccountProfile> {
-    let data_root = state.data_root();
-    let account_uuid = {
+    use base64::Engine as _;
+    let (data_root, ms_client_id, target_snapshot) = {
         let accounts = state.accounts.lock().unwrap();
-        accounts
+        let acc = accounts
             .iter()
             .find(|a| a.id == account_id)
-            .map(|a| a.uuid.clone())
-            .ok_or_else(|| AppError::from(format!("Account '{}' not found", account_id)))?
+            .cloned()
+            .ok_or_else(|| AppError::from(format!("Account '{}' not found", account_id)))?;
+        let cid = state
+            .settings
+            .lock()
+            .unwrap()
+            .microsoft_client_id
+            .clone()
+            .filter(|s| !s.trim().is_empty());
+        (state.data_root(), cid, acc)
     };
 
     let data_url = if png_base64.trim().is_empty() {
@@ -314,12 +379,65 @@ async fn update_account_skin(
         Some(
             crate::services::auth::local_skin_server::save_custom_skin_base64(
                 &data_root,
-                &account_uuid,
+                &target_snapshot.uuid,
                 &png_base64,
                 is_cape,
             )?,
         )
     };
+
+    // For Microsoft accounts, also sync custom skin uploads (non-cape) to Mojang Services so it applies in-game.
+    let mut refreshed_tokens: Option<(String, Option<String>, Option<i64>)> = None;
+    if !is_cape && target_snapshot.account_type == AccountType::Microsoft {
+        let effective_variant = skin_variant
+            .clone()
+            .unwrap_or_else(|| target_snapshot.skin_variant.clone());
+        let upload_b64_source = data_url
+            .as_deref()
+            .or(target_snapshot.skin_url.as_deref())
+            .filter(|s| s.starts_with("data:"));
+        let raw_png_bytes = upload_b64_source
+            .and_then(|s| s.split_once("base64,").map(|(_, b)| b))
+            .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
+            .or_else(|| {
+                let norm = crate::services::auth::offline::normalize_uuid(&target_snapshot.uuid);
+                std::fs::read(data_root.join("shared").join("skins").join(format!("{}.png", norm)))
+                    .ok()
+            });
+
+        if let Some(png_bytes) = raw_png_bytes {
+            let now_ts = chrono::Utc::now().timestamp();
+            let needs_refresh = target_snapshot
+                .expires_at
+                .map(|exp| exp <= now_ts + 300)
+                .unwrap_or(false);
+            let mut active_token = target_snapshot.access_token.clone();
+            if needs_refresh && target_snapshot.refresh_token.is_some() {
+                if let Ok(refreshed) = crate::services::auth::microsoft::refresh_microsoft_account(
+                    ms_client_id.as_deref(),
+                    &target_snapshot,
+                )
+                .await
+                {
+                    active_token = refreshed.access_token.clone();
+                    refreshed_tokens = Some((
+                        refreshed.access_token,
+                        refreshed.refresh_token,
+                        refreshed.expires_at,
+                    ));
+                }
+            }
+            if let Err(err) = crate::services::auth::microsoft::upload_microsoft_skin(
+                &active_token,
+                &png_bytes,
+                &effective_variant,
+            )
+            .await
+            {
+                eprintln!("[Auth/WARN] Could not sync skin to Microsoft/Mojang Services: {}", err);
+            }
+        }
+    }
 
     let updated = {
         let mut accounts = state.accounts.lock().unwrap();
@@ -327,6 +445,11 @@ async fn update_account_skin(
             .iter_mut()
             .find(|a| a.id == account_id)
             .ok_or_else(|| AppError::from(format!("Account '{}' not found", account_id)))?;
+        if let Some((access_token, refresh_token, expires_at)) = refreshed_tokens {
+            target.access_token = access_token;
+            target.refresh_token = refresh_token;
+            target.expires_at = expires_at;
+        }
         if let Some(url) = data_url {
             if is_cape {
                 target.cape_url = Some(url);
@@ -351,14 +474,22 @@ async fn clone_mojang_skin(
     account_id: String,
     mojang_username: String,
 ) -> AppResult<AccountProfile> {
-    let data_root = state.data_root();
-    let account_uuid = {
+    use base64::Engine as _;
+    let (data_root, ms_client_id, target_snapshot) = {
         let accounts = state.accounts.lock().unwrap();
-        accounts
+        let acc = accounts
             .iter()
             .find(|a| a.id == account_id)
-            .map(|a| a.uuid.clone())
-            .ok_or_else(|| AppError::from(format!("Account '{}' not found", account_id)))?
+            .cloned()
+            .ok_or_else(|| AppError::from(format!("Account '{}' not found", account_id)))?;
+        let cid = state
+            .settings
+            .lock()
+            .unwrap()
+            .microsoft_client_id
+            .clone()
+            .filter(|s| !s.trim().is_empty());
+        (state.data_root(), cid, acc)
     };
 
     let (skin_url, cape_url, variant) =
@@ -371,7 +502,7 @@ async fn clone_mojang_skin(
     if let Some(ref skin_b64) = skin_url {
         let _ = crate::services::auth::local_skin_server::save_custom_skin_base64(
             &data_root,
-            &account_uuid,
+            &target_snapshot.uuid,
             skin_b64,
             false,
         );
@@ -379,10 +510,50 @@ async fn clone_mojang_skin(
     if let Some(ref cape_b64) = cape_url {
         let _ = crate::services::auth::local_skin_server::save_custom_skin_base64(
             &data_root,
-            &account_uuid,
+            &target_snapshot.uuid,
             cape_b64,
             true,
         );
+    }
+
+    let mut refreshed_tokens: Option<(String, Option<String>, Option<i64>)> = None;
+    if target_snapshot.account_type == AccountType::Microsoft {
+        if let Some(raw_png_bytes) = skin_url
+            .as_deref()
+            .and_then(|s| s.split_once("base64,").map(|(_, b)| b))
+            .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
+        {
+            let now_ts = chrono::Utc::now().timestamp();
+            let needs_refresh = target_snapshot
+                .expires_at
+                .map(|exp| exp <= now_ts + 300)
+                .unwrap_or(false);
+            let mut active_token = target_snapshot.access_token.clone();
+            if needs_refresh && target_snapshot.refresh_token.is_some() {
+                if let Ok(refreshed) = crate::services::auth::microsoft::refresh_microsoft_account(
+                    ms_client_id.as_deref(),
+                    &target_snapshot,
+                )
+                .await
+                {
+                    active_token = refreshed.access_token.clone();
+                    refreshed_tokens = Some((
+                        refreshed.access_token,
+                        refreshed.refresh_token,
+                        refreshed.expires_at,
+                    ));
+                }
+            }
+            if let Err(err) = crate::services::auth::microsoft::upload_microsoft_skin(
+                &active_token,
+                &raw_png_bytes,
+                &variant,
+            )
+            .await
+            {
+                eprintln!("[Auth/WARN] Could not sync cloned skin to Microsoft/Mojang Services: {}", err);
+            }
+        }
     }
 
     let updated = {
@@ -391,6 +562,11 @@ async fn clone_mojang_skin(
             .iter_mut()
             .find(|a| a.id == account_id)
             .ok_or_else(|| AppError::from(format!("Account '{}' not found", account_id)))?;
+        if let Some((access_token, refresh_token, expires_at)) = refreshed_tokens {
+            target.access_token = access_token;
+            target.refresh_token = refresh_token;
+            target.expires_at = expires_at;
+        }
         if skin_url.is_some() {
             target.skin_url = skin_url;
         }
@@ -655,13 +831,24 @@ async fn launch_instance(
                 .map(|exp| exp <= now_ts + 300)
                 .unwrap_or(false);
             if needs_refresh && account.refresh_token.is_some() {
-                if let Ok(refreshed) = crate::services::auth::microsoft::refresh_microsoft_account(
+                match crate::services::auth::microsoft::refresh_microsoft_account(
                     ms_client_id.as_deref(),
                     &account,
                 )
                 .await
                 {
-                    account = upsert_account(&state, refreshed).unwrap_or(account);
+                    Ok(refreshed) => {
+                        account = upsert_account(&state, refreshed).unwrap_or(account);
+                    }
+                    Err(err) => {
+                        let _ = app.emit(
+                            "game-log",
+                            format!(
+                                "[Auth/WARN] Không thể làm mới token Microsoft ({}); nếu mất skin hoặc lỗi xác thực hãy đăng nhập lại.",
+                                err
+                            ),
+                        );
+                    }
                 }
             }
         }

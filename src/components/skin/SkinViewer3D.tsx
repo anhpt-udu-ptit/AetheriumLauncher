@@ -306,6 +306,25 @@ function hasWebGLSupport(): boolean {
   }
 }
 
+function normalizeTextureUrl(url?: string): string | undefined {
+  if (!url) return undefined;
+  const trimmed = url.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith('http://')) {
+    try {
+      const parsed = new URL(trimmed);
+      const host = parsed.hostname.toLowerCase();
+      if (host === 'textures.minecraft.net' || host.endsWith('.minecraft.net')) {
+        parsed.protocol = 'https:';
+        return parsed.toString();
+      }
+    } catch {
+      // keep raw value if URL parsing fails
+    }
+  }
+  return trimmed;
+}
+
 export const SkinViewer3D: React.FC<SkinViewer3DProps> = ({
   skinUrl,
   capeUrl,
@@ -321,13 +340,16 @@ export const SkinViewer3D: React.FC<SkinViewer3DProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewerRef = useRef<SkinViewer | null>(null);
   const [webglUnavailable, setWebglUnavailable] = useState(false);
+  const [viewerReady, setViewerReady] = useState(0);
   const [texDims, setTexDims] = useState<{ w: number; h: number } | null>(null);
 
   const defaultSkin = useMemo(
     () => createDefaultSteveSkinDataUrl(variant),
     [variant],
   );
-  const effectiveSkinUrl = skinUrl || defaultSkin;
+  const normalizedSkinUrl = useMemo(() => normalizeTextureUrl(skinUrl), [skinUrl]);
+  const normalizedCapeUrl = useMemo(() => normalizeTextureUrl(capeUrl), [capeUrl]);
+  const effectiveSkinUrl = normalizedSkinUrl || defaultSkin;
 
   useEffect(() => {
     setTexDims(null);
@@ -370,6 +392,7 @@ export const SkinViewer3D: React.FC<SkinViewer3DProps> = ({
       viewer.playerObject.skin.setOuterLayerVisible(showOuterLayer);
 
       viewerRef.current = viewer;
+      setViewerReady((n) => n + 1);
       setWebglUnavailable(false);
     } catch {
       setWebglUnavailable(true);
@@ -431,16 +454,16 @@ export const SkinViewer3D: React.FC<SkinViewer3DProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [effectiveSkinUrl, variant, defaultSkin, showOuterLayer]);
+  }, [effectiveSkinUrl, variant, defaultSkin, showOuterLayer, viewerReady]);
 
   useEffect(() => {
     const viewer = viewerRef.current;
     if (!viewer || viewer.disposed) return;
 
     let cancelled = false;
-    if (capeUrl) {
+    if (normalizedCapeUrl) {
       Promise.resolve(
-        viewer.loadCape(capeUrl, { backEquipment: 'cape' }),
+        viewer.loadCape(normalizedCapeUrl, { backEquipment: 'cape' }),
       ).catch(() => {
         if (!cancelled && !viewer.disposed) {
           viewer.resetCape();
@@ -453,7 +476,7 @@ export const SkinViewer3D: React.FC<SkinViewer3DProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [capeUrl]);
+  }, [normalizedCapeUrl, viewerReady]);
 
   useEffect(() => {
     const viewer = viewerRef.current;

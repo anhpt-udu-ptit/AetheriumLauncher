@@ -187,18 +187,37 @@ fn sanitize_texture_url(raw: &str) -> Option<String> {
     if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
         return None;
     }
-    let parsed = reqwest::Url::parse(trimmed).ok()?;
+    let mut parsed = reqwest::Url::parse(trimmed).ok()?;
     if !matches!(parsed.scheme(), "https" | "http") {
         return None;
     }
-    let host = parsed.host_str()?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
     let clean_host = host.trim_start_matches('[').trim_end_matches(']');
     if let Ok(ip) = clean_host.parse::<IpAddr>() {
         if is_disallowed_ip(ip, true) {
             return None;
         }
     }
+    if parsed.scheme() == "http"
+        && (host == "textures.minecraft.net" || host.ends_with(".minecraft.net"))
+    {
+        let _ = parsed.set_scheme("https");
+    }
     Some(parsed.as_str().to_string())
+}
+
+async fn download_png_as_data_url(client: &reqwest::Client, url: &str) -> String {
+    const PNG_MAGIC: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    if let Ok(resp) = client.get(url).send().await {
+        if resp.status().is_success() {
+            if let Ok(bytes) = resp.bytes().await {
+                if bytes.len() <= 4 * 1024 * 1024 && bytes.starts_with(&PNG_MAGIC) {
+                    return format!("data:image/png;base64,{}", STANDARD.encode(&bytes));
+                }
+            }
+        }
+    }
+    url.to_string()
 }
 
 /// Resolves the Authlib Injector root URL (following `X-Authlib-Injector-API-Location` if advertised).
@@ -257,7 +276,7 @@ async fn fetch_yggdrasil_textures(
             if let Ok(decoded) = STANDARD.decode(prop.value.trim()) {
                 if let Ok(val) = serde_json::from_slice::<serde_json::Value>(&decoded) {
                     let skin_obj = val.get("textures").and_then(|t| t.get("SKIN"));
-                    let skin_url = skin_obj
+                    let raw_skin_url = skin_obj
                         .and_then(|s| s.get("url"))
                         .and_then(|u| u.as_str())
                         .and_then(sanitize_texture_url);
@@ -266,12 +285,20 @@ async fn fetch_yggdrasil_textures(
                         .and_then(|m| m.get("model"))
                         .and_then(|v| v.as_str())
                         == Some("slim");
-                    let cape_url = val
+                    let raw_cape_url = val
                         .get("textures")
                         .and_then(|t| t.get("CAPE"))
                         .and_then(|c| c.get("url"))
                         .and_then(|u| u.as_str())
                         .and_then(sanitize_texture_url);
+                    let skin_url = match raw_skin_url {
+                        Some(u) => Some(download_png_as_data_url(client, &u).await),
+                        None => None,
+                    };
+                    let cape_url = match raw_cape_url {
+                        Some(u) => Some(download_png_as_data_url(client, &u).await),
+                        None => None,
+                    };
                     return (
                         skin_url,
                         cape_url,

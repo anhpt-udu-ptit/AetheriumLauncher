@@ -166,6 +166,42 @@ pub async fn request_device_code(client_id: Option<&str>) -> AppResult<DeviceCod
     })
 }
 
+const PNG_MAGIC: [u8; 8] = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+pub(crate) fn normalize_mojang_texture_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if let Ok(mut parsed) = reqwest::Url::parse(trimmed) {
+        if parsed.scheme() == "http" {
+            if let Some(host) = parsed.host_str() {
+                let h = host.to_ascii_lowercase();
+                if h == "textures.minecraft.net" || h.ends_with(".minecraft.net") {
+                    let _ = parsed.set_scheme("https");
+                    return parsed.to_string();
+                }
+            }
+        }
+    }
+    trimmed.to_string()
+}
+
+async fn fetch_texture_as_data_url(client: &reqwest::Client, raw_url: &str) -> String {
+    use base64::Engine as _;
+    let normalized = normalize_mojang_texture_url(raw_url);
+    if let Ok(resp) = client.get(&normalized).send().await {
+        if resp.status().is_success() {
+            if let Ok(bytes) = resp.bytes().await {
+                if bytes.len() <= 4 * 1024 * 1024 && bytes.starts_with(&PNG_MAGIC) {
+                    return format!(
+                        "data:image/png;base64,{}",
+                        base64::engine::general_purpose::STANDARD.encode(&bytes)
+                    );
+                }
+            }
+        }
+    }
+    normalized
+}
+
 /// Exchanges a Microsoft OAuth access token through Xbox Live -> XSTS -> Minecraft Services -> Profile.
 async fn complete_auth_from_ms_tokens(
     client: &reqwest::Client,
@@ -301,7 +337,10 @@ async fn complete_auth_from_ms_tokens(
             .or_else(|| skins.first())
     });
 
-    let skin_url = active_skin.map(|s| s.url.clone());
+    let skin_url = match active_skin {
+        Some(s) => Some(fetch_texture_as_data_url(client, &s.url).await),
+        None => None,
+    };
     let skin_variant = match active_skin
         .and_then(|s| s.variant.as_deref())
         .map(|v| v.to_ascii_uppercase())
@@ -311,12 +350,15 @@ async fn complete_auth_from_ms_tokens(
         _ => SkinVariant::Classic,
     };
 
-    let cape_url = profile.capes.as_ref().and_then(|capes| {
+    let active_cape = profile.capes.as_ref().and_then(|capes| {
         capes
             .iter()
             .find(|c| c.state.as_deref() == Some("ACTIVE"))
-            .map(|c| c.url.clone())
     });
+    let cape_url = match active_cape {
+        Some(c) => Some(fetch_texture_as_data_url(client, &c.url).await),
+        None => None,
+    };
 
     Ok(AccountProfile {
         id: existing_profile_id.unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
@@ -452,4 +494,74 @@ pub async fn refresh_microsoft_account(
         Some(profile.id.clone()),
     )
     .await
+}
+
+/// Uploads a custom skin PNG to Minecraft Services for a Microsoft account so it also applies in-game.
+pub async fn upload_microsoft_skin(
+    access_token: &str,
+    png_bytes: &[u8],
+    variant: &SkinVariant,
+) -> AppResult<()> {
+    let token = access_token.trim();
+    if token.is_empty() || token == "0" {
+        return Err(AppError::from("Microsoft access token is missing; please re-login."));
+    }
+    if png_bytes.len() > 4 * 1024 * 1024 || !png_bytes.starts_with(&PNG_MAGIC) {
+        return Err(AppError::from("Invalid PNG bytes for Microsoft skin upload."));
+    }
+
+    let variant_str = match variant {
+        SkinVariant::Slim => "slim",
+        SkinVariant::Classic => "classic",
+    };
+
+    let part = reqwest::multipart::Part::bytes(png_bytes.to_vec())
+        .file_name("skin.png")
+        .mime_str("image/png")
+        .map_err(|e| AppError::from(format!("Invalid multipart mime type: {}", e)))?;
+
+    let form = reqwest::multipart::Form::new()
+        .text("variant", variant_str)
+        .part("file", part);
+
+    let client = build_client()?;
+    let resp = client
+        .post("https://api.minecraftservices.com/minecraft/profile/skins")
+        .bearer_auth(token)
+        .multipart(form)
+        .send()
+        .await?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let err_body = resp.text().await.unwrap_or_default();
+        return Err(AppError::from(format!(
+            "Minecraft Services skin upload failed (HTTP {}): {}",
+            status.as_u16(),
+            err_body
+        )));
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_normalize_mojang_texture_url_upgrades_http_to_https() {
+        assert_eq!(
+            normalize_mojang_texture_url("http://textures.minecraft.net/texture/abc123"),
+            "https://textures.minecraft.net/texture/abc123"
+        );
+        assert_eq!(
+            normalize_mojang_texture_url("https://textures.minecraft.net/texture/abc123"),
+            "https://textures.minecraft.net/texture/abc123"
+        );
+        assert_eq!(
+            normalize_mojang_texture_url("data:image/png;base64,AAA"),
+            "data:image/png;base64,AAA"
+        );
+    }
 }
