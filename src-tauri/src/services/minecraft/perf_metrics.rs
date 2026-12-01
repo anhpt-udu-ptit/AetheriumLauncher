@@ -14,6 +14,54 @@ pub struct PerfComparisonSummary {
     pub baseline: Option<LaunchSessionMetrics>,
     pub launcher_ram_saved_mb: Option<i64>,
     pub prepare_ms_delta: Option<i64>,
+    #[serde(default)]
+    pub gc_pause_delta_ms: Option<f64>,
+    #[serde(default)]
+    pub bottleneck_code: String,
+    #[serde(default)]
+    pub bottleneck_vi: String,
+    #[serde(default)]
+    pub bottleneck_en: String,
+}
+
+fn diagnose_bottleneck(latest: Option<&LaunchSessionMetrics>) -> (String, String, String) {
+    let Some(m) = latest else {
+        return (
+            "insufficient_data".to_string(),
+            "Chưa có dữ liệu phiên chơi để chẩn đoán.".to_string(),
+            "Not enough session data to diagnose bottlenecks yet.".to_string(),
+        );
+    };
+
+    if m.gc_max_pause_ms.is_some_and(|p| p >= 50.0) || m.gc_pause_count >= 40 {
+        return (
+            "gc_stutter".to_string(),
+            "Nghẽn GC / Giật khựng RAM: Khuyên dùng Generational ZGC (Java 21+) hoặc PvP Low-Latency G1GC và tránh cấp dư thừa RAM.".to_string(),
+            "GC Stutter Bottleneck: Switch to Generational ZGC (Java 21+) or PvP Low-Latency G1GC and avoid excessive RAM allocation.".to_string(),
+        );
+    }
+
+    if m.ram_allocated_mb > 0 && m.game_ram_peak_mb >= (m.ram_allocated_mb as u64 * 92 / 100) {
+        return (
+            "ram_pressure".to_string(),
+            "Áp lực RAM cao (>=92% mức cấp): Nên tăng thêm 1–2 GB RAM cho Instance này.".to_string(),
+            "High RAM Pressure (>=92% allocated): Increase allocated RAM by 1–2 GB for this instance.".to_string(),
+        );
+    }
+
+    if m.prepare_ms >= 5000 {
+        return (
+            "slow_prepare".to_string(),
+            "Chuẩn bị khởi chạy chậm (>5s): Kiểm tra ổ đĩa / thư mục data_root trên SSD.".to_string(),
+            "Slow Launch Preparation (>5s): Move data_root to an SSD for faster startup.".to_string(),
+        );
+    }
+
+    (
+        "healthy".to_string(),
+        "Khung hình & GC ổn định (Không phát hiện nghẽn GC/RAM).".to_string(),
+        "Healthy frame pacing & GC pauses (no GC/RAM bottleneck detected).".to_string(),
+    )
 }
 
 fn metrics_path(instance_dir: &Path) -> std::path::PathBuf {
@@ -69,12 +117,26 @@ pub fn compute_perf_comparison(instance_dir: &Path) -> PerfComparisonSummary {
         _ => None,
     };
 
+    let gc_pause_delta_ms = match (&latest, &baseline) {
+        (Some(l), Some(b)) => match (l.gc_max_pause_ms, b.gc_max_pause_ms) {
+            (Some(lg), Some(bg)) => Some(lg - bg),
+            _ => None,
+        },
+        _ => None,
+    };
+
+    let (bottleneck_code, bottleneck_vi, bottleneck_en) = diagnose_bottleneck(latest.as_ref());
+
     PerfComparisonSummary {
         total_sessions,
         latest,
         baseline,
         launcher_ram_saved_mb,
         prepare_ms_delta,
+        gc_pause_delta_ms,
+        bottleneck_code,
+        bottleneck_vi,
+        bottleneck_en,
     }
 }
 
@@ -139,6 +201,8 @@ mod tests {
         assert_eq!(summary.total_sessions, MAX_METRICS_HISTORY);
         assert_eq!(summary.launcher_ram_saved_mb, Some(138));
         assert!(summary.prepare_ms_delta.unwrap_or(0) < 0);
+        assert_eq!(summary.bottleneck_code, "healthy");
+        assert_eq!(summary.gc_pause_delta_ms, Some(0.0));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

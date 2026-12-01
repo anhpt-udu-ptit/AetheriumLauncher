@@ -1,4 +1,6 @@
 use base64::{engine::general_purpose::STANDARD, Engine as _};
+use image::codecs::png::PngEncoder;
+use image::{ExtendedColorType, ImageEncoder};
 use rsa::pkcs8::{EncodePublicKey, LineEnding};
 use rsa::{Pkcs1v15Sign, RsaPrivateKey, RsaPublicKey};
 use serde::{Deserialize, Serialize};
@@ -6,7 +8,7 @@ use sha1::{Digest, Sha1};
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use tiny_http::{Header, Method, Response, Server, StatusCode};
 
 use crate::error::{AppError, AppResult};
@@ -64,6 +66,7 @@ struct SkinServerContext {
     port: u16,
     private_key: RsaPrivateKey,
     public_key_pem: String,
+    accounts: Option<Arc<Mutex<Vec<AccountProfile>>>>,
 }
 
 fn is_allowed_cors_origin(origin: &str) -> bool {
@@ -214,13 +217,37 @@ fn load_accounts_from_disk(data_root: &Path) -> Vec<AccountProfile> {
     }
 }
 
-fn find_account_by_uuid(data_root: &Path, uuid_nodash: &str) -> Option<AccountProfile> {
+fn find_account_by_uuid(
+    data_root: &Path,
+    accounts_cache: Option<&Arc<Mutex<Vec<AccountProfile>>>>,
+    uuid_nodash: &str,
+) -> Option<AccountProfile> {
+    if let Some(cache) = accounts_cache {
+        return cache
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|a| normalize_uuid(&a.uuid) == uuid_nodash)
+            .cloned();
+    }
     load_accounts_from_disk(data_root)
         .into_iter()
         .find(|a| normalize_uuid(&a.uuid) == uuid_nodash)
 }
 
-fn find_account_by_username(data_root: &Path, username: &str) -> Option<AccountProfile> {
+fn find_account_by_username(
+    data_root: &Path,
+    accounts_cache: Option<&Arc<Mutex<Vec<AccountProfile>>>>,
+    username: &str,
+) -> Option<AccountProfile> {
+    if let Some(cache) = accounts_cache {
+        return cache
+            .lock()
+            .unwrap()
+            .iter()
+            .find(|a| a.username.eq_ignore_ascii_case(username))
+            .cloned();
+    }
     load_accounts_from_disk(data_root)
         .into_iter()
         .find(|a| a.username.eq_ignore_ascii_case(username))
@@ -309,39 +336,6 @@ fn url_decode_simple(s: &str) -> String {
         i += 1;
     }
     String::from_utf8_lossy(&out).to_string()
-}
-
-fn crc32_ieee(data: &[u8]) -> u32 {
-    let mut crc: u32 = 0xFFFF_FFFF;
-    for &byte in data {
-        crc ^= byte as u32;
-        for _ in 0..8 {
-            let mask = (crc & 1).wrapping_neg();
-            crc = (crc >> 1) ^ (0xEDB8_8320 & mask);
-        }
-    }
-    !crc
-}
-
-fn adler32(data: &[u8]) -> u32 {
-    const MOD_ADLER: u32 = 65521;
-    let mut a: u32 = 1;
-    let mut b: u32 = 0;
-    for &byte in data {
-        a = (a + byte as u32) % MOD_ADLER;
-        b = (b + a) % MOD_ADLER;
-    }
-    (b << 16) | a
-}
-
-fn append_png_chunk(out: &mut Vec<u8>, chunk_type: &[u8; 4], data: &[u8]) {
-    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
-    out.extend_from_slice(chunk_type);
-    out.extend_from_slice(data);
-    let mut crc_input = Vec::with_capacity(4 + data.len());
-    crc_input.extend_from_slice(chunk_type);
-    crc_input.extend_from_slice(data);
-    out.extend_from_slice(&crc32_ieee(&crc_input).to_be_bytes());
 }
 
 /// Generates a valid 64x64 RGBA PNG default Steve-inspired skin fallback in pure Rust
@@ -533,38 +527,13 @@ pub fn generate_fallback_skin_png() -> Vec<u8> {
         fill_rect(&mut pixels, u + 8, v, 4, 4, boot_sole);
     }
 
-    // Build uncompressed PNG scanlines (filter byte 0x00 + 256 RGBA bytes per row = 16,448 bytes)
-    let mut raw_scanlines = Vec::with_capacity(H * (1 + W * 4));
-    for y in 0..H {
-        raw_scanlines.push(0x00);
-        let row_start = y * W * 4;
-        raw_scanlines.extend_from_slice(&pixels[row_start..row_start + W * 4]);
-    }
-
-    let len = raw_scanlines.len() as u16;
-    let nlen = !len;
-    let mut zlib_stream = Vec::with_capacity(2 + 5 + raw_scanlines.len() + 4);
-    zlib_stream.extend_from_slice(&[0x78, 0x01]); // zlib CMF/FLG
-    zlib_stream.push(0x01); // BFINAL=1, BTYPE=00 (stored uncompressed block)
-    zlib_stream.extend_from_slice(&len.to_le_bytes());
-    zlib_stream.extend_from_slice(&nlen.to_le_bytes());
-    zlib_stream.extend_from_slice(&raw_scanlines);
-    zlib_stream.extend_from_slice(&adler32(&raw_scanlines).to_be_bytes());
-
-    let mut png = Vec::with_capacity(128 + zlib_stream.len());
-    png.extend_from_slice(&PNG_MAGIC);
-
-    let mut ihdr = Vec::with_capacity(13);
-    ihdr.extend_from_slice(&(W as u32).to_be_bytes());
-    ihdr.extend_from_slice(&(H as u32).to_be_bytes());
-    ihdr.push(8); // bit depth
-    ihdr.push(6); // RGBA color type
-    ihdr.push(0); // compression
-    ihdr.push(0); // filter
-    ihdr.push(0); // interlace
-    append_png_chunk(&mut png, b"IHDR", &ihdr);
-    append_png_chunk(&mut png, b"IDAT", &zlib_stream);
-    append_png_chunk(&mut png, b"IEND", &[]);
+    let mut png = Vec::with_capacity(4096);
+    let _ = PngEncoder::new(&mut png).write_image(
+        &pixels,
+        W as u32,
+        H as u32,
+        ExtendedColorType::Rgba8,
+    );
     png
 }
 
@@ -583,7 +552,11 @@ fn decode_data_url_or_b64_png(input: &str) -> Option<Vec<u8>> {
     }
 }
 
-fn resolve_texture_bytes(data_root: &Path, texture_id: &str) -> Vec<u8> {
+fn resolve_texture_bytes_with_cache(
+    data_root: &Path,
+    accounts_cache: Option<&Arc<Mutex<Vec<AccountProfile>>>>,
+    texture_id: &str,
+) -> Vec<u8> {
     let stripped = texture_id.strip_suffix(".png").unwrap_or(texture_id);
     let safe_id: String = stripped
         .chars()
@@ -598,10 +571,10 @@ fn resolve_texture_bytes(data_root: &Path, texture_id: &str) -> Vec<u8> {
             }
         }
 
-        // Check if accounts.json stores an inline data URL or file path for this account UUID.
+        // Check if accounts store an inline data URL or file path for this account UUID.
         let is_cape = safe_id.ends_with("_cape");
         let lookup_uuid = safe_id.strip_suffix("_cape").unwrap_or(&safe_id);
-        if let Some(acc) = find_account_by_uuid(data_root, lookup_uuid) {
+        if let Some(acc) = find_account_by_uuid(data_root, accounts_cache, lookup_uuid) {
             let source = if is_cape { acc.cape_url } else { acc.skin_url };
             if let Some(src) = source {
                 if src.starts_with("data:") {
@@ -628,6 +601,11 @@ fn resolve_texture_bytes(data_root: &Path, texture_id: &str) -> Vec<u8> {
     }
 
     generate_fallback_skin_png()
+}
+
+#[cfg(test)]
+fn resolve_texture_bytes(data_root: &Path, texture_id: &str) -> Vec<u8> {
+    resolve_texture_bytes_with_cache(data_root, None, texture_id)
 }
 
 fn handle_request(ctx: &SkinServerContext, mut request: tiny_http::Request) {
@@ -686,7 +664,7 @@ fn handle_request(ctx: &SkinServerContext, mut request: tiny_http::Request) {
             .filter(|u| !u.is_empty())
             .unwrap_or_else(|| "Player".to_string());
 
-        let account = find_account_by_username(&ctx.data_root, &username);
+        let account = find_account_by_username(&ctx.data_root, ctx.accounts.as_ref(), &username);
         let (uuid_nodash, display_name, skin_variant, include_cape) = match &account {
             Some(acc) => {
                 let u = normalize_uuid(&acc.uuid);
@@ -717,7 +695,7 @@ fn handle_request(ctx: &SkinServerContext, mut request: tiny_http::Request) {
                 return;
             }
 
-            let account = find_account_by_uuid(&ctx.data_root, &uuid_nodash);
+            let account = find_account_by_uuid(&ctx.data_root, ctx.accounts.as_ref(), &uuid_nodash);
             let (display_name, skin_variant, include_cape) = match &account {
                 Some(acc) => (
                     acc.username.clone(),
@@ -746,7 +724,8 @@ fn handle_request(ctx: &SkinServerContext, mut request: tiny_http::Request) {
 
         // 5. GET /textures/<id>
         if let Some(tex_id) = path.strip_prefix("/textures/") {
-            let png_bytes = resolve_texture_bytes(&ctx.data_root, tex_id);
+            let png_bytes =
+                resolve_texture_bytes_with_cache(&ctx.data_root, ctx.accounts.as_ref(), tex_id);
             respond_bytes(request, 200, "image/png", png_bytes);
             return;
         }
@@ -757,6 +736,14 @@ fn handle_request(ctx: &SkinServerContext, mut request: tiny_http::Request) {
 
 /// Starts the built-in Local Yggdrasil Skin & Session Server on `127.0.0.1:0` in a background thread.
 pub fn start_local_skin_server(data_root: PathBuf) -> AppResult<LocalSkinServerHandle> {
+    start_local_skin_server_with_accounts(data_root, None)
+}
+
+/// Starts the local skin server backed directly by in-memory `accounts` state (avoids re-reading `accounts.json` per request).
+pub fn start_local_skin_server_with_accounts(
+    data_root: PathBuf,
+    accounts: Option<Arc<Mutex<Vec<AccountProfile>>>>,
+) -> AppResult<LocalSkinServerHandle> {
     std::fs::create_dir_all(skins_dir(&data_root))?;
 
     let mut rng = rand::thread_rng();
@@ -781,6 +768,7 @@ pub fn start_local_skin_server(data_root: PathBuf) -> AppResult<LocalSkinServerH
         port,
         private_key,
         public_key_pem,
+        accounts,
     });
 
     std::thread::Builder::new()
@@ -1225,6 +1213,11 @@ mod tests {
         assert_ne!(resolved, secret_marker, "outside path must not be served");
 
         assert!(save_custom_skin_base64(&temp_dir, "8667ba71b85a4004af54457a9734eed7", "not-base64-png", false).is_err());
+
+        // In-memory accounts cache avoids disk read when Some
+        let mem = Arc::new(Mutex::new(vec![acc.clone()]));
+        let hit = find_account_by_username(&temp_dir, Some(&mem), "test");
+        assert!(hit.is_some());
 
         let _ = std::fs::remove_dir_all(&temp_dir);
     }

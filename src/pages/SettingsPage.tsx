@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowUpCircle,
   Check,
   CheckCircle2,
@@ -838,6 +839,7 @@ export const SettingsPage: React.FC = () => {
                       pin_p_cores: false,
                       high_performance_power_plan: false,
                       enable_gc_diagnostics: false,
+                      high_res_timer: true,
                     }),
                     enable_gc_diagnostics: checked,
                   },
@@ -847,6 +849,29 @@ export const SettingsPage: React.FC = () => {
                 language === 'vi'
                   ? 'Ghi log đo Benchmark GC Pause (-Xlog:gc*)'
                   : 'Enable GC Pause Benchmark Diagnostics (-Xlog:gc*)'
+              }
+            />
+            <UiverseToggle
+              checked={settings.os_boost?.high_res_timer ?? true}
+              onChange={(checked) =>
+                updateSettings({
+                  os_boost: {
+                    ...(settings.os_boost ?? {
+                      prefer_discrete_gpu: true,
+                      process_priority: 'AboveNormal',
+                      pin_p_cores: false,
+                      high_performance_power_plan: false,
+                      enable_gc_diagnostics: false,
+                      high_res_timer: true,
+                    }),
+                    high_res_timer: checked,
+                  },
+                })
+              }
+              label={
+                language === 'vi'
+                  ? 'Bật Windows 1ms Timer Resolution khi chơi (giảm micro-stutter & ổn định frametime)'
+                  : 'Enable Windows 1ms Timer Resolution in-game (reduces micro-stutter)'
               }
             />
           </div>
@@ -920,6 +945,27 @@ export const SettingsPage: React.FC = () => {
             </div>
           </div>
         </div>
+
+        {osBoostStatus?.background_fps_hogs && osBoostStatus.background_fps_hogs.length > 0 && (
+          <div
+            className="p-3 flex flex-wrap items-center justify-between gap-2 text-xs"
+            style={{
+              background: 'var(--ui-bg-elevated)',
+              border: '1px solid var(--ui-warning)',
+              borderRadius: 'var(--ui-radius-control)',
+              color: 'var(--ui-warning)',
+            }}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle className="h-4 w-4 shrink-0" />
+              <span>
+                {language === 'vi'
+                  ? `Phát hiện ứng dụng chạy nền có thể ngốn GPU/FPS: ${osBoostStatus.background_fps_hogs.join(', ')}. Nên tạm tắt hoặc tắt Hardware Acceleration khi chơi.`
+                  : `Background apps detected that may impact GPU/FPS: ${osBoostStatus.background_fps_hogs.join(', ')}. Consider closing or disabling Hardware Acceleration while playing.`}
+              </span>
+            </div>
+          </div>
+        )}
       </UiverseCard>
 
       {/* 3. API Keys & Auth Config */}
@@ -1320,7 +1366,7 @@ export const SettingsPage: React.FC = () => {
             subtitleText={translate(language, 'app.subtitle')}
           />
           <div className="flex flex-wrap items-center gap-2">
-            <UiverseBadge tone="accent">v{updateInfo?.current_version || '0.7.1'}</UiverseBadge>
+            <UiverseBadge tone="accent">v{updateInfo?.current_version || '0.7.2'}</UiverseBadge>
             <UiverseBadge tone="secondary">Multi-Kit Morphing Engine</UiverseBadge>
             <TactileButton
               variant="secondary"

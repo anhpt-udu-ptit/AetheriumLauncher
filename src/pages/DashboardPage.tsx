@@ -35,6 +35,11 @@ import {
 import { SkinViewer3D } from '../components/skin/SkinViewer3D';
 
 function requiredJavaMajorForMc(mcVersion: string): number {
+  const snap = /^(\d{2})w\d{2}[a-z]$/i.exec(mcVersion.trim());
+  if (snap) {
+    const yy = parseInt(snap[1], 10);
+    return yy >= 24 ? 21 : yy >= 21 ? 17 : 8;
+  }
   const parts = mcVersion.split('.').map((p) => parseInt(p, 10));
   const minor = Number.isNaN(parts[1]) ? 21 : parts[1];
   const patch = Number.isNaN(parts[2]) ? 0 : parts[2];
@@ -337,10 +342,10 @@ export const DashboardPage: React.FC = () => {
                 </div>
               )}
 
-              {/* Compact Benchmark Summary (Before / After) */}
+              {/* Compact Benchmark Summary & Bottleneck Diagnosis (Before / After) */}
               {perfMetrics?.latest && (
                 <div
-                  className="flex flex-wrap items-center gap-3 px-3 py-2 text-[11px] font-mono-tech"
+                  className="flex flex-col gap-2 px-3 py-2.5 text-[11px] font-mono-tech"
                   style={{
                     background: 'var(--ui-bg-elevated)',
                     border: '1px solid var(--ui-border-color)',
@@ -348,21 +353,54 @@ export const DashboardPage: React.FC = () => {
                     color: 'var(--ui-text-secondary)',
                   }}
                 >
-                  <span className="inline-flex items-center gap-1 font-semibold" style={{ color: 'var(--ui-accent)' }}>
-                    <Gauge className="h-3.5 w-3.5" />
-                    {language === 'vi' ? 'Đo lường gần nhất:' : 'Last Session:'}
-                  </span>
-                  <span>Prep {perfMetrics.latest.prepare_ms}ms</span>
-                  {perfMetrics.latest.time_to_window_ms && (
-                    <span>Boot {(perfMetrics.latest.time_to_window_ms / 1000).toFixed(1)}s</span>
-                  )}
-                  {perfMetrics.latest.game_ram_peak_mb > 0 && (
-                    <span>Peak Game {perfMetrics.latest.game_ram_peak_mb} MB</span>
-                  )}
-                  {typeof perfMetrics.launcher_ram_saved_mb === 'number' && perfMetrics.launcher_ram_saved_mb > 0 && (
-                    <span style={{ color: 'var(--ui-success)' }}>
-                      Launcher -{perfMetrics.launcher_ram_saved_mb} MB (Hibernated)
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="inline-flex items-center gap-1 font-semibold" style={{ color: 'var(--ui-accent)' }}>
+                      <Gauge className="h-3.5 w-3.5" />
+                      {language === 'vi' ? 'Đo lường gần nhất:' : 'Last Session:'}
                     </span>
+                    <span>Prep {perfMetrics.latest.prepare_ms}ms</span>
+                    {perfMetrics.latest.time_to_window_ms && (
+                      <span>Boot {(perfMetrics.latest.time_to_window_ms / 1000).toFixed(1)}s</span>
+                    )}
+                    {perfMetrics.latest.game_ram_peak_mb > 0 && (
+                      <span>Peak Game {perfMetrics.latest.game_ram_peak_mb} MB</span>
+                    )}
+                    {typeof perfMetrics.latest.gc_max_pause_ms === 'number' && (
+                      <span>
+                        GC Max {perfMetrics.latest.gc_max_pause_ms.toFixed(1)}ms
+                        {typeof perfMetrics.gc_pause_delta_ms === 'number' &&
+                          perfMetrics.gc_pause_delta_ms !== 0 && (
+                            <span
+                              style={{
+                                color:
+                                  perfMetrics.gc_pause_delta_ms < 0
+                                    ? 'var(--ui-success)'
+                                    : 'var(--ui-warning)',
+                              }}
+                            >
+                              {' '}
+                              ({perfMetrics.gc_pause_delta_ms > 0 ? '+' : ''}
+                              {perfMetrics.gc_pause_delta_ms.toFixed(1)}ms)
+                            </span>
+                          )}
+                      </span>
+                    )}
+                    {typeof perfMetrics.launcher_ram_saved_mb === 'number' && perfMetrics.launcher_ram_saved_mb > 0 && (
+                      <span style={{ color: 'var(--ui-success)' }}>
+                        Launcher -{perfMetrics.launcher_ram_saved_mb} MB (Hibernated)
+                      </span>
+                    )}
+                  </div>
+                  {perfMetrics.bottleneck_code && perfMetrics.bottleneck_code !== 'insufficient_data' && (
+                    <div className="flex items-center gap-2">
+                      <UiverseBadge
+                        tone={perfMetrics.bottleneck_code === 'healthy' ? 'success' : 'warning'}
+                      >
+                        {language === 'vi'
+                          ? perfMetrics.bottleneck_vi
+                          : perfMetrics.bottleneck_en}
+                      </UiverseBadge>
+                    </div>
                   )}
                 </div>
               )}

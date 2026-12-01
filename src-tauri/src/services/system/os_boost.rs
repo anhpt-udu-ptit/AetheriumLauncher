@@ -22,6 +22,8 @@ pub struct OsBoostStatus {
     pub gpu_pref_entries_backed_up: usize,
     pub active_power_plan_guid: Option<String>,
     pub pending_power_plan_restore: bool,
+    #[serde(default)]
+    pub background_fps_hogs: Vec<String>,
 }
 
 fn backup_file_path(data_root: &Path) -> PathBuf {
@@ -290,8 +292,96 @@ pub fn trim_launcher_working_set() {
     }
 }
 
+#[cfg(target_os = "windows")]
+#[link(name = "winmm")]
+extern "system" {
+    fn timeBeginPeriod(uPeriod: u32) -> u32;
+    fn timeEndPeriod(uPeriod: u32) -> u32;
+}
+
+/// Requests Windows 1ms multimedia timer resolution while Minecraft runs to stabilize frametimes.
+pub fn begin_high_res_timer() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        unsafe { timeBeginPeriod(1) == 0 }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+/// Restores Windows default timer resolution after Minecraft exits.
+pub fn end_high_res_timer() {
+    #[cfg(target_os = "windows")]
+    {
+        unsafe {
+            let _ = timeEndPeriod(1);
+        }
+    }
+}
+
+/// Pure classifier mapping running process image names to human-readable FPS-hogging apps.
+pub fn classify_background_fps_hogs(process_names: &[&str]) -> Vec<String> {
+    let mut found: Vec<&'static str> = Vec::new();
+    for raw in process_names {
+        let lower = raw.trim().to_ascii_lowercase();
+        let label = match lower.as_str() {
+            "wallpaper32.exe" | "wallpaper64.exe" => Some("Wallpaper Engine"),
+            "obs64.exe" | "obs32.exe" => Some("OBS Studio"),
+            "overwolf.exe" | "overwolfbrowser.exe" => Some("Overwolf"),
+            "discord.exe" => Some("Discord (Hardware Accel/Overlay)"),
+            "chrome.exe" | "msedge.exe" | "brave.exe" | "opera.exe" => Some("Browser (Chrome/Edge)"),
+            _ => None,
+        };
+        if let Some(name) = label {
+            if !found.contains(&name) {
+                found.push(name);
+            }
+        }
+    }
+    found.into_iter().map(|s| s.to_string()).collect()
+}
+
+/// Detects running background applications on Windows that commonly consume GPU/frametime budget.
+pub fn detect_background_fps_hogs() -> Vec<String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+        let Ok(output) = std::process::Command::new("tasklist")
+            .args(["/FO", "CSV", "/NH"])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+        else {
+            return Vec::new();
+        };
+        if !output.status.success() {
+            return Vec::new();
+        }
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        let mut names: Vec<String> = Vec::new();
+        for line in stdout.lines() {
+            let trimmed = line.trim();
+            if let Some(stripped) = trimmed.strip_prefix('"') {
+                if let Some(end_q) = stripped.find('"') {
+                    names.push(stripped[..end_q].to_string());
+                }
+            }
+        }
+        let refs: Vec<&str> = names.iter().map(|s| s.as_str()).collect();
+        classify_background_fps_hogs(&refs)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Vec::new()
+    }
+}
+
 pub fn get_os_boost_status(data_root: &Path) -> OsBoostStatus {
     let backup = load_backup(data_root);
+    let background_fps_hogs = detect_background_fps_hogs();
     #[cfg(target_os = "windows")]
     {
         let game_mode = read_hkcu_dword("Software\\Microsoft\\GameBar", "AllowAutoGameMode")
@@ -302,6 +392,7 @@ pub fn get_os_boost_status(data_root: &Path) -> OsBoostStatus {
             gpu_pref_entries_backed_up: backup.gpu_preferences.len(),
             active_power_plan_guid: active_plan,
             pending_power_plan_restore: backup.previous_power_plan_guid.is_some(),
+            background_fps_hogs,
         }
     }
     #[cfg(not(target_os = "windows"))]
@@ -311,6 +402,7 @@ pub fn get_os_boost_status(data_root: &Path) -> OsBoostStatus {
             gpu_pref_entries_backed_up: backup.gpu_preferences.len(),
             active_power_plan_guid: None,
             pending_power_plan_restore: backup.previous_power_plan_guid.is_some(),
+            background_fps_hogs,
         }
     }
 }
@@ -568,5 +660,26 @@ mod tests {
         assert!(!status.pending_power_plan_restore);
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_classify_background_fps_hogs_dedups_and_ignores_benign() {
+        let hogs = classify_background_fps_hogs(&[
+            "explorer.exe",
+            "wallpaper64.exe",
+            "wallpaper32.exe",
+            "obs64.exe",
+            "chrome.exe",
+            "msedge.exe",
+            "notepad.exe",
+        ]);
+        assert_eq!(
+            hogs,
+            vec![
+                "Wallpaper Engine".to_string(),
+                "OBS Studio".to_string(),
+                "Browser (Chrome/Edge)".to_string(),
+            ]
+        );
     }
 }

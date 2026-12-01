@@ -29,7 +29,8 @@ use crate::services::minecraft::forge_neoforge::{
     fetch_forge_neoforge_versions, install_forge_or_neoforge,
 };
 use crate::services::minecraft::jvm_optimizer::{
-    build_safe_fallback_flags, validate_and_merge_jvm_flags,
+    build_gpu_driver_env_vars, build_lwjgl_and_driver_args, build_safe_fallback_flags,
+    validate_and_merge_jvm_flags,
 };
 use crate::services::minecraft::perf_metrics::{parse_gc_log_stats, record_session_metrics};
 use crate::services::minecraft::telemetry::{get_launcher_memory_mb, get_process_telemetry};
@@ -38,7 +39,8 @@ use crate::services::minecraft::vanilla::{
 };
 use crate::services::system::os_boost::{
     activate_high_perf_power_plan, apply_gpu_preference_for_java,
-    apply_process_priority_and_affinity, restore_power_plan, trim_launcher_working_set,
+    apply_process_priority_and_affinity, begin_high_res_timer, end_high_res_timer,
+    restore_power_plan, trim_launcher_working_set,
 };
 use crate::state::AppState;
 
@@ -1115,6 +1117,12 @@ pub async fn prepare_and_launch_instance(
         }
         jvm_args.extend(validation.flags);
 
+        for extra in build_lwjgl_and_driver_args(java_major, &instance.mc_version) {
+            if !jvm_args.contains(&extra) {
+                jvm_args.push(extra);
+            }
+        }
+
         if let Some(ref gcp) = gc_log_path {
             if java_major >= 17 {
                 jvm_args.push(format!("-Xlog:gc*:file={}:time,uptime,level,tags", gcp.display()));
@@ -1305,6 +1313,23 @@ pub async fn prepare_and_launch_instance(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
+    if !safe_fallback && runtime_opts.os_boost.prefer_discrete_gpu {
+        for (k, v) in build_gpu_driver_env_vars() {
+            cmd.env(k, v);
+        }
+        emit_log("[OS Boost] Applied OpenGL threaded driver env vars & LWJGL fast-path flags.");
+    }
+
+    let timer_boost_active = if !safe_fallback && runtime_opts.os_boost.high_res_timer {
+        let active = begin_high_res_timer();
+        if active {
+            emit_log("[OS Boost] Enabled Windows 1ms high-resolution timer for frametime stability.");
+        }
+        active
+    } else {
+        false
+    };
+
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
@@ -1455,8 +1480,11 @@ pub async fn prepare_and_launch_instance(
         let _ = tokio::join!(stdout_task, stderr_task);
         telemetry_task.abort();
 
-        // Restore OS Power Plan if it was switched
+        // Restore OS Power Plan & Windows timer resolution
         let _ = restore_power_plan(&data_root_cloned);
+        if timer_boost_active {
+            end_high_res_timer();
+        }
 
         // Wake Launcher UI from Hibernation
         if let Some(ref handle) = app_cloned {

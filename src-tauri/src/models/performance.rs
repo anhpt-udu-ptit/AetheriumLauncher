@@ -97,6 +97,8 @@ pub struct OsBoostConfig {
     pub high_performance_power_plan: bool,
     #[serde(default)]
     pub enable_gc_diagnostics: bool,
+    #[serde(default = "default_true")]
+    pub high_res_timer: bool,
 }
 
 impl Default for OsBoostConfig {
@@ -107,6 +109,7 @@ impl Default for OsBoostConfig {
             pin_p_cores: false,
             high_performance_power_plan: false,
             enable_gc_diagnostics: false,
+            high_res_timer: true,
         }
     }
 }

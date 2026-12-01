@@ -517,6 +517,7 @@ const CURATED_CONTENT_CATALOG: ContentItem[] = [
   },
 ];
 
+// Minimal browser-only preview fallback; Tauri runtime invokes `preview_jvm_flags` in Rust.
 export function buildJvmFlagsPreview(
   preset: JvmPreset,
   ramMb: number,
@@ -524,85 +525,17 @@ export function buildJvmFlagsPreview(
   customArgs: string[] = [],
 ): string[] {
   const ram = Math.max(512, ramMb);
-  const flags: string[] = [];
-
-  if (preset === 'PvpLowLatency') {
-    flags.push(
-      `-Xms${ram}M`,
-      `-Xmx${ram}M`,
-      '-XX:+UseG1GC',
-      '-XX:+UnlockExperimentalVMOptions',
-      '-XX:MaxGCPauseMillis=35',
-      '-XX:+ParallelRefProcEnabled',
-      '-XX:+DisableExplicitGC',
-      '-XX:ReservedCodeCacheSize=256M',
-      '-XX:+TieredCompilation',
-    );
-  } else if (preset === 'AikarG1GC') {
-    const highMem = ram >= 12288;
-    flags.push(
-      `-Xms${ram}M`,
-      `-Xmx${ram}M`,
-      '-XX:+UseG1GC',
-      '-XX:+ParallelRefProcEnabled',
-      '-XX:MaxGCPauseMillis=200',
-      '-XX:+UnlockExperimentalVMOptions',
-      '-XX:+DisableExplicitGC',
-      '-XX:+AlwaysPreTouch',
-      `-XX:G1NewSizePercent=${highMem ? 40 : 30}`,
-      `-XX:G1MaxNewSizePercent=${highMem ? 50 : 40}`,
-      `-XX:G1HeapRegionSize=${highMem ? '16M' : '8M'}`,
-      `-XX:G1ReservePercent=${highMem ? 15 : 20}`,
-      '-XX:G1HeapWastePercent=5',
-      '-XX:G1MixedGCCountTarget=4',
-      `-XX:InitiatingHeapOccupancyPercent=${highMem ? 20 : 15}`,
-      '-XX:G1MixedGCLiveThresholdPercent=90',
-      '-XX:G1RSetUpdatingPauseTimePercent=5',
-      '-XX:SurvivorRatio=32',
-      '-XX:+PerfDisableSharedMem',
-      '-XX:MaxTenuringThreshold=1',
-      '-Dusing.aikars.flags=https://mcflags.emc.gs',
-      '-Daikars.new.flags=true',
-    );
-  } else if (preset === 'GenerationalZGC') {
-    flags.push(`-Xms${ram}M`, `-Xmx${ram}M`);
-    if (javaMajor >= 21) {
-      flags.push(
-        '-XX:+UseZGC',
-        '-XX:+ZGenerational',
-        '-XX:+AlwaysPreTouch',
-        '-XX:+DisableExplicitGC',
-      );
-    } else {
-      flags.push(
-        '-XX:+UseG1GC',
-        '-XX:+ParallelRefProcEnabled',
-        '-XX:MaxGCPauseMillis=200',
-        '-XX:+UnlockExperimentalVMOptions',
-        '-XX:+DisableExplicitGC',
-        '-XX:+AlwaysPreTouch',
-      );
-    }
-  } else if (preset === 'Shenandoah') {
-    flags.push(
-      `-Xms${ram}M`,
-      `-Xmx${ram}M`,
-      '-XX:+UnlockExperimentalVMOptions',
-      '-XX:+UseShenandoahGC',
-      '-XX:ShenandoahGCHeuristics=adaptive',
-      '-XX:+AlwaysPreTouch',
-      '-XX:+DisableExplicitGC',
-    );
-  } else if (preset === 'Standard') {
-    const xms = Math.max(512, Math.min(ram, 1024));
-    flags.push(`-Xms${xms}M`, `-Xmx${ram}M`, '-XX:+UseG1GC');
-  } else {
-    const hasXms = customArgs.some((a) => a.trim().startsWith('-Xms'));
-    const hasXmx = customArgs.some((a) => a.trim().startsWith('-Xmx'));
-    if (!hasXms) flags.push(`-Xms${Math.max(512, Math.min(ram, 1024))}M`);
-    if (!hasXmx) flags.push(`-Xmx${ram}M`);
-  }
-
+  const xms = preset === 'Standard' || preset === 'Custom' ? Math.max(512, Math.min(ram, 1024)) : ram;
+  const gcFlag =
+    preset === 'GenerationalZGC' && javaMajor >= 21
+      ? '-XX:+UseZGC'
+      : preset === 'Shenandoah' && javaMajor >= 17
+        ? '-XX:+UseShenandoahGC'
+        : preset === 'Custom'
+          ? null
+          : '-XX:+UseG1GC';
+  const flags = [`-Xms${xms}M`, `-Xmx${ram}M`];
+  if (gcFlag) flags.push(gcFlag);
   for (const arg of customArgs) {
     const trimmed = arg.trim();
     if (trimmed) flags.push(trimmed);
@@ -2516,29 +2449,29 @@ export async function checkLauncherUpdate(
 ): Promise<UpdateCheckResult> {
   if (!isTauriRuntime()) {
     return {
-      current_version: '0.7.1',
-      latest_version: '0.7.1',
+      current_version: '0.7.2',
+      latest_version: '0.7.2',
       update_available: false,
-      release_title: 'v0.7.1 (Bản mới nhất)',
+      release_title: 'v0.7.2 (Bản mới nhất)',
       release_notes: 'Bạn đang sử dụng phiên bản mới nhất của Aetherium Launcher.',
       published_at: new Date().toISOString(),
       assets: [
         {
-          name: 'Aetherium-Launcher-v0.7.1-windows-x64.msi',
-          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.7.1/Aetherium-Launcher-v0.7.1-windows-x64.msi',
+          name: 'Aetherium-Launcher-v0.7.2-windows-x64.msi',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.7.2/Aetherium-Launcher-v0.7.2-windows-x64.msi',
           size: 78500000,
           kind: 'msi',
         },
         {
-          name: 'Aetherium-Launcher-v0.7.1-windows-x64-setup.exe',
-          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.7.1/Aetherium-Launcher-v0.7.1-windows-x64-setup.exe',
+          name: 'Aetherium-Launcher-v0.7.2-windows-x64-setup.exe',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.7.2/Aetherium-Launcher-v0.7.2-windows-x64-setup.exe',
           size: 82300000,
           kind: 'exe',
         },
       ],
       selected_asset: {
-        name: 'Aetherium-Launcher-v0.7.1-windows-x64.msi',
-        download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.7.1/Aetherium-Launcher-v0.7.1-windows-x64.msi',
+        name: 'Aetherium-Launcher-v0.7.2-windows-x64.msi',
+        download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.7.2/Aetherium-Launcher-v0.7.2-windows-x64.msi',
         size: 78500000,
         kind: 'msi',
       },
@@ -2737,6 +2670,7 @@ export async function getOsBoostStatus(): Promise<OsBoostStatus> {
     gpu_pref_entries_backed_up: 0,
     active_power_plan_guid: null,
     pending_power_plan_restore: false,
+    background_fps_hogs: [],
   };
 }
 
@@ -2759,6 +2693,10 @@ export async function getInstancePerfMetrics(
     baseline: null,
     launcher_ram_saved_mb: null,
     prepare_ms_delta: null,
+    gc_pause_delta_ms: null,
+    bottleneck_code: 'insufficient_data',
+    bottleneck_vi: '',
+    bottleneck_en: '',
   };
 }
 

@@ -2105,7 +2105,10 @@ pub fn run() {
     let _ = crate::services::system::os_boost::restore_power_plan(&data_root);
 
     if let Ok(handle) =
-        crate::services::auth::local_skin_server::start_local_skin_server(data_root.clone())
+        crate::services::auth::local_skin_server::start_local_skin_server_with_accounts(
+            data_root.clone(),
+            Some(app_state.accounts.clone()),
+        )
     {
         *app_state.local_skin_port.lock().unwrap() = handle.port;
         app_state.settings.lock().unwrap().local_skin_server_port = handle.port;

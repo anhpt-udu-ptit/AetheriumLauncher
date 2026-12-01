@@ -61,6 +61,7 @@ export interface OsBoostConfig {
   pin_p_cores: boolean;
   high_performance_power_plan: boolean;
   enable_gc_diagnostics: boolean;
+  high_res_timer?: boolean;
 }
 
 export interface InstancePerfConfig {
@@ -99,6 +100,7 @@ export interface OsBoostStatus {
   gpu_pref_entries_backed_up: number;
   active_power_plan_guid: string | null;
   pending_power_plan_restore: boolean;
+  background_fps_hogs?: string[];
 }
 
 export interface PerfComparisonSummary {
@@ -107,4 +109,8 @@ export interface PerfComparisonSummary {
   baseline: LaunchSessionMetrics | null;
   launcher_ram_saved_mb: number | null;
   prepare_ms_delta: number | null;
+  gc_pause_delta_ms?: number | null;
+  bottleneck_code?: string;
+  bottleneck_vi?: string;
+  bottleneck_en?: string;
 }

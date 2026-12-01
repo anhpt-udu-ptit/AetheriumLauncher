@@ -65,6 +65,7 @@ pub fn validate_and_merge_jvm_flags(
                     "-XX:+UseZGC".to_string(),
                     "-XX:+AlwaysPreTouch".to_string(),
                     "-XX:+DisableExplicitGC".to_string(),
+                    "-XX:+PerfDisableSharedMem".to_string(),
                     "-XX:ReservedCodeCacheSize=256M".to_string(),
                     "-XX:+TieredCompilation".to_string(),
                 ]);
@@ -74,6 +75,7 @@ pub fn validate_and_merge_jvm_flags(
                     "-XX:+ZGenerational".to_string(),
                     "-XX:+AlwaysPreTouch".to_string(),
                     "-XX:+DisableExplicitGC".to_string(),
+                    "-XX:+PerfDisableSharedMem".to_string(),
                     "-XX:ReservedCodeCacheSize=256M".to_string(),
                     "-XX:+TieredCompilation".to_string(),
                 ]);
@@ -95,6 +97,7 @@ pub fn validate_and_merge_jvm_flags(
                     "-XX:ShenandoahGCHeuristics=adaptive".to_string(),
                     "-XX:+AlwaysPreTouch".to_string(),
                     "-XX:+DisableExplicitGC".to_string(),
+                    "-XX:+PerfDisableSharedMem".to_string(),
                     "-XX:ReservedCodeCacheSize=256M".to_string(),
                 ]);
             } else {
@@ -279,6 +282,7 @@ fn pvp_low_latency_flags(ram_mb: u32, java_major: u32) -> Vec<String> {
         format!("-XX:G1HeapRegionSize={}", region_size),
         "-XX:+ParallelRefProcEnabled".to_string(),
         "-XX:+DisableExplicitGC".to_string(),
+        "-XX:+PerfDisableSharedMem".to_string(),
         "-XX:ReservedCodeCacheSize=256M".to_string(),
         "-XX:+TieredCompilation".to_string(),
     ];
@@ -289,10 +293,44 @@ fn pvp_low_latency_flags(ram_mb: u32, java_major: u32) -> Vec<String> {
             "-XX:G1MixedGCCountTarget=4".to_string(),
             "-XX:InitiatingHeapOccupancyPercent=20".to_string(),
             "-XX:+AlwaysPreTouch".to_string(),
+            "-XX:+UseStringDeduplication".to_string(),
         ]);
     }
 
     flags
+}
+
+/// Safe LWJGL fast-path properties that disable runtime JNI bounds/debug checks
+/// on modern LWJGL3 Minecraft builds (1.13+ / Java 17+) without modifying mods or configs.
+pub fn build_lwjgl_and_driver_args(java_major: u32, mc_version: &str) -> Vec<String> {
+    let minor = mc_version
+        .trim()
+        .split(['-', '_', ' '])
+        .next()
+        .unwrap_or("")
+        .split('.')
+        .nth(1)
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(21);
+
+    if minor >= 13 || java_major >= 17 {
+        vec![
+            "-Dorg.lwjgl.util.NoChecks=true".to_string(),
+            "-Dorg.lwjgl.util.Debug=false".to_string(),
+        ]
+    } else {
+        vec!["-Dorg.lwjgl.util.Debug=false".to_string()]
+    }
+}
+
+/// Vendor-level OpenGL threaded driver and VBlank-unlock environment variables.
+pub fn build_gpu_driver_env_vars() -> Vec<(&'static str, &'static str)> {
+    vec![
+        ("__GL_THREADED_OPTIMIZATIONS", "1"),
+        ("__GL_SYNC_TO_VBLANK", "0"),
+        ("MESA_GLTHREAD", "true"),
+        ("vblank_mode", "0"),
+    ]
 }
 
 fn aikar_g1gc_flags(ram_mb: u32) -> Vec<String> {
@@ -392,5 +430,24 @@ mod tests {
         assert!(!res.flags.contains(&"-XX:+UseShenandoahGC".to_string()));
         assert!(res.flags.contains(&"-XX:+UseG1GC".to_string()));
         assert!(!res.warnings.is_empty());
+    }
+
+    #[test]
+    fn test_perf_disable_shared_mem_lwjgl_and_driver_envs() {
+        let res = validate_and_merge_jvm_flags(&JvmPreset::PvpLowLatency, 6144, 21, &[], false);
+        assert!(res.flags.contains(&"-XX:+PerfDisableSharedMem".to_string()));
+        assert!(res.flags.contains(&"-XX:+UseStringDeduplication".to_string()));
+
+        let modern_lwjgl = build_lwjgl_and_driver_args(21, "1.21.4");
+        assert!(modern_lwjgl.contains(&"-Dorg.lwjgl.util.NoChecks=true".to_string()));
+        assert!(modern_lwjgl.contains(&"-Dorg.lwjgl.util.Debug=false".to_string()));
+
+        let legacy_lwjgl = build_lwjgl_and_driver_args(8, "1.7.10");
+        assert!(!legacy_lwjgl.contains(&"-Dorg.lwjgl.util.NoChecks=true".to_string()));
+        assert!(legacy_lwjgl.contains(&"-Dorg.lwjgl.util.Debug=false".to_string()));
+
+        let envs = build_gpu_driver_env_vars();
+        assert!(envs.contains(&("__GL_THREADED_OPTIMIZATIONS", "1")));
+        assert!(envs.contains(&("MESA_GLTHREAD", "true")));
     }
 }

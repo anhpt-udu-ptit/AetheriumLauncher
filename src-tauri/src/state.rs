@@ -1,6 +1,6 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde_json::Value;
 
@@ -12,12 +12,23 @@ use crate::models::settings::LauncherSettings;
 
 pub struct AppState {
     pub settings: Mutex<LauncherSettings>,
-    pub accounts: Mutex<Vec<AccountProfile>>,
+    pub accounts: Arc<Mutex<Vec<AccountProfile>>>,
     pub active_account_id: Mutex<Option<String>>,
     pub instances: Mutex<Vec<InstanceConfig>>,
     pub local_skin_port: Mutex<u16>,
     pub hardware_profile: Mutex<Option<HardwareProfile>>,
     pub active_game_pids: Mutex<HashSet<u32>>,
+}
+
+/// Writes `content` via a sibling `.tmp` file then atomically renames onto `path` so crashes cannot truncate live JSON.
+fn atomic_write_str(path: &Path, content: &str) -> AppResult<()> {
+    let tmp = path.with_extension(format!("tmp.{}", uuid::Uuid::new_v4().simple()));
+    std::fs::write(&tmp, content)?;
+    if std::fs::rename(&tmp, path).is_err() {
+        std::fs::copy(&tmp, path)?;
+        let _ = std::fs::remove_file(&tmp);
+    }
+    Ok(())
 }
 
 impl AppState {
@@ -80,7 +91,7 @@ impl AppState {
 
         Self {
             settings: Mutex::new(settings),
-            accounts: Mutex::new(accounts),
+            accounts: Arc::new(Mutex::new(accounts)),
             active_account_id: Mutex::new(active_account_id),
             instances: Mutex::new(instances),
             local_skin_port: Mutex::new(0),
@@ -175,25 +186,51 @@ impl AppState {
         std::fs::create_dir_all(data_root.join("instances"))?;
 
         let settings_json = serde_json::to_string_pretty(&settings)?;
-        std::fs::write(data_root.join("settings.json"), &settings_json)?;
+        atomic_write_str(&data_root.join("settings.json"), &settings_json)?;
         if data_root != default_dir {
-            std::fs::write(default_dir.join("settings.json"), &settings_json)?;
+            atomic_write_str(&default_dir.join("settings.json"), &settings_json)?;
         }
 
         let accounts_payload = serde_json::json!({
             "active_account_id": active_account_id,
             "accounts": accounts,
         });
-        std::fs::write(
-            data_root.join("accounts.json"),
-            serde_json::to_string_pretty(&accounts_payload)?,
+        atomic_write_str(
+            &data_root.join("accounts.json"),
+            &serde_json::to_string_pretty(&accounts_payload)?,
         )?;
 
-        std::fs::write(
-            data_root.join("instances.json"),
-            serde_json::to_string_pretty(&instances)?,
+        atomic_write_str(
+            &data_root.join("instances.json"),
+            &serde_json::to_string_pretty(&instances)?,
         )?;
 
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_atomic_write_str_replaces_without_leftover_tmp() {
+        let dir = std::env::temp_dir().join(format!(
+            "mc_state_atomic_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let target = dir.join("accounts.json");
+        atomic_write_str(&target, "{\"v\":1}").unwrap();
+        atomic_write_str(&target, "{\"v\":2}").unwrap();
+
+        assert_eq!(std::fs::read_to_string(&target).unwrap(), "{\"v\":2}");
+        let leftover = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_string_lossy().contains(".tmp."))
+            .count();
+        assert_eq!(leftover, 0);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -47,6 +47,7 @@ export interface LauncherState {
   selectedInstanceId: string | null;
   isLaunching: boolean;
   runningPid: number | null;
+  runningInstanceId: string | null;
   liveMemoryMb: number;
   runningStartedAt: number | null;
 
@@ -178,6 +179,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   selectedInstanceId: null,
   isLaunching: false,
   runningPid: null,
+  runningInstanceId: null,
   liveMemoryMb: 0,
   runningStartedAt: null,
 
@@ -243,7 +245,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
         tauriClient
           .listenGameExit((report) => {
             const startedAt = get().runningStartedAt;
-            const instId = get().selectedInstanceId;
+            const instId = get().runningInstanceId ?? get().selectedInstanceId;
             if (startedAt && instId) {
               const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
               tauriClient.recordInstancePlaytime(instId, elapsedSec).then((total) => {
@@ -257,6 +259,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
             set({
               isLaunching: false,
               runningPid: null,
+              runningInstanceId: null,
               liveMemoryMb: 0,
               runningStartedAt: null,
               latestCrash: report.error_code !== 0 ? report : null,
@@ -529,7 +532,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
     try {
       const pid = await tauriClient.launchInstance(id, quickPlay);
-      set({ runningPid: pid, runningStartedAt: Date.now() });
+      set({ runningPid: pid, runningInstanceId: id, runningStartedAt: Date.now() });
       get().appendLog(
         `[Launcher] Game process started (PID ${pid}). Streaming console output...`,
       );
@@ -568,7 +571,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
         }, 1200);
       }
     } catch (err) {
-      set({ isLaunching: false, runningPid: null, liveMemoryMb: 0, runningStartedAt: null });
+      set({ isLaunching: false, runningPid: null, runningInstanceId: null, liveMemoryMb: 0, runningStartedAt: null });
       get().appendLog(
         `[Launcher/ERROR] Launch failed: ${err instanceof Error ? err.message : String(err)}`,
       );
@@ -579,7 +582,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     const pid = get().runningPid;
     if (!pid) return;
     await tauriClient.stopRunningInstance(pid);
-    set({ runningPid: null, isLaunching: false, liveMemoryMb: 0, runningStartedAt: null });
+    set({ runningPid: null, runningInstanceId: null, isLaunching: false, liveMemoryMb: 0, runningStartedAt: null });
     get().appendLog(`[Launcher] Stopped Minecraft process (PID ${pid}).`);
   },
 
@@ -591,7 +594,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       if (tel.running) {
         set({ liveMemoryMb: tel.memory_mb });
       } else {
-        set({ runningPid: null, liveMemoryMb: 0, runningStartedAt: null });
+        set({ runningPid: null, runningInstanceId: null, liveMemoryMb: 0, runningStartedAt: null });
       }
     } catch {
       // ignore transient telemetry errors
