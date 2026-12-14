@@ -45,6 +45,8 @@ pub struct LauncherSettings {
     pub hibernation_mode: HibernationMode,
     #[serde(default)]
     pub preferred_java_vendor: JavaVendorSource,
+    #[serde(default)]
+    pub horizon_exe_path: Option<String>,
 }
 
 impl Default for LauncherSettings {
@@ -73,6 +75,7 @@ impl Default for LauncherSettings {
             os_boost: OsBoostConfig::default(),
             hibernation_mode: HibernationMode::default(),
             preferred_java_vendor: JavaVendorSource::default(),
+            horizon_exe_path: None,
         }
     }
 }

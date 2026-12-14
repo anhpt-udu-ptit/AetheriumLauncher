@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import clsx from 'clsx';
 import {
+  Gamepad2,
   Home,
   Layers,
   Package,
@@ -28,6 +29,7 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: 'dashboard', labelKey: 'nav.dashboard', icon: Home },
   { id: 'instances', labelKey: 'nav.instances', icon: Layers },
+  { id: 'bedrock', labelKey: 'nav.bedrock', icon: Gamepad2 },
   { id: 'servers', labelKey: 'nav.servers', icon: Server },
   { id: 'mc-tools', labelKey: 'nav.mcTools', icon: Wrench },
   { id: 'content', labelKey: 'nav.content', icon: Package },

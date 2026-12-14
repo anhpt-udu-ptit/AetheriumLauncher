@@ -264,7 +264,7 @@ fn resolve_api_key<'a>(api_key: Option<&'a str>, builtin: Option<&'a str>) -> Ap
         })
 }
 
-fn require_api_key(api_key: Option<&str>) -> AppResult<&str> {
+pub(crate) fn require_api_key(api_key: Option<&str>) -> AppResult<&str> {
     resolve_api_key(api_key, builtin_api_key())
 }
 

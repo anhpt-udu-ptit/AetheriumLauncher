@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod bedrock;
 pub mod cache;
 pub mod content;
 pub mod downloader;

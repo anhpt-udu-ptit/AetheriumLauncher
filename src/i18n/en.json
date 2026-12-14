@@ -8,6 +8,7 @@
   "nav": {
     "dashboard": "Dashboard",
     "instances": "Instances",
+    "bedrock": "Bedrock & Horizon",
     "servers": "Servers",
     "mcTools": "MC Tools Studio",
     "content": "Mods & Content",

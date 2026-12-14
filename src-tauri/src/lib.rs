@@ -2299,6 +2299,113 @@ async fn clear_translation_cache(state: State<'_, AppState>) -> AppResult<usize>
     services::translator::clear_translation_cache(&data_root)
 }
 
+#[tauri::command]
+async fn get_bedrock_environment_status(
+    state: State<'_, AppState>,
+) -> AppResult<services::bedrock::BedrockEnvironmentStatus> {
+    let custom_horizon = state.settings.lock().unwrap().horizon_exe_path.clone();
+    tokio::task::spawn_blocking(move || {
+        services::bedrock::get_environment_status(custom_horizon.as_deref())
+    })
+    .await
+    .map_err(|e| AppError::from(format!("Bedrock status check panicked: {}", e)))
+}
+
+#[tauri::command]
+async fn launch_bedrock_edition(edition: services::bedrock::BedrockEditionKind) -> AppResult<()> {
+    services::bedrock::launch_bedrock(edition)
+}
+
+#[tauri::command]
+async fn open_bedrock_folder(
+    edition: services::bedrock::BedrockEditionKind,
+    subpath: Option<String>,
+) -> AppResult<()> {
+    services::bedrock::open_bedrock_data_dir(edition, subpath.as_deref())
+}
+
+#[tauri::command]
+async fn search_bedrock_addons(
+    state: State<'_, AppState>,
+    query: String,
+    category: Option<String>,
+    offset: Option<u32>,
+    limit: Option<u32>,
+) -> AppResult<Vec<services::bedrock::BedrockAddonSearchItem>> {
+    let api_key = state.settings.lock().unwrap().curseforge_api_key.clone();
+    services::bedrock::search_bedrock_addons(
+        api_key.as_deref(),
+        &query,
+        category.as_deref().unwrap_or("all"),
+        offset.unwrap_or(0),
+        limit.unwrap_or(20),
+    )
+    .await
+}
+
+#[tauri::command]
+async fn install_bedrock_addon_from_cf(
+    state: State<'_, AppState>,
+    edition: services::bedrock::BedrockEditionKind,
+    mod_id: u64,
+    file_id: u64,
+    download_url: Option<String>,
+    file_name: String,
+) -> AppResult<services::bedrock::BedrockInstallResult> {
+    let api_key = state.settings.lock().unwrap().curseforge_api_key.clone();
+    services::bedrock::download_and_install_bedrock_addon(
+        api_key.as_deref(),
+        edition,
+        mod_id,
+        file_id,
+        download_url,
+        &file_name,
+    )
+    .await
+}
+
+#[tauri::command]
+async fn install_local_bedrock_pack(
+    edition: services::bedrock::BedrockEditionKind,
+    file_name: String,
+    data_base64: String,
+) -> AppResult<services::bedrock::BedrockInstallResult> {
+    tokio::task::spawn_blocking(move || {
+        services::bedrock::install_local_bedrock_pack_base64(edition, &file_name, &data_base64)
+    })
+    .await
+    .map_err(|e| AppError::from(format!("Bedrock pack install panicked: {}", e)))?
+}
+
+#[tauri::command]
+async fn list_installed_bedrock_packs(
+    edition: services::bedrock::BedrockEditionKind,
+) -> AppResult<Vec<services::bedrock::InstalledBedrockPack>> {
+    tokio::task::spawn_blocking(move || services::bedrock::list_installed_bedrock_packs(edition))
+        .await
+        .map_err(|e| AppError::from(format!("Bedrock pack list panicked: {}", e)))?
+}
+
+#[tauri::command]
+async fn delete_installed_bedrock_pack(
+    edition: services::bedrock::BedrockEditionKind,
+    pack_type: String,
+    folder_name: String,
+) -> AppResult<()> {
+    services::bedrock::delete_installed_bedrock_pack(edition, &pack_type, &folder_name)
+}
+
+#[tauri::command]
+async fn launch_horizon_client(state: State<'_, AppState>) -> AppResult<String> {
+    let custom_horizon = state.settings.lock().unwrap().horizon_exe_path.clone();
+    services::bedrock::launch_horizon(custom_horizon.as_deref())
+}
+
+#[tauri::command]
+async fn get_horizon_latest_release() -> AppResult<services::bedrock::HorizonReleaseInfo> {
+    services::bedrock::fetch_horizon_latest_release().await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let app_state = AppState::load_or_init();
@@ -2454,6 +2561,16 @@ pub fn run() {
             scan_instance_translatables,
             translate_instance_mods,
             clear_translation_cache,
+            get_bedrock_environment_status,
+            launch_bedrock_edition,
+            open_bedrock_folder,
+            search_bedrock_addons,
+            install_bedrock_addon_from_cf,
+            install_local_bedrock_pack,
+            list_installed_bedrock_packs,
+            delete_installed_bedrock_pack,
+            launch_horizon_client,
+            get_horizon_latest_release,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

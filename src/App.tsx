@@ -15,6 +15,9 @@ const DashboardPage = React.lazy(() =>
 const InstancesPage = React.lazy(() =>
   import('./pages/InstancesPage').then((m) => ({ default: m.InstancesPage })),
 );
+const BedrockPage = React.lazy(() =>
+  import('./pages/BedrockPage').then((m) => ({ default: m.BedrockPage })),
+);
 const ServersPage = React.lazy(() =>
   import('./pages/ServersPage').then((m) => ({ default: m.ServersPage })),
 );
@@ -76,6 +79,8 @@ export const App: React.FC = () => {
         return <DashboardPage />;
       case 'instances':
         return <InstancesPage />;
+      case 'bedrock':
+        return <BedrockPage />;
       case 'servers':
         return <ServersPage />;
       case 'mc-tools':

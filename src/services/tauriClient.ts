@@ -42,6 +42,12 @@ import type {
   TranslateScanSummary,
   TranslateProgressPayload,
   TranslateInstanceResult,
+  BedrockEditionKind,
+  BedrockEnvironmentStatus,
+  InstalledBedrockPack,
+  BedrockAddonSearchItem,
+  BedrockInstallResult,
+  HorizonReleaseInfo,
 } from '../types';
 
 const MOCK_STORAGE_KEY = 'aethercraft_mock_state_v1';
@@ -2463,29 +2469,29 @@ export async function checkLauncherUpdate(
 ): Promise<UpdateCheckResult> {
   if (!isTauriRuntime()) {
     return {
-      current_version: '0.7.4',
-      latest_version: '0.7.4',
+      current_version: '0.8.0',
+      latest_version: '0.8.0',
       update_available: false,
-      release_title: 'v0.7.4 (Bản mới nhất)',
+      release_title: 'v0.8.0 (Bản mới nhất)',
       release_notes: 'Bạn đang sử dụng phiên bản mới nhất của Aetherium Launcher.',
       published_at: new Date().toISOString(),
       assets: [
         {
-          name: 'Aetherium-Launcher-v0.7.4-windows-x64.msi',
-          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.7.4/Aetherium-Launcher-v0.7.4-windows-x64.msi',
+          name: 'Aetherium-Launcher-v0.8.0-windows-x64.msi',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.8.0/Aetherium-Launcher-v0.8.0-windows-x64.msi',
           size: 78500000,
           kind: 'msi',
         },
         {
-          name: 'Aetherium-Launcher-v0.7.4-windows-x64-setup.exe',
-          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.7.4/Aetherium-Launcher-v0.7.4-windows-x64-setup.exe',
+          name: 'Aetherium-Launcher-v0.8.0-windows-x64-setup.exe',
+          download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.8.0/Aetherium-Launcher-v0.8.0-windows-x64-setup.exe',
           size: 82300000,
           kind: 'exe',
         },
       ],
       selected_asset: {
-        name: 'Aetherium-Launcher-v0.7.4-windows-x64.msi',
-        download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.7.4/Aetherium-Launcher-v0.7.4-windows-x64.msi',
+        name: 'Aetherium-Launcher-v0.8.0-windows-x64.msi',
+        download_url: 'https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v0.8.0/Aetherium-Launcher-v0.8.0-windows-x64.msi',
         size: 78500000,
         kind: 'msi',
       },
@@ -2834,6 +2840,140 @@ export async function listenTranslateProgress(
   );
 }
 
+export async function getBedrockEnvironmentStatus(): Promise<BedrockEnvironmentStatus> {
+  if (isTauriRuntime()) {
+    return invoke<BedrockEnvironmentStatus>('get_bedrock_environment_status');
+  }
+  return {
+    release_installed: false,
+    release_version: null,
+    release_data_dir: null,
+    preview_installed: false,
+    preview_version: null,
+    preview_data_dir: null,
+    horizon_installed: false,
+    horizon_exe_path: null,
+    horizon_latest_version: null,
+  };
+}
+
+export async function launchBedrockEdition(edition: BedrockEditionKind): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('launch_bedrock_edition', { edition });
+  }
+}
+
+export async function openBedrockFolder(
+  edition: BedrockEditionKind,
+  subpath?: string,
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('open_bedrock_folder', { edition, subpath: subpath ?? null });
+  }
+}
+
+export async function searchBedrockAddons(
+  query: string,
+  category = 'all',
+  offset = 0,
+  limit = 20,
+): Promise<BedrockAddonSearchItem[]> {
+  if (isTauriRuntime()) {
+    return invoke<BedrockAddonSearchItem[]>('search_bedrock_addons', {
+      query,
+      category,
+      offset,
+      limit,
+    });
+  }
+  return [];
+}
+
+export async function installBedrockAddonFromCf(
+  edition: BedrockEditionKind,
+  modId: number,
+  fileId: number,
+  downloadUrl: string | null | undefined,
+  fileName: string,
+): Promise<BedrockInstallResult> {
+  if (isTauriRuntime()) {
+    return invoke<BedrockInstallResult>('install_bedrock_addon_from_cf', {
+      edition,
+      modId,
+      fileId,
+      downloadUrl: downloadUrl ?? null,
+      fileName,
+    });
+  }
+  return {
+    installed_packs: [`behavior_packs/${fileName}`],
+    target_dir: 'mock/com.mojang',
+    pack_kind_summary: 'behavior_packs',
+  };
+}
+
+export async function installLocalBedrockPack(
+  edition: BedrockEditionKind,
+  fileName: string,
+  dataBase64: string,
+): Promise<BedrockInstallResult> {
+  if (isTauriRuntime()) {
+    return invoke<BedrockInstallResult>('install_local_bedrock_pack', {
+      edition,
+      fileName,
+      dataBase64,
+    });
+  }
+  return {
+    installed_packs: [`behavior_packs/${fileName}`],
+    target_dir: 'mock/com.mojang',
+    pack_kind_summary: 'behavior_packs',
+  };
+}
+
+export async function listInstalledBedrockPacks(
+  edition: BedrockEditionKind,
+): Promise<InstalledBedrockPack[]> {
+  if (isTauriRuntime()) {
+    return invoke<InstalledBedrockPack[]>('list_installed_bedrock_packs', { edition });
+  }
+  return [];
+}
+
+export async function deleteInstalledBedrockPack(
+  edition: BedrockEditionKind,
+  packType: string,
+  folderName: string,
+): Promise<void> {
+  if (isTauriRuntime()) {
+    await invoke<void>('delete_installed_bedrock_pack', {
+      edition,
+      packType,
+      folderName,
+    });
+  }
+}
+
+export async function launchHorizonClient(): Promise<string> {
+  if (isTauriRuntime()) {
+    return invoke<string>('launch_horizon_client');
+  }
+  return 'Horizon.exe';
+}
+
+export async function getHorizonLatestRelease(): Promise<HorizonReleaseInfo> {
+  if (isTauriRuntime()) {
+    return invoke<HorizonReleaseInfo>('get_horizon_latest_release');
+  }
+  return {
+    version: 'latest',
+    release_name: 'Horizon Client',
+    html_url: 'https://playhorizon.dev',
+    windows_asset_name: null,
+    windows_download_url: null,
+  };
+}
+
 export const tauriClient = {
   isTauriRuntime,
   getSettings,
@@ -2929,4 +3069,14 @@ export const tauriClient = {
   translateInstanceMods,
   clearTranslationCache,
   listenTranslateProgress,
+  getBedrockEnvironmentStatus,
+  launchBedrockEdition,
+  openBedrockFolder,
+  searchBedrockAddons,
+  installBedrockAddonFromCf,
+  installLocalBedrockPack,
+  listInstalledBedrockPacks,
+  deleteInstalledBedrockPack,
+  launchHorizonClient,
+  getHorizonLatestRelease,
 };
