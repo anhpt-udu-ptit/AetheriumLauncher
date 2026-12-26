@@ -215,23 +215,23 @@ jobs:
             (Join-Path $stage "Aetherium-Launcher-$tag-windows-x64-portable.zip"),
             (Join-Path $stage "SHA256SUMS.txt")
           )
-          $policyFooter = @"
-
----
-
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-- **Homepage**: https://anhpt-udu-ptit.github.io/AetheriumLauncher/
-- **Code signing policy**: https://github.com/anhpt-udu-ptit/AetheriumLauncher/blob/main/CODE_SIGNING_POLICY.md
-- **Privacy policy**: https://github.com/anhpt-udu-ptit/AetheriumLauncher/blob/main/PRIVACY.md
-- **Verify download (PowerShell)**:
-  ```powershell
-  Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-$tag-windows-x64-setup.exe
-  Get-AuthenticodeSignature .\Aetherium-Launcher-$tag-windows-x64-setup.exe | Format-List Status, SignerCertificate
-  ```
-"@
+          $policyFooter = @(
+            "",
+            "---",
+            "",
+            "## Code signing policy",
+            "",
+            "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).",
+            "",
+            "- **Homepage**: https://anhpt-udu-ptit.github.io/AetheriumLauncher/",
+            "- **Code signing policy**: https://github.com/anhpt-udu-ptit/AetheriumLauncher/blob/main/CODE_SIGNING_POLICY.md",
+            "- **Privacy policy**: https://github.com/anhpt-udu-ptit/AetheriumLauncher/blob/main/PRIVACY.md",
+            "- **Verify download (PowerShell)**:",
+            '  ```powershell',
+            "  Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-$tag-windows-x64-setup.exe",
+            "  Get-AuthenticodeSignature .\Aetherium-Launcher-$tag-windows-x64-setup.exe | Format-List Status, SignerCertificate",
+            '  ```'
+          ) -join "`n"
           $notesFile = Join-Path $stage "release-notes.md"
           $exists = gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
