@@ -58,6 +58,10 @@ export interface LauncherState {
   downloads: DownloadTaskProgress[];
   logs: string[];
   latestCrash: CrashAnalysisReport | null;
+  lastLaunchInstanceId: string | null;
+  autoCheckModsBeforeLaunch: boolean;
+  setAutoCheckModsBeforeLaunch: (enabled: boolean) => void;
+  dismissCrash: () => void;
 
   activeKit: UiverseKitId;
   customTokens: Partial<ThemeTokens>;
@@ -74,6 +78,9 @@ export interface LauncherState {
   initialize: () => Promise<void>;
   mobileNavOpen: boolean;
   setMobileNavOpen: (open: boolean) => void;
+  instanceSettingsOpen: boolean;
+  setInstanceSettingsOpen: (open: boolean) => void;
+  openInstanceSettings: (instanceId?: string | null) => void;
   setActiveTab: (tab: NavTabId) => void;
   setLanguage: (lang: 'vi' | 'en') => void;
   setGlobalSearchQuery: (query: string) => void;
@@ -107,7 +114,11 @@ export interface LauncherState {
   updateInstance: (input: UpdateInstanceInput) => Promise<InstanceConfig>;
   duplicateInstance: (id: string, newName?: string) => Promise<InstanceConfig>;
   deleteInstance: (id: string) => Promise<void>;
-  launchInstance: (id: string, quickPlay?: QuickPlayTarget) => Promise<void>;
+  launchInstance: (
+    id: string,
+    quickPlay?: QuickPlayTarget,
+    skipPrecheck?: boolean,
+  ) => Promise<void>;
   stopRunningInstance: () => Promise<void>;
   pollRunningTelemetry: () => Promise<void>;
 
@@ -173,6 +184,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   initialized: false,
   activeTab: 'dashboard',
   mobileNavOpen: false,
+  instanceSettingsOpen: false,
   language: 'vi',
   globalSearchQuery: '',
   settings: DEFAULT_SETTINGS,
@@ -199,6 +211,18 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     '[Aetherium] Ready — Select an instance and press PLAY to start.',
   ],
   latestCrash: null,
+  lastLaunchInstanceId: null,
+  autoCheckModsBeforeLaunch:
+    typeof localStorage !== 'undefined'
+      ? localStorage.getItem('ae_auto_check_mods') !== '0'
+      : true,
+  setAutoCheckModsBeforeLaunch: (enabled) => {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('ae_auto_check_mods', enabled ? '1' : '0');
+    }
+    set({ autoCheckModsBeforeLaunch: enabled });
+  },
+  dismissCrash: () => set({ latestCrash: null }),
 
   activeKit: 'aether-prismatic',
   customTokens: {},
@@ -327,6 +351,14 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
   setActiveTab: (tab) => set({ activeTab: tab, mobileNavOpen: false }),
   setMobileNavOpen: (open) => set({ mobileNavOpen: open }),
+  setInstanceSettingsOpen: (open) => set({ instanceSettingsOpen: open }),
+  openInstanceSettings: (instanceId) =>
+    set((state) => ({
+      activeTab: 'instances',
+      mobileNavOpen: false,
+      selectedInstanceId: instanceId !== undefined ? instanceId : state.selectedInstanceId,
+      instanceSettingsOpen: true,
+    })),
 
   setLanguage: (lang) => {
     const updated: LauncherSettings = { ...get().settings, language: lang };
@@ -492,17 +524,51 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     });
   },
 
-  launchInstance: async (id, quickPlay) => {
+  launchInstance: async (id, quickPlay, skipPrecheck) => {
     const instance = get().instances.find((i) => i.id === id);
     const activeAcc = get().accounts.find(
       (a) => a.id === get().activeAccountId,
     );
     if (!instance) return;
 
-    set({ isLaunching: true, latestCrash: null });
+    set({ isLaunching: true, latestCrash: null, lastLaunchInstanceId: id });
     get().appendLog(
       `[Launcher] Preparing "${instance.name}" (${instance.mc_version} / ${instance.loader})...`,
     );
+
+    if (!skipPrecheck && get().autoCheckModsBeforeLaunch && instance.loader !== 'Vanilla') {
+      const scan = await tauriClient.scanInstanceMods(id).catch(() => null);
+      const errIssues = scan?.issues?.filter((x) => x.severity === 'error') ?? [];
+      if (errIssues.length > 0) {
+        const offending = Array.from(
+          new Set(
+            errIssues.flatMap((x) =>
+              x.files && x.files.length > 0 ? x.files : [x.mod_id],
+            ),
+          ),
+        ).filter(Boolean);
+        set({
+          isLaunching: false,
+          latestCrash: {
+            error_code: -2,
+            category: 'MOD_DEPENDENCY_ERROR',
+            summary_vi: errIssues[0].message_vi,
+            summary_en: errIssues[0].message_en,
+            causes: errIssues.map((x) =>
+              get().language === 'vi' ? x.message_vi : x.message_en,
+            ),
+            recommendations: [
+              get().language === 'vi'
+                ? 'Cập nhật hoặc tạm tắt mod gây xung đột rồi nhấn Khởi chạy lại.'
+                : 'Update or disable conflicting mods, then relaunch.',
+            ],
+            offending_mods: offending,
+            raw_excerpt: errIssues.map((x) => `[${x.issue_type}] ${x.mod_id}`).join('\n'),
+          },
+        });
+        return;
+      }
+    }
 
     if (activeAcc) {
       get().appendLog(

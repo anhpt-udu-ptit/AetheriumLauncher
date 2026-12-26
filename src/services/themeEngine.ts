@@ -148,6 +148,7 @@ const ALL_OVERRIDE_VARS = [
   '--ui-text-muted',
   '--ui-accent',
   '--ui-accent-hover',
+  '--ui-accent-soft',
   '--ui-accent-secondary',
   '--ui-accent-contrast',
   '--ui-danger',
@@ -434,6 +435,12 @@ export function applyThemeToDocument(
   setIfDefined('textSecondary', '--ui-text-secondary');
   setIfDefined('textMuted', '--ui-text-muted');
   setIfDefined('accent', '--ui-accent');
+  if (safeOverrides.accent !== undefined) {
+    root.style.setProperty(
+      '--ui-accent-soft',
+      `color-mix(in srgb, ${safeOverrides.accent} 14%, transparent)`,
+    );
+  }
   setIfDefined('accentHover', '--ui-accent-hover');
   setIfDefined('accentSecondary', '--ui-accent-secondary');
   setIfDefined('accentContrast', '--ui-accent-contrast');

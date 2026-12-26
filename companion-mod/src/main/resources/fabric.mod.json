@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "aetherium_companion",
+  "version": "${version}",
+  "name": "Aetherium Companion",
+  "description": "Ultra-lightweight built-in HUD editor, mod manager, config bridge, and QoL suite for Aetherium Launcher.",
+  "authors": [
+    "Aetherium Team"
+  ],
+  "contact": {
+    "homepage": "https://github.com/anhpt-udu-ptit/AetheriumLauncher"
+  },
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.aetherium.companion.AetheriumCompanionClient"
+    ]
+  },
+  "mixins": [
+    "aetherium_companion.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.0",
+    "minecraft": "${minecraft_version}.x",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

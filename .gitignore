@@ -12,6 +12,11 @@ release/
 # Tauri & Rust build artifacts
 src-tauri/target/
 
+# Gradle & Companion Mod build caches
+companion-mod/.gradle/
+companion-mod/build/
+companion-mod/run/
+
 # Logs
 npm-debug.log*
 yarn-debug.log*

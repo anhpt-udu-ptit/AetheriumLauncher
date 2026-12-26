@@ -6,7 +6,6 @@ import {
   ChevronRight,
   Copy,
   ExternalLink,
-  Layers,
   Link2,
   Loader2,
   LogOut,
@@ -326,6 +325,7 @@ export const WindowTitlebar: React.FC = () => {
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-[var(--ui-bg-hover)]"
             style={{
               background: seasonMenuOpen ? 'var(--ui-bg-hover)' : undefined,
+              color: 'var(--ui-text-secondary)',
             }}
           >
             <AetheriumIcon name={seasonIconName} className="h-4 w-4" />
@@ -333,10 +333,11 @@ export const WindowTitlebar: React.FC = () => {
 
           {seasonMenuOpen && (
             <div
-              className="ui-popover-enter absolute right-0 top-[calc(100%+6px)] z-50 w-56 rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5"
+              className="ui-popover-enter absolute right-0 top-[calc(100%+6px)] z-50 w-56 rounded-xl p-1.5 flex flex-col gap-0.5"
               style={{
                 background: 'var(--ui-bg-popover, var(--ui-bg-surface))',
                 border: '1px solid var(--ui-border-strong)',
+                boxShadow: 'var(--ui-shadow-popover)',
               }}
             >
               <div
@@ -490,10 +491,11 @@ export const WindowTitlebar: React.FC = () => {
 
           {accountMenuOpen && (
             <div
-              className="ui-popover-enter absolute right-0 top-[calc(100%+6px)] z-50 w-64 rounded-xl p-1.5 shadow-2xl"
+              className="ui-popover-enter absolute right-0 top-[calc(100%+6px)] z-50 w-64 rounded-xl p-1.5"
               style={{
                 background: 'var(--ui-bg-popover, var(--ui-bg-surface))',
                 border: '1px solid var(--ui-border-strong)',
+                boxShadow: 'var(--ui-shadow-popover)',
               }}
             >
               {/* Active account summary -> opens Profile page */}
@@ -561,10 +563,11 @@ export const WindowTitlebar: React.FC = () => {
 
                 {switcherOpen && (
                   <div
-                    className="ui-popover-enter absolute right-[calc(100%+8px)] top-0 z-50 w-64 rounded-xl p-1.5 shadow-2xl"
+                    className="ui-popover-enter absolute right-[calc(100%+8px)] top-0 z-50 w-64 rounded-xl p-1.5"
                     style={{
                       background: 'var(--ui-bg-popover, var(--ui-bg-surface))',
                       border: '1px solid var(--ui-border-strong)',
+                      boxShadow: 'var(--ui-shadow-popover)',
                     }}
                   >
                     <div
@@ -827,10 +830,11 @@ export const WindowTitlebar: React.FC = () => {
           data-no-drag
         >
           <div
-            className="w-full max-w-[380px] rounded-2xl p-5 shadow-2xl flex flex-col gap-3"
+            className="w-full max-w-[380px] rounded-2xl p-5 flex flex-col gap-3"
             style={{
               background: 'var(--ui-bg-surface)',
               border: '1px solid var(--ui-border-strong)',
+              boxShadow: 'var(--ui-shadow-popover)',
             }}
           >
             <div className="flex items-center justify-between">

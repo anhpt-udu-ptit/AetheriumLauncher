@@ -825,6 +825,7 @@ export interface CreateInstanceInput {
   custom_jvm_args?: string[];
   resolution_width?: number;
   resolution_height?: number;
+  enable_aetherium_mod?: boolean;
 }
 
 export async function createInstance(
@@ -842,6 +843,7 @@ export async function createInstance(
       customJvmArgs: input.custom_jvm_args ?? [],
       resolutionWidth: input.resolution_width ?? 1280,
       resolutionHeight: input.resolution_height ?? 720,
+      enableAetheriumMod: input.enable_aetherium_mod ?? null,
     });
   }
   const state = loadMockState();
@@ -1744,6 +1746,8 @@ export interface UpdateInstanceInput {
   resolutionWidth?: number;
   resolutionHeight?: number;
   autoTuneOptionsOnLaunch?: boolean;
+  enableAetheriumMod?: boolean;
+  icon?: string | null;
 }
 
 export async function updateInstanceConfig(
@@ -1762,6 +1766,8 @@ export async function updateInstanceConfig(
       resolutionWidth: input.resolutionWidth ?? null,
       resolutionHeight: input.resolutionHeight ?? null,
       autoTuneOptionsOnLaunch: input.autoTuneOptionsOnLaunch ?? null,
+      enableAetheriumMod: input.enableAetheriumMod ?? null,
+      icon: input.icon === undefined ? null : (input.icon ?? ''),
     });
   }
   const state = loadMockState();
@@ -1784,6 +1790,12 @@ export async function updateInstanceConfig(
   if (input.customJvmArgs) target.custom_jvm_args = input.customJvmArgs;
   if (input.resolutionWidth) target.resolution_width = input.resolutionWidth;
   if (input.resolutionHeight) target.resolution_height = input.resolutionHeight;
+  if (input.enableAetheriumMod !== undefined) {
+    target.enable_aetherium_mod = input.enableAetheriumMod;
+  }
+  if (input.icon !== undefined) {
+    target.icon = input.icon && input.icon.trim() ? input.icon.trim() : null;
+  }
   if (input.autoTuneOptionsOnLaunch !== undefined) {
     target.perf_config = {
       ...(target.perf_config ?? {
@@ -1999,6 +2011,34 @@ export async function writeInstanceOptions(
     ...opts,
     keybind_count: 28,
     raw_entries: {},
+  };
+}
+
+export async function writeInstanceOptionsEntries(
+  instanceId: string,
+  entries: Record<string, string>,
+): Promise<MinecraftOptionsSummary> {
+  if (isTauriRuntime()) {
+    return invoke<MinecraftOptionsSummary>('write_instance_options_entries', {
+      instanceId,
+      entries,
+    });
+  }
+  const fovRaw = entries.fov !== undefined ? Number(entries.fov) : 0.5;
+  return {
+    fov: Number.isFinite(fovRaw) ? Math.round(Math.min(110, Math.max(30, fovRaw * 40 + 70))) : 90,
+    gamma: entries.gamma !== undefined ? Number(entries.gamma) || 0 : 1.0,
+    render_distance: entries.renderDistance !== undefined ? Number(entries.renderDistance) || 12 : 12,
+    simulation_distance:
+      entries.simulationDistance !== undefined ? Number(entries.simulationDistance) || 12 : 12,
+    max_fps: entries.maxFps !== undefined ? Number(entries.maxFps) || 165 : 165,
+    gui_scale: entries.guiScale !== undefined ? Number(entries.guiScale) || 0 : 0,
+    vsync: entries.enableVsync ? entries.enableVsync === 'true' : false,
+    master_volume:
+      entries.soundCategory_master !== undefined ? Number(entries.soundCategory_master) || 0 : 0.85,
+    keybind_count: Object.keys(entries).filter((k) => k.startsWith('key_')).length || 28,
+    entity_shadows: entries.entityShadows ? entries.entityShadows === 'true' : true,
+    raw_entries: { ...entries },
   };
 }
 
@@ -2963,6 +3003,7 @@ export const tauriClient = {
   openInstanceFolder,
   readInstanceOptions,
   writeInstanceOptions,
+  writeInstanceOptionsEntries,
   copyInstanceKeybinds,
   openExternalUrl,
   windowMinimize,

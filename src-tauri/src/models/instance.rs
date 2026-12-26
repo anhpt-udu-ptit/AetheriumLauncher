@@ -46,6 +46,8 @@ pub struct InstanceConfig {
     pub created_at: String,
     #[serde(default)]
     pub perf_config: InstancePerfConfig,
+    #[serde(default)]
+    pub enable_aetherium_mod: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

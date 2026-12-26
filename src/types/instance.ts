@@ -27,6 +27,7 @@ export interface InstanceConfig {
   play_time_seconds: number;
   created_at: string;
   perf_config?: InstancePerfConfig;
+  enable_aetherium_mod?: boolean;
 }
 
 export interface WorldInfo {

@@ -1000,6 +1000,7 @@ async fn create_instance(
     custom_jvm_args: Vec<String>,
     resolution_width: u32,
     resolution_height: u32,
+    enable_aetherium_mod: Option<bool>,
 ) -> AppResult<InstanceConfig> {
     Box::pin(async move {
         let trimmed_name = name.trim();
@@ -1031,6 +1032,9 @@ async fn create_instance(
         }
         std::fs::create_dir_all(inst_dir.join("backups"))?;
 
+        let default_companion = matches!(loader, ModLoaderType::Fabric)
+            && crate::services::minecraft::companion::is_companion_supported(&loader, &mc_version);
+
         let instance = InstanceConfig {
             id,
             name: final_name,
@@ -1048,6 +1052,7 @@ async fn create_instance(
             play_time_seconds: 0,
             created_at: chrono::Utc::now().to_rfc3339(),
             perf_config: InstancePerfConfig::default(),
+            enable_aetherium_mod: enable_aetherium_mod.unwrap_or(default_companion),
         };
 
         {
@@ -1116,6 +1121,9 @@ async fn launch_instance(
                     hibernation_mode: hib_mode,
                     preferred_java_vendor: settings.preferred_java_vendor,
                     p_core_mask,
+                    active_ui_kit: settings.active_ui_kit.clone(),
+                    custom_theme_tokens: settings.custom_theme_tokens.clone(),
+                    language: settings.language.clone(),
                 },
             )
         };
@@ -1560,6 +1568,7 @@ async fn install_modpack_as_instance(
             play_time_seconds: 0,
             created_at: chrono::Utc::now().to_rfc3339(),
             perf_config: InstancePerfConfig::default(),
+            enable_aetherium_mod: false,
         };
 
         let filter_mc = (!initial_mc.is_empty()).then_some(initial_mc.as_str());
@@ -1838,6 +1847,23 @@ async fn restore_instance_world(
 }
 
 #[tauri::command]
+async fn get_companion_mod_status(
+    state: State<'_, AppState>,
+    mc_version: String,
+    loader: ModLoaderType,
+) -> AppResult<serde_json::Value> {
+    let supported = crate::services::minecraft::companion::is_companion_supported(&loader, &mc_version);
+    let data_root = state.data_root();
+    let jar_available = supported
+        && crate::services::minecraft::companion::resolve_companion_jar_path(None, &data_root, &mc_version).is_some();
+    Ok(serde_json::json!({
+        "supported": supported,
+        "jar_available": jar_available,
+        "mc_version": mc_version,
+    }))
+}
+
+#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 async fn update_instance(
     state: State<'_, AppState>,
@@ -1852,6 +1878,8 @@ async fn update_instance(
     resolution_width: Option<u32>,
     resolution_height: Option<u32>,
     auto_tune_options_on_launch: Option<bool>,
+    enable_aetherium_mod: Option<bool>,
+    icon: Option<String>,
 ) -> AppResult<InstanceConfig> {
     let updated = {
         let mut instances = state.instances.lock().unwrap();
@@ -1895,6 +1923,16 @@ async fn update_instance(
         }
         if let Some(auto_opts) = auto_tune_options_on_launch {
             target.perf_config.auto_tune_options_on_launch = auto_opts;
+        }
+        if let Some(en) = enable_aetherium_mod {
+            target.enable_aetherium_mod = en;
+        }
+        if let Some(ic) = icon {
+            target.icon = if ic.trim().is_empty() {
+                None
+            } else {
+                Some(ic.trim().to_string())
+            };
         }
         target.clone()
     };
@@ -1965,6 +2003,7 @@ async fn duplicate_instance(
         play_time_seconds: 0,
         created_at: chrono::Utc::now().to_rfc3339(),
         perf_config: source.perf_config,
+        enable_aetherium_mod: source.enable_aetherium_mod,
     };
 
     {
@@ -2186,6 +2225,16 @@ async fn write_instance_options(
         vsync,
         master_volume,
     )
+}
+
+#[tauri::command]
+async fn write_instance_options_entries(
+    state: State<'_, AppState>,
+    instance_id: String,
+    entries: std::collections::BTreeMap<String, String>,
+) -> AppResult<MinecraftOptionsSummary> {
+    let inst_dir = instance_dir_for(&state, &instance_id)?;
+    crate::services::instance_io::options::write_instance_options_entries(&inst_dir, entries)
 }
 
 #[tauri::command]
@@ -2789,6 +2838,7 @@ pub fn run() {
             open_instance_folder,
             read_instance_options,
             write_instance_options,
+            write_instance_options_entries,
             copy_instance_keybinds,
             apply_instance_options_preset,
             restore_instance_options_backup,
@@ -2823,6 +2873,7 @@ pub fn run() {
             save_skin_outfit,
             delete_skin_outfit,
             search_global_servers,
+            get_companion_mod_status,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

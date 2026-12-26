@@ -1,6 +1,6 @@
 # Aetherium Launcher
 
-![Version](https://img.shields.io/badge/version-0.9.8-blue)
+![Version](https://img.shields.io/badge/version-0.9.9-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-informational)
 
@@ -35,15 +35,15 @@ Aetherium Launcher là trình khởi chạy Minecraft mã nguồn mở hiện đ
 
 Yêu cầu hệ thống: Windows 10/11 64-bit, Node.js 20 trở lên, Rust 1.80+ (với `cargo` và toolchain MinGW-w64 hoặc MSVC), Microsoft Edge WebView2 Runtime và Java Runtime Environment (JRE/JDK 8, 17, 21 hoặc 25 tùy phiên bản Minecraft).
 
-Liên kết tải Release: Truy cập trang [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v0.9.8) để tải gói cài đặt phù hợp với hệ thống Windows x64:
-- `Aetherium-Launcher-v0.9.8-windows-x64-setup.exe`: Bộ cài đặt NSIS tiêu chuẩn tự động thiết lập và tạo shortcut.
-- `Aetherium-Launcher-v0.9.8-windows-x64.msi`: Gói cài đặt Windows Installer (`.msi`).
-- `Aetherium-Launcher-v0.9.8-windows-x64-portable.zip`: Gói chạy ngay dạng Portable không cần cài đặt.
+Liên kết tải Release: Truy cập trang [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v0.9.9) để tải gói cài đặt phù hợp với hệ thống Windows x64:
+- `Aetherium-Launcher-v0.9.9-windows-x64-setup.exe`: Bộ cài đặt NSIS tiêu chuẩn tự động thiết lập và tạo shortcut.
+- `Aetherium-Launcher-v0.9.9-windows-x64.msi`: Gói cài đặt Windows Installer (`.msi`).
+- `Aetherium-Launcher-v0.9.9-windows-x64-portable.zip`: Gói chạy ngay dạng Portable không cần cài đặt.
 
 Xác minh tính toàn vẹn gói tải xuống bằng mã băm SHA-256 (đối chiếu với `SHA256SUMS.txt`) và chữ ký số Authenticode:
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v0.9.8-windows-x64-setup.exe
-Get-AuthenticodeSignature .\Aetherium-Launcher-v0.9.8-windows-x64-setup.exe | Format-List Status, SignerCertificate
+Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v0.9.9-windows-x64-setup.exe
+Get-AuthenticodeSignature .\Aetherium-Launcher-v0.9.9-windows-x64-setup.exe | Format-List Status, SignerCertificate
 ```
 
 ### Gỡ cài đặt (Uninstallation)

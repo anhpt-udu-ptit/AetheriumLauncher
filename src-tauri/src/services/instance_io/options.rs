@@ -359,6 +359,35 @@ pub fn write_instance_options(
     read_instance_options(instance_dir)
 }
 
+/// Merges arbitrary key/value entries into `.minecraft/options.txt` while preserving untouched keys.
+pub fn write_instance_options_entries(
+    instance_dir: &Path,
+    entries: BTreeMap<String, String>,
+) -> AppResult<MinecraftOptionsSummary> {
+    let mc_dir = instance_dir.join(".minecraft");
+    std::fs::create_dir_all(&mc_dir)?;
+    let path = mc_dir.join("options.txt");
+
+    let mut map = if path.is_file() {
+        let raw = std::fs::read_to_string(&path)?;
+        parse_options_map(&raw)
+    } else {
+        BTreeMap::new()
+    };
+
+    for (raw_k, raw_v) in entries {
+        let key = raw_k.trim();
+        if key.is_empty() || key.contains(':') || key.contains('\r') || key.contains('\n') {
+            continue;
+        }
+        let val = raw_v.replace(['\r', '\n'], " ");
+        map.insert(key.to_string(), val.trim().to_string());
+    }
+
+    std::fs::write(&path, serialize_options_map(&map))?;
+    read_instance_options(instance_dir)
+}
+
 /// Copies all `key_*` entries from `source_instance_dir/.minecraft/options.txt` into `target_instance_dir`.
 pub fn copy_instance_keybinds(
     source_instance_dir: &Path,
@@ -457,6 +486,48 @@ mod tests {
         // Legacy 1.8.9 check
         let legacy = apply_options_fps_preset(&inst, "1.8.9", PerfPresetId::Potato).unwrap();
         assert_eq!(legacy.raw_entries.get("fancyGraphics").map(|s| s.as_str()), Some("false"));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_write_instance_options_entries_merges_and_sanitizes() {
+        let root = std::env::temp_dir().join(format!(
+            "mc_opts_entries_{}",
+            uuid::Uuid::new_v4().simple()
+        ));
+        let inst = root.join("custom");
+        std::fs::create_dir_all(inst.join(".minecraft")).unwrap();
+        std::fs::write(
+            inst.join(".minecraft").join("options.txt"),
+            "fov:0.5\ngamma:1.0\nuntouchedKey:keepMe\n",
+        )
+        .unwrap();
+
+        let mut updates = BTreeMap::new();
+        updates.insert("fovEffectScale".to_string(), "0.50".to_string());
+        updates.insert("fullscreen".to_string(), "true".to_string());
+        updates.insert("entityShadows".to_string(), "false".to_string());
+        updates.insert("key_key.sprint".to_string(), "key.keyboard.left.control".to_string());
+        updates.insert("soundCategory_music".to_string(), "0.25\ninjected".to_string());
+        updates.insert("bad:key".to_string(), "ignored".to_string());
+        updates.insert("bad\nkey".to_string(), "ignored".to_string());
+
+        let summary = write_instance_options_entries(&inst, updates).unwrap();
+        assert_eq!(summary.raw_entries.get("untouchedKey").map(|s| s.as_str()), Some("keepMe"));
+        assert_eq!(summary.raw_entries.get("fovEffectScale").map(|s| s.as_str()), Some("0.50"));
+        assert_eq!(summary.raw_entries.get("fullscreen").map(|s| s.as_str()), Some("true"));
+        assert!(!summary.entity_shadows);
+        assert_eq!(
+            summary.raw_entries.get("key_key.sprint").map(|s| s.as_str()),
+            Some("key.keyboard.left.control")
+        );
+        assert_eq!(
+            summary.raw_entries.get("soundCategory_music").map(|s| s.as_str()),
+            Some("0.25 injected")
+        );
+        assert!(!summary.raw_entries.contains_key("bad:key"));
+        assert!(!summary.raw_entries.contains_key("bad\nkey"));
 
         let _ = std::fs::remove_dir_all(&root);
     }

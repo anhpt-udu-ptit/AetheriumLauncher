@@ -1,3 +1,4 @@
+pub mod companion;
 pub mod crash_analyzer;
 pub mod fabric_quilt;
 pub mod forge_neoforge;

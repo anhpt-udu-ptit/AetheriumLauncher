@@ -17,6 +17,7 @@ import { translate } from '../i18n';
 import { tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
 import { ContentDetailView } from '../components/content/ContentDetailView';
+import { ModpackInstallModal } from '../components/instances/ModpackInstallModal';
 import type {
   ContentEnvironmentFilter,
   ContentItem,
@@ -374,6 +375,7 @@ export const ContentBrowserPage: React.FC = () => {
     null,
   );
   const [installingId, setInstallingId] = useState<string | null>(null);
+  const [modpackModalItem, setModpackModalItem] = useState<ContentItem | null>(null);
   const [batchChecking, setBatchChecking] = useState(false);
   const [batchUpdating, setBatchUpdating] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{
@@ -644,6 +646,10 @@ export const ContentBrowserPage: React.FC = () => {
     version?: ContentProjectVersion,
   ) => {
     const isModpack = item.project_type.toLowerCase() === 'modpack';
+    if (isModpack && !version) {
+      setModpackModalItem(item);
+      return;
+    }
     if (!isModpack && !targetInstance) return;
 
     const effectiveItem: ContentItem = version
@@ -1163,7 +1169,7 @@ export const ContentBrowserPage: React.FC = () => {
                   data-context-content-slug={item.slug}
                   data-context-content-type={item.project_type}
                   data-context-content-title={item.title}
-                  className="ui-cv-auto group flex items-center gap-3.5 sm:gap-4 py-3.5 px-2.5 -mx-2.5 rounded-xl transition-colors hover:bg-[var(--ui-bg-surface)]"
+                  className="group flex items-center gap-3.5 sm:gap-4 py-3 px-3 rounded-xl transition-colors hover:bg-[var(--ui-bg-surface)]"
                 >
                   {/* 64x64 Rounded Icon */}
                   <button
@@ -1755,6 +1761,24 @@ export const ContentBrowserPage: React.FC = () => {
           </div>
         )}
       </aside>
+
+      <ModpackInstallModal
+        item={modpackModalItem}
+        onClose={() => setModpackModalItem(null)}
+        onInstalled={async (resultInst) => {
+          setTargetInstanceId(resultInst.id);
+          await loadInstalled();
+          setStatusBanner({
+            type: 'ok',
+            instanceId: resultInst.id,
+            text:
+              language === 'vi'
+                ? `Đã cài đặt Modpack "${resultInst.name}" (${resultInst.mc_version} • ${resultInst.loader})!`
+                : `Installed Modpack "${resultInst.name}" (${resultInst.mc_version} • ${resultInst.loader})!`,
+          });
+        }}
+        onViewContents={(packItem) => setSelectedProject(packItem)}
+      />
     </div>
   );
 };

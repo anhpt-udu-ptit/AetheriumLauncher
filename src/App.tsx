@@ -2,8 +2,10 @@ import React, { Suspense, useEffect, useState } from 'react';
 import { AetheriumBootSplash } from './components/common/AetheriumLogo';
 import { AuthGateScreen } from './components/auth/AuthGateScreen';
 import { ContextMenu } from './components/layout/ContextMenu';
+import { CrashFixModal } from './components/layout/CrashFixModal';
 import { CreateProfileModal } from './components/layout/CreateProfileModal';
 import { DownloadTaskbar } from './components/layout/DownloadTaskbar';
+import { RunningInstancesPill } from './components/layout/RunningInstancesPill';
 import { SeasonalAmbientCanvas } from './components/layout/SeasonalAmbientCanvas';
 import { Sidebar } from './components/layout/Sidebar';
 import { UpdateModal } from './components/layout/UpdateModal';
@@ -133,6 +135,9 @@ export const App: React.FC = () => {
       {/* Floating Download / Launch / Crash Status Pill (hidden when idle) */}
       <DownloadTaskbar />
 
+      {/* Floating Running Instances Pill (shown while Minecraft is running) */}
+      <RunningInstancesPill />
+
       {/* Quick Create Profile Modal */}
       <CreateProfileModal
         open={createModalOpen}
@@ -141,6 +146,9 @@ export const App: React.FC = () => {
 
       {/* Auto-Updater Modal */}
       <UpdateModal />
+
+      {/* Smart Crash & Mod Incompatibility Auto-Fix Modal */}
+      <CrashFixModal />
 
       {/* Custom Theme-Synced Context Menu */}
       <ContextMenu />

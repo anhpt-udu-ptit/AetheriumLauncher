@@ -1,0 +1,213 @@
+package com.aetherium.companion;
+
+import com.aetherium.companion.core.config.ProfileManager;
+import com.aetherium.companion.core.config.WaypointManager;
+import com.aetherium.companion.core.cosmetics.CosmeticManager;
+import com.aetherium.companion.core.ipc.LauncherIpcClient;
+import com.aetherium.companion.core.perf.CpsCounter;
+import com.aetherium.companion.core.perf.FrameTimeTracker;
+import com.aetherium.companion.core.servers.RecentServersStore;
+import com.aetherium.companion.core.theme.AetherTheme;
+import com.aetherium.companion.core.theme.LauncherBridgeConfig;
+import com.aetherium.companion.platform.compat.ExternalHudAdapterRegistry;
+import com.aetherium.companion.platform.hud.AetheriumHudInterceptor;
+import com.aetherium.companion.platform.modules.BuiltInHudRenderer;
+import com.aetherium.companion.platform.modules.CombatTracker;
+import com.aetherium.companion.platform.modules.FreelookModule;
+import com.aetherium.companion.platform.modules.FullbrightModule;
+import com.aetherium.companion.platform.modules.StopwatchModule;
+import com.aetherium.companion.platform.modules.ToggleSprintModule;
+import com.aetherium.companion.platform.modules.ZoomModule;
+import com.aetherium.companion.platform.perf.TurboPerformanceEngine;
+import com.aetherium.companion.platform.ui.AetheriumDashboardScreen;
+import com.aetherium.companion.platform.ui.AetheriumHudEditorScreen;
+import com.mojang.blaze3d.platform.InputConstants;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.KeyMapping;
+import net.minecraft.client.Minecraft;
+import net.minecraft.resources.Identifier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+
+import java.nio.file.Path;
+
+public final class AetheriumCompanionClient implements ClientModInitializer {
+    public static final String MOD_ID = "aetherium_companion";
+    public static final Logger LOGGER = LoggerFactory.getLogger(MOD_ID);
+
+    private static AetheriumCompanionClient INSTANCE;
+
+    private LauncherBridgeConfig bridge;
+    private ProfileManager profiles;
+    private CosmeticManager cosmetics;
+    private RecentServersStore recentServers;
+    private WaypointManager waypoints;
+    private LauncherIpcClient ipcClient;
+    private final CpsCounter cpsCounter = new CpsCounter();
+    private final FrameTimeTracker frameTracker = new FrameTimeTracker();
+    private final BuiltInHudRenderer hudRenderer = new BuiltInHudRenderer();
+
+    private KeyMapping keyDashboard;
+    private KeyMapping keyHudEditor;
+    private KeyMapping keyZoom;
+    private KeyMapping keyFreelook;
+    private KeyMapping keyFullbright;
+    private KeyMapping keyToggleSprint;
+    private KeyMapping keyStopwatch;
+    private KeyMapping keyQuickWaypoint;
+
+    public static AetheriumCompanionClient getInstance() {
+        return INSTANCE;
+    }
+
+    public ProfileManager profiles() { return profiles; }
+    public CosmeticManager cosmetics() { return cosmetics; }
+    public RecentServersStore recentServers() { return recentServers; }
+    public WaypointManager waypoints() { return waypoints; }
+    public LauncherBridgeConfig bridge() { return bridge; }
+    public LauncherIpcClient ipcClient() { return ipcClient; }
+    public CpsCounter cps() { return cpsCounter; }
+    public FrameTimeTracker frameTracker() { return frameTracker; }
+    public BuiltInHudRenderer hudRenderer() { return hudRenderer; }
+
+    public java.util.List<KeyMapping> getAllKeyMappings() {
+        return java.util.List.of(keyDashboard, keyHudEditor, keyZoom, keyFreelook, keyFullbright, keyToggleSprint, keyStopwatch, keyQuickWaypoint);
+    }
+
+    public AetherTheme activeTheme() {
+        String override = profiles.state().themeOverride;
+        if (override != null && !override.isBlank()) {
+            return AetherTheme.byId(override);
+        }
+        return bridge.resolveTheme();
+    }
+
+    @Override
+    public void onInitializeClient() {
+        INSTANCE = this;
+        Path configDir = FabricLoader.getInstance().getConfigDir().resolve("aetherium");
+        bridge = LauncherBridgeConfig.load(configDir.resolve("launcher_bridge.json"));
+        profiles = new ProfileManager(configDir);
+        profiles.load();
+        cosmetics = new CosmeticManager(configDir);
+        cosmetics.load();
+        recentServers = new RecentServersStore(configDir.resolve("recent_servers.json"));
+        recentServers.load();
+        waypoints = new WaypointManager(configDir.resolve("waypoints.json"));
+        waypoints.load();
+        ipcClient = new LauncherIpcClient(bridge);
+
+        registerKeybinds();
+        registerCommands();
+
+        // Single batched HUD render pass for all built-in Aetherium modules
+        HudElementRegistry.addLast(
+                Identifier.fromNamespaceAndPath(MOD_ID, "hud_root"),
+                (graphics, deltaTracker) -> hudRenderer.extractHud(graphics, Minecraft.getInstance(), this)
+        );
+
+        ClientLifecycleEvents.CLIENT_STARTED.register(mc -> {
+            AetheriumHudInterceptor.wrapAllDiscoveredLayers();
+            ExternalHudAdapterRegistry.ensureInitialized();
+            com.aetherium.companion.platform.cosmetics.PublicCapeProvider.requestLocalPlayerCape(mc, cosmetics);
+            LOGGER.info("Aetherium Companion initialized (theme={}, ipc={}, layers={})",
+                    activeTheme().id, ipcClient.isConnected(), AetheriumHudInterceptor.getKnownLayerIdStrings().size());
+        });
+
+        ClientTickEvents.START_CLIENT_TICK.register(ToggleSprintModule::tick);
+        ClientTickEvents.END_CLIENT_TICK.register(this::onEndClientTick);
+    }
+
+    private void registerKeybinds() {
+        KeyMapping.Category cat = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "main"));
+        keyDashboard = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.aetherium_companion.dashboard", InputConstants.Type.KEYBOARD, InputConstants.KEY_RSHIFT, cat));
+        keyHudEditor = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.aetherium_companion.hud_editor", InputConstants.Type.KEYBOARD, InputConstants.KEY_RCONTROL, cat));
+        keyZoom = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.aetherium_companion.zoom", InputConstants.Type.KEYBOARD, InputConstants.KEY_C, cat));
+        keyFreelook = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.aetherium_companion.freelook", InputConstants.Type.KEYBOARD, InputConstants.KEY_LALT, cat));
+        keyFullbright = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.aetherium_companion.fullbright", InputConstants.Type.KEYBOARD, InputConstants.KEY_G, cat));
+        keyToggleSprint = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.aetherium_companion.toggle_sprint", InputConstants.Type.KEYBOARD, InputConstants.KEY_I, cat));
+        keyStopwatch = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.aetherium_companion.stopwatch", InputConstants.Type.KEYBOARD, InputConstants.KEY_K, cat));
+        keyQuickWaypoint = KeyMappingHelper.registerKeyMapping(new KeyMapping(
+                "key.aetherium_companion.quick_waypoint", InputConstants.Type.KEYBOARD, InputConstants.KEY_N, cat));
+    }
+
+    private void registerCommands() {
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
+            dispatcher.register(ClientCommands.literal("aetherium")
+                    .executes(ctx -> {
+                        Minecraft mc = Minecraft.getInstance();
+                        mc.execute(() -> mc.gui.setScreen(new AetheriumDashboardScreen()));
+                        return 1;
+                    })
+                    .then(ClientCommands.literal("hud")
+                            .executes(ctx -> {
+                                Minecraft mc = Minecraft.getInstance();
+                                mc.execute(() -> mc.gui.setScreen(new AetheriumHudEditorScreen(null)));
+                                return 1;
+                            })));
+        });
+    }
+
+    private void onEndClientTick(Minecraft mc) {
+        CombatTracker.tick(mc);
+        TurboPerformanceEngine.tickWindow(profiles.state());
+        if (mc.gui.screen() == null) {
+            while (keyDashboard.consumeClick()) {
+                mc.gui.setScreen(new AetheriumDashboardScreen());
+            }
+            while (keyHudEditor.consumeClick()) {
+                mc.gui.setScreen(new AetheriumHudEditorScreen(null));
+            }
+            while (keyFullbright.consumeClick()) {
+                FullbrightModule.toggle();
+            }
+            while (keyToggleSprint.consumeClick()) {
+                ToggleSprintModule.toggleSprint();
+            }
+            while (keyStopwatch.consumeClick()) {
+                if (InputConstants.isKeyDown(InputConstants.KEY_LSHIFT) || InputConstants.isKeyDown(InputConstants.KEY_RSHIFT)) {
+                    StopwatchModule.reset();
+                } else {
+                    StopwatchModule.toggle();
+                }
+            }
+            while (keyQuickWaypoint.consumeClick()) {
+                if (mc.player != null && mc.level != null) {
+                    String dim = mc.level.dimension().identifier().toString();
+                    waypoints.add("WP #" + (waypoints.all().size() + 1), dim,
+                            mc.player.getBlockX(), mc.player.getBlockY(), mc.player.getBlockZ(), activeTheme().accent);
+                }
+            }
+            ZoomModule.setKeyHeld(isHeld(keyZoom));
+            FreelookModule.setKeyHeld(mc, isHeld(keyFreelook));
+        } else {
+            ZoomModule.setKeyHeld(false);
+            FreelookModule.setKeyHeld(mc, false);
+        }
+    }
+
+    private static boolean isHeld(KeyMapping km) {
+        if (km.isDown()) return true;
+        try {
+            InputConstants.Key bound = KeyMappingHelper.getBoundKeyOf(km);
+            if (bound != null && bound.getType() == InputConstants.Type.KEYBOARD && bound.getValue() > 0) {
+                return InputConstants.isKeyDown(bound.getValue());
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+}

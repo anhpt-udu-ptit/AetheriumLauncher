@@ -179,7 +179,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   };
 
   return (
-    <div className="mx-auto flex h-full w-full max-w-[1440px] min-h-0 flex-col gap-3 sm:gap-4 overflow-hidden">
+    <div className="mx-auto flex h-full w-full max-w-[1440px] min-h-0 flex-col gap-3 sm:gap-4 p-0.5">
       {/* Hidden browser preview file picker fallback */}
       <input
         ref={browserFileRef}
@@ -196,12 +196,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('profile')}
-              className="inline-flex items-center gap-2.5 rounded-xl px-2 py-1 transition-colors hover:bg-[var(--ui-bg-hover)]"
+              className="inline-flex h-9 items-center gap-2.5 rounded-xl px-2 transition-colors hover:bg-[var(--ui-bg-hover)]"
               title={vi ? 'Mở hồ sơ & thống kê' : 'Open profile & stats'}
             >
               <PlayerHeadAvatar username={activeAccount.username} size={24} />
               <span
-                className="font-display text-lg font-bold truncate max-w-[200px]"
+                className="font-display text-base font-bold leading-none truncate max-w-[200px]"
                 style={{ color: 'var(--ui-text-primary)' }}
               >
                 {activeAccount.username}
@@ -214,7 +214,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <button
               type="button"
               onClick={() => setActiveTab('profile')}
-              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums transition-opacity hover:opacity-90"
+              className="inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-bold leading-none tabular-nums transition-opacity hover:opacity-90"
               style={{
                 background:
                   activity.current_streak > 0
@@ -247,7 +247,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         {/* Right: Quick-Join Real Server Logos only (RAM pill removed per request) */}
         {quickServers.length > 0 && (
           <div
-            className="hidden sm:flex items-center gap-1 rounded-xl p-1"
+            className="hidden sm:flex h-9 items-center gap-1 rounded-xl p-1"
             style={{
               background: 'var(--ui-bg-surface)',
               border: '1px solid var(--ui-border-color)',
@@ -260,7 +260,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 disabled={!selectedInstance || !activeAccount}
                 onClick={() => handleQuickJoin(srv.address)}
                 title={`${srv.name} — ${srv.address}`}
-                className="flex h-8 w-8 items-center justify-center rounded-lg overflow-hidden transition-transform hover:scale-110 disabled:opacity-40"
+                className="flex h-7 w-7 items-center justify-center rounded-lg overflow-hidden transition-transform hover:scale-110 disabled:opacity-40"
                 style={{ background: 'var(--ui-bg-elevated)' }}
               >
                 {srv.logo_url ? (
@@ -280,7 +280,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 type="button"
                 onClick={() => setQuickIpOpen((v) => !v)}
                 title="Join IP"
-                className="flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-[var(--ui-bg-hover)]"
+                className="flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-[var(--ui-bg-hover)]"
                 style={{ color: 'var(--ui-text-muted)' }}
               >
                 <Plus className="h-3.5 w-3.5" />
@@ -292,10 +292,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     handleQuickJoin(quickIp);
                     setQuickIpOpen(false);
                   }}
-                  className="absolute right-0 top-[calc(100%+8px)] z-50 flex w-64 gap-1.5 rounded-xl p-2 shadow-2xl"
+                  className="absolute right-0 top-[calc(100%+8px)] z-50 flex w-64 gap-1.5 rounded-xl p-2"
                   style={{
                     background: 'var(--ui-bg-surface)',
                     border: '1px solid var(--ui-border-strong)',
+                    boxShadow: 'var(--ui-shadow-popover)',
                   }}
                 >
                   <input
@@ -318,14 +319,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
       {/* FULL-WIDTH CINEMATIC HERO (Supports custom Video / Image background, auto-paused in hibernation) */}
       <section
-        className="relative flex-1 min-h-[200px] overflow-hidden rounded-2xl flex flex-col items-center justify-center p-5 sm:p-6"
+        className="relative flex-1 min-h-[200px] overflow-visible rounded-2xl flex flex-col items-center justify-center p-5 sm:p-6"
         style={{
           background:
             'linear-gradient(145deg, #07090F 0%, #0B121E 48%, #071A16 100%)',
-          border: '1px solid var(--ui-border-strong)',
-          boxShadow: '0 24px 60px rgba(0, 0, 0, 0.4)',
+          border: '1px solid var(--ui-border-color)',
         }}
       >
+        {/* Clipped background media wrapper so rounded corners clip media while dropdown overflows freely */}
+        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
         {hasCustomBg && !isHibernating ? (
           heroBgKind === 'video' ? (
             <video
@@ -361,35 +363,42 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           />
         )}
 
-        {/* Scrim gradient keeps Emerald Play CTA crisp over bright videos/images */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background: hasCustomBg
-              ? 'radial-gradient(circle at 50% 52%, rgba(6,8,14,0.28) 0%, rgba(6,8,14,0.52) 65%, rgba(6,8,14,0.72) 100%)'
-              : 'radial-gradient(circle at 50% 52%, rgba(16,185,129,0.22) 0%, rgba(56,189,248,0.08) 32%, rgba(6,8,14,0.62) 66%, rgba(6,8,14,0.92) 100%)',
-          }}
-        />
+        {/* Scrim gradient only on default backdrop; custom user images/videos stay crisp without vignette */}
+        {!hasCustomBg && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+            style={{
+              background:
+                'radial-gradient(circle at 50% 52%, rgba(16,185,129,0.22) 0%, rgba(56,189,248,0.08) 32%, rgba(6,8,14,0.62) 66%, rgba(6,8,14,0.92) 100%)',
+            }}
+          />
+        )}
+        </div>
 
         {/* CENTERPIECE EMERALD SPLIT LAUNCH BUTTON */}
         <div className="relative z-20 flex flex-col items-center">
           {selectedInstance ? (
+            <div ref={switcherRef} className="relative flex flex-col items-center">
             <div
-              ref={switcherRef}
-              className={`relative flex items-stretch rounded-2xl transition-shadow ${
-                runningPid
-                  ? 'shadow-[0_14px_38px_rgba(239,68,68,0.34)]'
-                  : 'shadow-[0_14px_38px_rgba(16,185,129,0.34)]'
-              }`}
+              className="flex items-stretch overflow-hidden rounded-2xl transition-transform duration-150 hover:-translate-y-[1px]"
+              style={{
+                background: runningPid
+                  ? 'linear-gradient(135deg, #EF4444, #DC2626)'
+                  : 'linear-gradient(135deg, var(--ui-play-from), var(--ui-play-to))',
+                border: '1px solid rgba(255, 255, 255, 0.2)',
+                boxShadow: runningPid
+                  ? 'inset 0 1px 0 rgba(255,255,255,0.24), 0 8px 22px rgba(239,68,68,0.32)'
+                  : 'inset 0 1px 0 rgba(255,255,255,0.28), 0 8px 22px rgba(16,185,129,0.32)',
+              }}
             >
               {runningPid ? (
                 <button
                   type="button"
                   onClick={() => stopRunningInstance()}
-                  className="ui-btn ui-btn-danger h-[66px] sm:h-[76px] min-w-[240px] sm:min-w-[320px] flex-col justify-center gap-0.5 rounded-l-2xl rounded-r-none px-6 sm:px-8"
+                  className="ui-btn ui-btn-split-item h-[66px] sm:h-[74px] min-w-[240px] sm:min-w-[310px] flex-col justify-center gap-1 rounded-none bg-transparent text-white px-6 sm:px-8 hover:bg-black/10"
                 >
-                  <span className="flex items-center gap-2 font-display text-lg sm:text-xl font-extrabold tracking-wide">
+                  <span className="flex items-center gap-2 font-display text-lg sm:text-xl font-extrabold tracking-wide leading-none">
                     <AetheriumIcon name="stop" tone="cta" className="h-4 w-4" />
                     {vi ? 'DỪNG GAME' : 'STOP GAME'}
                   </span>
@@ -409,9 +418,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     }
                     launchInstance(selectedInstance.id);
                   }}
-                  className="ui-btn ui-btn-play h-[66px] sm:h-[76px] min-w-[240px] sm:min-w-[320px] flex-col justify-center gap-0.5 rounded-l-2xl rounded-r-none px-6 sm:px-8"
+                  className="ui-btn ui-btn-split-item h-[66px] sm:h-[74px] min-w-[240px] sm:min-w-[310px] flex-col justify-center gap-1 rounded-none bg-transparent text-white px-6 sm:px-8 hover:bg-black/10"
                 >
-                  <span className="flex items-center gap-2.5 font-display text-lg sm:text-xl font-extrabold tracking-wide">
+                  <span className="flex items-center gap-2.5 font-display text-lg sm:text-xl font-extrabold tracking-wide leading-none">
                     <AetheriumIcon name="play" tone="cta" className="h-5 w-5" />
                     {isLaunching
                       ? vi
@@ -434,19 +443,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 type="button"
                 aria-label="Switch instance"
                 onClick={() => setSwitcherOpen((v) => !v)}
-                className={`flex h-[66px] sm:h-[76px] w-11 sm:w-12 items-center justify-center rounded-r-2xl border-l border-white/20 text-white ${
-                  runningPid ? 'ui-btn-danger rounded-l-none' : 'ui-btn-play rounded-l-none'
-                }`}
+                className="flex h-[66px] sm:h-[74px] w-11 sm:w-12 items-center justify-center border-l border-white/25 bg-transparent text-white transition-colors hover:bg-black/15"
               >
                 <ChevronDown className={`h-4 w-4 transition-transform ${switcherOpen ? 'rotate-180' : ''}`} />
               </button>
+            </div>
 
               {switcherOpen && (
                 <div
-                  className="absolute left-0 right-0 top-[calc(100%+8px)] z-50 rounded-xl p-1.5 shadow-2xl max-h-64 overflow-y-auto"
+                  className="absolute left-0 right-0 top-[calc(100%+8px)] z-50 rounded-xl p-1.5 max-h-64 overflow-y-auto"
                   style={{
                     background: 'var(--ui-bg-surface)',
                     border: '1px solid var(--ui-border-strong)',
+                    boxShadow: 'var(--ui-shadow-popover)',
                   }}
                 >
                   {instances.map((inst) => {
@@ -571,7 +580,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               </button>
               <button
                 type="button"
-                onClick={() => setActiveTab('instances')}
+                onClick={() => useLauncherStore.getState().openInstanceSettings(selectedInstance.id)}
                 title={vi ? 'Tùy chỉnh' : 'Configure'}
                 className="flex h-9 w-9 items-center justify-center rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-white/85 transition-colors hover:bg-black/70 hover:text-white"
               >
@@ -611,10 +620,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               return (
                 <div
                   key={inst.id}
-                  className="group flex items-center justify-between gap-2.5 rounded-xl p-3 transition-all hover:bg-[var(--ui-bg-hover)]"
+                  className="group flex items-center justify-between gap-2.5 rounded-xl p-2.5 transition-all hover:bg-[var(--ui-bg-hover)]"
                   style={{
                     background: 'var(--ui-bg-surface)',
                     border: `1px solid ${isSel ? 'var(--ui-border-strong)' : 'var(--ui-border-color)'}`,
+                    boxShadow: 'var(--ui-shadow-card)',
                   }}
                 >
                   <button
@@ -640,10 +650,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       </span>
                     )}
                     <div className="min-w-0">
-                      <div className="text-xs font-bold truncate" style={{ color: 'var(--ui-text-primary)' }}>
+                      <div className="text-xs font-bold leading-tight truncate" style={{ color: 'var(--ui-text-primary)' }}>
                         {inst.name}
                       </div>
-                      <div className="text-[11px] truncate" style={{ color: 'var(--ui-text-muted)' }}>
+                      <div className="text-[11px] leading-tight mt-0.5 truncate" style={{ color: 'var(--ui-text-muted)' }}>
                         {inst.mc_version} • {formatPlayTime(inst.play_time_seconds)}
                       </div>
                     </div>
@@ -657,9 +667,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       launchInstance(inst.id);
                     }}
                     aria-label={`Play ${inst.name}`}
-                    className="ui-btn ui-btn-play flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-all hover:-translate-y-0.5 hover:shadow-[0_6px_18px_rgba(16,185,129,0.48)] active:scale-95 disabled:opacity-35"
+                    className="ui-btn ui-btn-play ui-btn-split-item flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all hover:brightness-110 active:scale-95 disabled:opacity-35"
                   >
-                    <AetheriumIcon name="play" tone="cta" className="h-4 w-4" />
+                    <AetheriumIcon name="play" tone="cta" className="h-3.5 w-3.5" />
                   </button>
                 </div>
               );

@@ -496,7 +496,7 @@ export const AccountsSkinPage: React.FC = () => {
             <div className="flex flex-col sm:flex-row gap-2.5">
               <form
                 onSubmit={handleLookupOrUrl}
-                className="flex flex-1 items-center gap-2 rounded-xl px-3 h-11"
+                className="flex flex-1 items-center gap-2 rounded-xl px-3 h-10"
                 style={{
                   background: 'var(--ui-bg-surface)',
                   border: '1px solid var(--ui-border-strong)',
@@ -547,7 +547,7 @@ export const AccountsSkinPage: React.FC = () => {
                 size="md"
                 onClick={() => fileInputRef.current?.click()}
                 icon={<Upload className="h-4 w-4" />}
-                className="h-11 px-4 rounded-xl"
+                className="h-10 px-4 rounded-xl"
               >
                 {language === 'vi' ? 'Chọn tệp' : 'Upload PNG'}
               </TactileButton>
@@ -897,6 +897,7 @@ export const AccountsSkinPage: React.FC = () => {
           style={{
             background: 'var(--ui-bg-surface)',
             border: '1px solid var(--ui-border-color)',
+            boxShadow: 'var(--ui-shadow-card)',
           }}
         >
           {/* 3-Tab Segmented Switch */}
@@ -1053,10 +1054,11 @@ export const AccountsSkinPage: React.FC = () => {
           }}
         >
           <div
-            className="w-full max-w-[460px] rounded-2xl p-5 shadow-2xl flex flex-col gap-4"
+            className="w-full max-w-[460px] rounded-2xl p-5 flex flex-col gap-4"
             style={{
               background: 'var(--ui-bg-surface)',
               border: '1px solid var(--ui-border-strong)',
+              boxShadow: 'var(--ui-shadow-popover)',
             }}
           >
             <div className="flex items-center justify-between">

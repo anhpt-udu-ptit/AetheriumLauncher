@@ -21,10 +21,10 @@ Before running an installer downloaded from [GitHub Releases](https://github.com
 
 ```powershell
 # Verify SHA-256 checksum
-Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v0.9.8-windows-x64-setup.exe
+Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v0.9.9-windows-x64-setup.exe
 
 # Verify Authenticode code signature (once signed releases are active)
-Get-AuthenticodeSignature .\Aetherium-Launcher-v0.9.8-windows-x64-setup.exe | Format-List Status, SignerCertificate
+Get-AuthenticodeSignature .\Aetherium-Launcher-v0.9.9-windows-x64-setup.exe | Format-List Status, SignerCertificate
 ```
 
 ## Maintainer security practices

@@ -12,7 +12,37 @@ pub struct SystemMediaSession {
     pub can_play_pause: bool,
     pub can_next: bool,
     pub can_previous: bool,
+    #[serde(default)]
+    pub position_ms: u64,
+    #[serde(default)]
+    pub duration_ms: u64,
+    #[serde(default)]
+    pub can_seek: bool,
     pub thumbnail_data_url: Option<String>,
+}
+
+/// Computes live `(position_ms, duration_ms)` from Windows GSMTC 100-nanosecond ticks,
+/// interpolating elapsed playback time while `is_playing` is true.
+pub fn compute_live_position_ms(
+    start_100ns: i64,
+    end_100ns: i64,
+    pos_100ns: i64,
+    last_updated_100ns: i64,
+    now_100ns: i64,
+    is_playing: bool,
+) -> (u64, u64) {
+    let duration_100ns = (end_100ns - start_100ns).max(0);
+    let mut current_100ns = (pos_100ns - start_100ns).max(0);
+    if is_playing && last_updated_100ns > 0 && now_100ns > last_updated_100ns {
+        current_100ns = current_100ns.saturating_add(now_100ns - last_updated_100ns);
+    }
+    if duration_100ns > 0 && current_100ns > duration_100ns {
+        current_100ns = duration_100ns;
+    }
+    (
+        (current_100ns / 10_000) as u64,
+        (duration_100ns / 10_000) as u64,
+    )
 }
 
 pub fn normalize_source_app(raw: &str) -> String {
@@ -53,6 +83,7 @@ pub fn detect_image_mime(bytes: &[u8]) -> &'static str {
 #[cfg(windows)]
 mod imp {
     use std::sync::{Mutex, OnceLock};
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     use base64::{engine::general_purpose::STANDARD, Engine as _};
     use windows::Media::Control::{
@@ -63,8 +94,19 @@ mod imp {
     use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
     use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
 
-    use super::{detect_image_mime, normalize_source_app, SystemMediaSession};
+    use super::{
+        compute_live_position_ms, detect_image_mime, normalize_source_app, SystemMediaSession,
+    };
     use crate::error::AppResult;
+
+    const WINDOWS_EPOCH_OFFSET_100NS: i64 = 116_444_736_000_000_000;
+
+    fn now_windows_100ns() -> i64 {
+        let dur = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        ((dur.as_nanos() / 100) as i64).saturating_add(WINDOWS_EPOCH_OFFSET_100NS)
+    }
 
     const MAX_THUMBNAIL_BYTES: u64 = 4_000_000;
 
@@ -156,25 +198,41 @@ mod imp {
             .map(|s| normalize_source_app(&s.to_string()))
             .unwrap_or_else(|_| "Media".to_string());
 
-        let (is_playing, can_play_pause, can_next, can_previous) = match session.GetPlaybackInfo() {
-            Ok(info) => {
-                let playing = info
-                    .PlaybackStatus()
-                    .map(|st| st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing)
-                    .unwrap_or(false);
-                match info.Controls() {
-                    Ok(ctrl) => {
-                        let play_pause = ctrl.IsPlayEnabled().unwrap_or(false)
-                            || ctrl.IsPauseEnabled().unwrap_or(false);
-                        let next = ctrl.IsNextEnabled().unwrap_or(false);
-                        let prev = ctrl.IsPreviousEnabled().unwrap_or(false);
-                        (playing, play_pause, next, prev)
+        let (is_playing, can_play_pause, can_next, can_previous, can_seek) =
+            match session.GetPlaybackInfo() {
+                Ok(info) => {
+                    let playing = info
+                        .PlaybackStatus()
+                        .map(|st| {
+                            st == GlobalSystemMediaTransportControlsSessionPlaybackStatus::Playing
+                        })
+                        .unwrap_or(false);
+                    match info.Controls() {
+                        Ok(ctrl) => {
+                            let play_pause = ctrl.IsPlayEnabled().unwrap_or(false)
+                                || ctrl.IsPauseEnabled().unwrap_or(false);
+                            let next = ctrl.IsNextEnabled().unwrap_or(false);
+                            let prev = ctrl.IsPreviousEnabled().unwrap_or(false);
+                            let seek = ctrl.IsPlaybackPositionEnabled().unwrap_or(false);
+                            (playing, play_pause, next, prev, seek)
+                        }
+                        Err(_) => (playing, true, true, true, false),
                     }
-                    Err(_) => (playing, true, true, true),
                 }
-            }
-            Err(_) => (false, true, true, true),
-        };
+                Err(_) => (false, true, true, true, false),
+            };
+
+        let (position_ms, duration_ms) = session
+            .GetTimelineProperties()
+            .ok()
+            .map(|tl| {
+                let start = tl.StartTime().map(|t| t.Duration).unwrap_or(0);
+                let end = tl.EndTime().map(|t| t.Duration).unwrap_or(0);
+                let pos = tl.Position().map(|t| t.Duration).unwrap_or(0);
+                let last = tl.LastUpdatedTime().map(|t| t.UniversalTime).unwrap_or(0);
+                compute_live_position_ms(start, end, pos, last, now_windows_100ns(), is_playing)
+            })
+            .unwrap_or((0, 0));
 
         let cache_key = format!("{}|{}|{}", source_app, title, artist);
         let cache = THUMB_CACHE.get_or_init(|| Mutex::new(None));
@@ -212,6 +270,9 @@ mod imp {
             can_play_pause,
             can_next,
             can_previous,
+            position_ms,
+            duration_ms,
+            can_seek,
             thumbnail_data_url,
         }))
     }
@@ -241,7 +302,27 @@ mod imp {
                 .TrySkipPreviousAsync()
                 .and_then(|op| op.join())
                 .unwrap_or(false),
-            _ => false,
+            other => {
+                if let Some(raw_ms) = other.strip_prefix("seek:") {
+                    if let Ok(ms) = raw_ms.parse::<u64>() {
+                        let start_100ns = session
+                            .GetTimelineProperties()
+                            .and_then(|tl| tl.StartTime())
+                            .map(|t| t.Duration)
+                            .unwrap_or(0);
+                        let target_100ns =
+                            start_100ns.saturating_add((ms as i64).saturating_mul(10_000));
+                        session
+                            .TryChangePlaybackPositionAsync(target_100ns)
+                            .and_then(|op| op.join())
+                            .unwrap_or(false)
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            }
         };
         Ok(ok)
     }
@@ -291,5 +372,27 @@ mod tests {
         );
         assert_eq!(detect_image_mime(b"RIFF1234WEBPxxxx"), "image/webp");
         assert_eq!(detect_image_mime(&[0xFF, 0xD8, 0xFF, 0xE0]), "image/jpeg");
+    }
+
+    #[test]
+    fn test_compute_live_position_ms() {
+        let sec = 10_000_000i64;
+        // Playing: 10s base + 5s elapsed = 15s / 60s
+        assert_eq!(
+            compute_live_position_ms(0, 60 * sec, 10 * sec, 100 * sec, 105 * sec, true),
+            (15_000, 60_000)
+        );
+        // Paused: stays frozen at 10s
+        assert_eq!(
+            compute_live_position_ms(0, 60 * sec, 10 * sec, 100 * sec, 120 * sec, false),
+            (10_000, 60_000)
+        );
+        // Clamped to duration
+        assert_eq!(
+            compute_live_position_ms(0, 30 * sec, 28 * sec, 100 * sec, 110 * sec, true),
+            (30_000, 30_000)
+        );
+        // Zero duration safe
+        assert_eq!(compute_live_position_ms(0, 0, 5 * sec, 0, 0, false), (5_000, 0));
     }
 }

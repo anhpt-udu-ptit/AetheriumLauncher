@@ -1,0 +1,12 @@
+{
+  "key.categories.aetherium_companion": "Aetherium Companion",
+  "key.aetherium_companion.dashboard": "Open Aetherium Dashboard",
+  "key.aetherium_companion.hud_editor": "Open HUD Editor",
+  "key.aetherium_companion.zoom": "Smooth Zoom",
+  "key.aetherium_companion.freelook": "Freelook 360°",
+  "key.aetherium_companion.fullbright": "Toggle Fullbright",
+  "key.aetherium_companion.toggle_sprint": "Toggle Sprint",
+  "aetherium_companion.title": "Aetherium Companion",
+  "aetherium_companion.hud_editor": "HUD Editor",
+  "aetherium_companion.menu_button": "Aetherium Options"
+}

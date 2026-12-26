@@ -1,0 +1,222 @@
+package com.aetherium.companion.core;
+
+import com.aetherium.companion.core.config.AetherConfig;
+import com.aetherium.companion.core.config.ProfileManager;
+import com.aetherium.companion.core.hud.HudLayoutMath;
+import com.aetherium.companion.core.hud.HudTransform;
+import com.aetherium.companion.core.mods.DependencyGuard;
+import com.aetherium.companion.core.mods.ModEntryInfo;
+import com.aetherium.companion.core.perf.CpsCounter;
+import com.aetherium.companion.core.perf.FrameTimeTracker;
+import com.aetherium.companion.core.theme.AetherTheme;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class CoreUnitTest {
+
+    @Test
+    void testThemePresetsAndOverride() {
+        assertEquals(6, AetherTheme.PRESETS.size());
+        AetherTheme dark = AetherTheme.byId("aether-prismatic");
+        assertFalse(dark.isLight);
+        AetherTheme overridden = dark.withTokenOverrides(Map.of("--ui-accent", "#FF5500"));
+        assertEquals(0xFFFF5500, overridden.accent);
+        assertEquals(dark.textPrimary, overridden.textPrimary);
+    }
+
+    @Test
+    void testHudSnapAndClamp() {
+        HudLayoutMath.Rect neighbor = new HudLayoutMath.Rect("b", 100f, 50f, 80f, 20f);
+        // Drag near neighbor right edge (180)
+        HudLayoutMath.SnapResult res = HudLayoutMath.snap(182f, 51f, 60f, 20f, 640f, 360f, List.of(neighbor), "a", 4f);
+        assertTrue(res.snappedX());
+        assertEquals(180f, res.x(), 0.01f);
+        assertTrue(res.snappedY());
+        assertEquals(50f, res.y(), 0.01f);
+
+        // Clamp negative coords
+        HudLayoutMath.Rect clamped = HudLayoutMath.clampToScreen(new HudLayoutMath.Rect("a", -50f, 999f, 40f, 20f), 640f, 360f);
+        assertEquals(0f, clamped.x(), 0.01f);
+        assertEquals(340f, clamped.y(), 0.01f);
+    }
+
+    @Test
+    void testUndoStackBounded() {
+        HudLayoutMath.UndoStack<Integer> stack = new HudLayoutMath.UndoStack<>(3);
+        stack.push(1);
+        stack.push(2);
+        stack.push(3);
+        stack.push(4);
+        assertEquals(3, stack.size());
+        assertEquals(4, stack.pop());
+        assertEquals(3, stack.pop());
+        assertEquals(2, stack.pop());
+        assertNull(stack.pop());
+    }
+
+    @Test
+    void testZeroAllocCpsAndFrameTime() {
+        CpsCounter cps = new CpsCounter();
+        long base = 10_000_000_000L;
+        cps.recordLeftClick(base - 1_500_000_000L); // expired
+        cps.recordLeftClick(base - 200_000_000L);
+        cps.recordLeftClick(base - 50_000_000L);
+        assertEquals(2, cps.getLeftCps(base));
+        assertEquals(0, cps.getRightCps(base));
+
+        FrameTimeTracker ft = new FrameTimeTracker();
+        long t = 1_000_000_000L;
+        for (int i = 0; i <= 100; i++) {
+            ft.recordFrame(t);
+            t += (i == 99) ? 20_000_000L : 8_333_333L; // ~120fps with 1 slow 50fps frame
+        }
+        ft.recompute();
+        assertTrue(ft.getAvgFps() > 100f && ft.getAvgFps() < 125f);
+        assertTrue(ft.getOnePercentLowFps() < 60f);
+    }
+
+    @Test
+    void testDependencyGuardReverseGraph() {
+        ModEntryInfo api = new ModEntryInfo("fabric-api.jar", "fabric-api", "Fabric API", "1.0", true, List.of());
+        ModEntryInfo lib = new ModEntryInfo("mylib.jar", "mylib", "MyLib", "1.0", true, List.of("fabric-api"));
+        ModEntryInfo app = new ModEntryInfo("myapp.jar", "myapp", "MyApp", "1.0", true, List.of("mylib"));
+        List<ModEntryInfo> mods = List.of(api, lib, app);
+        DependencyGuard.computeReverseDependencies(mods);
+        assertFalse(api.canDisableSafely());
+        assertTrue(api.protectedCore);
+        assertFalse(lib.canDisableSafely());
+        assertEquals(List.of("MyApp"), lib.requiredBy);
+        assertTrue(app.canDisableSafely());
+    }
+
+    @Test
+    void testProfileManagerPersistence(@TempDir Path tempDir) {
+        ProfileManager pm = new ProfileManager(tempDir);
+        pm.load();
+        assertEquals("Default", pm.state().activeProfile);
+        assertTrue(pm.listProfiles().containsAll(List.of("Default", "SkyBlock", "PvP")));
+
+        AetherConfig.ModuleConfig fps = pm.active().modules.get("fps");
+        fps.x = 42f;
+        pm.active().externalLayers.put("minecraft:scoreboard", new HudTransform(-10f, 12f, 0.9f, false));
+        pm.save();
+
+        ProfileManager pm2 = new ProfileManager(tempDir);
+        pm2.load();
+        assertEquals(42f, pm2.active().modules.get("fps").x, 0.01f);
+        assertEquals(0.9f, pm2.active().layer("minecraft:scoreboard").scale, 0.01f);
+    }
+
+    @Test
+    void testModuleAppearanceHelpers() {
+        AetherConfig.ModuleConfig m = new AetherConfig.ModuleConfig();
+        assertEquals(78, m.bgOpacity());
+        assertEquals(6, m.padding());
+        assertEquals(0, m.cornerRadius());
+        assertEquals("none", m.bgStyle());
+        assertTrue(m.showBorder());
+        assertTrue(m.textShadow());
+        assertEquals("#FFFFFF", m.textColorHex());
+        assertEquals(0xFFFFFFFF, m.resolveTextColor(0xFF123456));
+        m.setParam("textColor", "#38BDF8");
+        assertEquals(0xFF38BDF8, m.resolveTextColor(0xFF123456));
+        m.setParam("bgOpacity", "150");
+        assertEquals(100, m.bgOpacity());
+
+        m.setParam("cornerRadius", "-3");
+        assertEquals(0, m.cornerRadius());
+        m.setParam("cornerRadius", "25");
+        assertEquals(14, m.cornerRadius());
+
+        m.setBgStyle("none");
+        assertFalse(m.showBackground);
+        assertEquals("none", m.bgStyle());
+        m.setBgStyle("accent");
+        assertTrue(m.showBackground);
+        assertEquals("accent", m.bgStyle());
+
+        AetherConfig.ModuleConfig legacy = new AetherConfig.ModuleConfig(true, 0f, 0f, 1f, false, false);
+        assertEquals("none", legacy.bgStyle());
+        assertEquals(225, AetherConfig.defaultCrosshairBitmap().length());
+    }
+
+    @Test
+    void testCosmeticsAndServerCatalog(@TempDir Path tempDir) {
+        var catalog = com.aetherium.companion.core.cosmetics.CosmeticCatalog.BUILT_IN;
+        assertTrue(catalog.size() >= 34);
+        for (var item : catalog) {
+            assertFalse(item.id().isBlank());
+            assertFalse(item.nameEn().isBlank());
+            assertFalse(item.nameVi().isBlank());
+            assertFalse(item.styleKey().isBlank());
+        }
+        for (var cat : com.aetherium.companion.core.cosmetics.CosmeticCategory.values()) {
+            assertTrue(catalog.stream().anyMatch(i -> i.category() == cat), "Missing category: " + cat);
+        }
+
+        var loadout = com.aetherium.companion.core.cosmetics.CosmeticLoadout.createDefault();
+        assertTrue(loadout.hasAnyEquipped());
+        assertTrue(loadout.syncPublicCapes);
+        loadout.toggleEquip(com.aetherium.companion.core.cosmetics.CosmeticCategory.BODYWEAR, "wings_crystal_emerald");
+        assertEquals("wings_crystal_emerald", loadout.getEquipped(com.aetherium.companion.core.cosmetics.CosmeticCategory.BODYWEAR));
+        loadout.saveCurrentToOutfit("PvP Fit");
+        loadout.unequipAll();
+        assertFalse(loadout.hasAnyEquipped());
+        assertTrue(loadout.loadOutfit("PvP Fit"));
+        assertTrue(loadout.isEquipped("wings_crystal_emerald"));
+
+        assertTrue(com.aetherium.companion.core.servers.ServerDiscoverCatalog.ALL_SERVERS.size() >= 40);
+        var recent = new com.aetherium.companion.core.servers.RecentServersStore(tempDir.resolve("recent.json"));
+        recent.recordJoin("mc.hypixel.net");
+        var recent2 = new com.aetherium.companion.core.servers.RecentServersStore(tempDir.resolve("recent.json"));
+        recent2.load();
+        assertEquals(List.of("mc.hypixel.net"), recent2.getRecentIps(5));
+        assertTrue(recent2.lastJoined("mc.hypixel.net") > 0L);
+    }
+
+    @Test
+    void testGlobalHudStyleAndWaypoints(@TempDir Path tempDir) {
+        AetherConfig cfg = AetherConfig.createDefaultProfile();
+        assertTrue(cfg.modules.size() >= 30);
+        cfg.applyGlobalHudStyle("accent", 10, 85, true, false, "#38BDF8");
+        assertEquals("accent", cfg.modules.get("fps").bgStyle());
+        assertEquals(10, cfg.modules.get("ping").cornerRadius());
+        assertEquals(85, cfg.modules.get("coords").bgOpacity());
+        assertEquals("#38BDF8", cfg.modules.get("armor").textColorHex());
+
+        var wp = new com.aetherium.companion.core.config.WaypointManager(tempDir.resolve("waypoints.json"));
+        wp.add("Base", "minecraft:overworld", 100, 64, -50, 0xFF38BDF8);
+        wp.add("Nether Hub", "minecraft:the_nether", 12, 120, -6, 0xFFEF4444);
+        var wp2 = new com.aetherium.companion.core.config.WaypointManager(tempDir.resolve("waypoints.json"));
+        wp2.load();
+        assertEquals(2, wp2.all().size());
+        assertEquals(1, wp2.listForDimension("minecraft:overworld").size());
+        assertEquals("Base", wp2.listForDimension("minecraft:overworld").get(0).name);
+
+        var st = new ProfileManager.GlobalState();
+        assertTrue(st.turboBoost);
+        assertTrue(st.turboEntities);
+        assertTrue(st.fastReloadScreen);
+        assertEquals("lunar_citadel", st.wallpaperId);
+        assertTrue(st.blurTitleWallpaper);
+        assertEquals("false", cfg.modules.get("fps").getParam("showFrametime", "true"));
+        assertEquals("false", cfg.modules.get("fps").getParam("showOnePercentLow", "true"));
+    }
+
+    @Test
+    void testUiRevampMigration(@TempDir Path tempDir) throws Exception {
+        java.nio.file.Files.writeString(tempDir.resolve("state.json"),
+                "{\"activeProfile\":\"Default\",\"customTitleScreen\":false,\"wallpaperId\":\"anime_night\",\"uiRevampVersion\":0}");
+        ProfileManager pm = new ProfileManager(tempDir);
+        pm.load();
+        assertTrue(pm.state().customTitleScreen);
+        assertEquals("anime_starlight", pm.state().wallpaperId);
+        assertEquals(1, pm.state().uiRevampVersion);
+    }
+}

@@ -39,7 +39,7 @@ const SUMMER_LIGHT = ['#F59E0B', '#D97706', '#0EA5E9', '#10B981'];
 const AUTUMN_PALETTE = ['#F59E0B', '#EA580C', '#D97706', '#EAB308', '#DC2626'];
 
 const WINTER_DARK = ['#FFFFFF', '#E0F2FE', '#BAE6FD'];
-const WINTER_LIGHT = ['#60A5FA', '#93C5FD', '#94A3B8'];
+const WINTER_LIGHT = ['#38BDF8', '#7DD3FC', '#60A5FA'];
 
 interface Particle {
   x: number;
@@ -59,28 +59,35 @@ interface Particle {
   colorIdx: number;
 }
 
-function makeGlowStamp(color: string, size = 32): HTMLCanvasElement {
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const num = parseInt(clean.length === 3 ? clean.replace(/(.)/g, '$1$1') : clean, 16);
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+function makeGlowStamp(color: string, size = 32, includeCore = true): HTMLCanvasElement {
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
   const ctx = c.getContext('2d');
   if (ctx) {
+    const [cr, cg, cb] = hexToRgb(color);
     const r = size / 2;
     const g = ctx.createRadialGradient(r, r, 0, r, r, r);
-    g.addColorStop(0, color);
-    g.addColorStop(0.28, color);
-    g.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.globalAlpha = 0.85;
+    g.addColorStop(0, `rgba(${cr},${cg},${cb},0.85)`);
+    g.addColorStop(0.42, `rgba(${cr},${cg},${cb},0.35)`);
+    g.addColorStop(1, `rgba(${cr},${cg},${cb},0)`);
     ctx.fillStyle = g;
     ctx.beginPath();
     ctx.arc(r, r, r, 0, Math.PI * 2);
     ctx.fill();
-    // Tiny bright core dot
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.arc(r, r, size * 0.08, 0, Math.PI * 2);
-    ctx.fill();
+    if (includeCore) {
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(r, r, size * 0.08, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
   return c;
 }
@@ -256,7 +263,7 @@ export const SeasonalAmbientCanvas: React.FC = React.memo(() => {
     // Pre-render radial glow stamps once per (season, theme) so frames use fast drawImage()
     const stamps: HTMLCanvasElement[] =
       resolvedSeason === 'summer' || resolvedSeason === 'winter'
-        ? palette.map((c) => makeGlowStamp(c, 32))
+        ? palette.map((c) => makeGlowStamp(c, 32, resolvedSeason === 'winter' ? !isLight : true))
         : [];
 
     let width = window.innerWidth;

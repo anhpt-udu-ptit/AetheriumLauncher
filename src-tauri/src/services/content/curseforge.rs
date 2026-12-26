@@ -2137,6 +2137,7 @@ mod tests {
             play_time_seconds: 0,
             created_at: String::new(),
             perf_config: crate::models::performance::InstancePerfConfig::default(),
+            enable_aetherium_mod: false,
         };
         let manifest = CfModpackManifest {
             minecraft: CfModpackMinecraft {

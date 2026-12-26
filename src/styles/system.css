@@ -39,7 +39,9 @@
   --ui-radius-control: 9px;
   --ui-radius-pill: 9999px;
   --ui-shadow-color: rgba(0, 0, 0, 0.42);
-  --ui-shadow-card: 0 4px 20px rgba(0, 0, 0, 0.28);
+  --ui-shadow-card: 0 2px 10px rgba(0, 0, 0, 0.24);
+  --ui-shadow-hero: 0 10px 28px rgba(0, 0, 0, 0.34);
+  --ui-shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.48);
   --ui-shadow-control: none;
   --ui-shadow-control-active: none;
   --ui-active-transform: scale(0.985);
@@ -55,23 +57,9 @@
   --ui-wallpaper-opacity: 0.22;
   --ui-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --ui-ease-snappy: cubic-bezier(0.16, 1, 0.3, 1);
-  /* Aetherium Custom Duolingo Icon Tokens (Obsidian Dark) */
-  --ae-ic-green: #46D94C; --ae-ic-green-hi: #7EEB82; --ae-ic-green-lo: #26A835;
-  --ae-ic-sky: #38BDF8; --ae-ic-sky-hi: #7DD3FC; --ae-ic-sky-lo: #0284C7; --ae-ic-ice: #C7EEFF;
-  --ae-ic-gold: #FACC15; --ae-ic-gold-hi: #FEF08A; --ae-ic-gold-lo: #CA8A04;
-  --ae-ic-orange: #FB923C; --ae-ic-orange-hi: #FDBA74; --ae-ic-orange-lo: #EA580C;
-  --ae-ic-red: #F87171; --ae-ic-red-hi: #FCA5A5; --ae-ic-red-lo: #DC2626;
-  --ae-ic-pink: #F472B6; --ae-ic-pink-hi: #F9A8D4; --ae-ic-pink-lo: #DB2777;
-  --ae-ic-violet: #A78BFA; --ae-ic-violet-hi: #C4B5FD; --ae-ic-violet-lo: #7C3AED;
-  --ae-ic-slate: #7E8FA8; --ae-ic-slate-hi: #A8B7CC; --ae-ic-slate-lo: #55657D;
-  --ae-ic-panel: #2D3A4F; --ae-ic-panel-hi: #42536E; --ae-ic-panel-lo: #1D2738;
-  --ae-ic-ink: #131A26;
-  --ae-ic-cream: #E6EDF7; --ae-ic-cream-hi: #F8FAFC; --ae-ic-cream-lo: #B4C2D6;
-  --ae-ic-wood: #DFA96B; --ae-ic-wood-hi: #F2C994; --ae-ic-wood-lo: #B57F42;
-  --ae-ic-dirt: #A87043; --ae-ic-dirt-lo: #82532D;
-  --ae-ic-parchment: #F3E3C3; --ae-ic-parchment-mid: #DFC495; --ae-ic-parchment-lo: #BA9762;
-  --ae-ic-star: #FDE047;
-  --ae-ic-white: #FFFFFF;
+  /* Aetherium Play CTA Icon Tokens (Obsidian Dark) */
+  --ae-ic-play: #22C55E;
+  --ae-ic-play-hi: #86EFAC;
 }
 
 :root[data-ui-kit="aether-pearl"] {
@@ -109,7 +97,9 @@
   --ui-radius-control: 9px;
   --ui-radius-pill: 9999px;
   --ui-shadow-color: rgba(15, 23, 42, 0.12);
-  --ui-shadow-card: 0 1px 3px rgba(15, 23, 42, 0.08), 0 8px 22px rgba(15, 23, 42, 0.08);
+  --ui-shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 12px rgba(15, 23, 42, 0.06);
+  --ui-shadow-hero: 0 4px 18px rgba(15, 23, 42, 0.10);
+  --ui-shadow-popover: 0 8px 24px rgba(15, 23, 42, 0.14);
   --ui-shadow-control: none;
   --ui-shadow-control-active: none;
   --ui-active-transform: scale(0.985);
@@ -125,23 +115,9 @@
   --ui-wallpaper-opacity: 0.18;
   --ui-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
   --ui-ease-snappy: cubic-bezier(0.16, 1, 0.3, 1);
-  /* Aetherium Custom Duolingo Icon Tokens (Pearl Light) */
-  --ae-ic-green: #2CC739; --ae-ic-green-hi: #5CE066; --ae-ic-green-lo: #199A27;
-  --ae-ic-sky: #0EA5E9; --ae-ic-sky-hi: #38BDF8; --ae-ic-sky-lo: #0369A1; --ae-ic-ice: #B8E5FC;
-  --ae-ic-gold: #F59E0B; --ae-ic-gold-hi: #FCD34D; --ae-ic-gold-lo: #D97706;
-  --ae-ic-orange: #F97316; --ae-ic-orange-hi: #FB923C; --ae-ic-orange-lo: #C2410C;
-  --ae-ic-red: #EF4444; --ae-ic-red-hi: #F87171; --ae-ic-red-lo: #DC2626;
-  --ae-ic-pink: #EC4899; --ae-ic-pink-hi: #F472B6; --ae-ic-pink-lo: #BE185D;
-  --ae-ic-violet: #8B5CF6; --ae-ic-violet-hi: #A78BFA; --ae-ic-violet-lo: #6D28D9;
-  --ae-ic-slate: #4E5D73; --ae-ic-slate-hi: #6E7E96; --ae-ic-slate-lo: #334155;
-  --ae-ic-panel: #263347; --ae-ic-panel-hi: #3A4B66; --ae-ic-panel-lo: #182232;
-  --ae-ic-ink: #182232;
-  --ae-ic-cream: #D1DBE8; --ae-ic-cream-hi: #E6EDF5; --ae-ic-cream-lo: #9EB0C6;
-  --ae-ic-wood: #CC8E49; --ae-ic-wood-hi: #E2AC6C; --ae-ic-wood-lo: #9E682B;
-  --ae-ic-dirt: #945D32; --ae-ic-dirt-lo: #704421;
-  --ae-ic-parchment: #E6CFA3; --ae-ic-parchment-mid: #CFAF78; --ae-ic-parchment-lo: #A8854D;
-  --ae-ic-star: #F59E0B;
-  --ae-ic-white: #FFFFFF;
+  /* Aetherium Play CTA Icon Tokens (Pearl Light) */
+  --ae-ic-play: #16A34A;
+  --ae-ic-play-hi: #4ADE80;
 }
 
 /* Seasonal atmospheric sky auras (pure CSS radial gradient, zero GPU lag) */
@@ -278,7 +254,7 @@
   background: linear-gradient(135deg, var(--ui-play-from), var(--ui-play-to));
   color: #FFFFFF;
   border-color: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 24px rgba(16, 185, 129, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 6px 18px rgba(16, 185, 129, 0.28);
 }
 
 .ui-btn-play::after {
@@ -294,11 +270,17 @@
 .ui-btn-play:not(:disabled):hover {
   background: linear-gradient(135deg, var(--ui-play-hover-from), var(--ui-play-hover-to));
   transform: translateY(-1px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 14px 34px rgba(16, 185, 129, 0.44);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), 0 10px 24px rgba(16, 185, 129, 0.36);
 }
 
 .ui-btn-play:not(:disabled):hover::after {
   transform: translateX(130%);
+}
+
+/* Split CTA inner items: single unified container owns border & shadow */
+.ui-btn-split-item {
+  box-shadow: none !important;
+  border: 0 !important;
 }
 
 /* Subtle translucent emerald Install Button */

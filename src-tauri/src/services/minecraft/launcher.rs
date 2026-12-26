@@ -57,6 +57,9 @@ pub struct LaunchRuntimeOptions {
     pub hibernation_mode: HibernationMode,
     pub preferred_java_vendor: JavaVendorSource,
     pub p_core_mask: Option<u64>,
+    pub active_ui_kit: String,
+    pub custom_theme_tokens: serde_json::Value,
+    pub language: String,
 }
 
 impl Default for LaunchRuntimeOptions {
@@ -66,6 +69,9 @@ impl Default for LaunchRuntimeOptions {
             hibernation_mode: HibernationMode::MinimizeToTray,
             preferred_java_vendor: JavaVendorSource::Adoptium,
             p_core_mask: None,
+            active_ui_kit: "aether-prismatic".to_string(),
+            custom_theme_tokens: serde_json::json!({}),
+            language: "vi".to_string(),
         }
     }
 }
@@ -988,6 +994,52 @@ pub async fn prepare_and_launch_instance(
     )
     .await?;
 
+    // Built-in Aetherium Companion Mod sync & authenticated IPC bridge
+    let mut companion_ipc: Option<crate::services::minecraft::companion::CompanionIpcHandle> = None;
+    match crate::services::minecraft::companion::sync_companion_mod_for_instance(
+        app,
+        data_root,
+        &game_dir,
+        instance,
+    ) {
+        Ok(Some(jar_path)) => {
+            emit_log(&format!(
+                "[Aetherium Mod] Synced built-in companion -> {}",
+                jar_path.file_name().and_then(|n| n.to_str()).unwrap_or("companion.jar")
+            ));
+            match crate::services::minecraft::companion::start_companion_ipc_server().await {
+                Ok(ipc) => {
+                    let bridge = crate::services::minecraft::companion::LauncherBridgeConfig {
+                        instance_id: instance.id.clone(),
+                        active_ui_kit: runtime_opts.active_ui_kit.clone(),
+                        custom_theme_tokens: runtime_opts.custom_theme_tokens.clone(),
+                        language: runtime_opts.language.clone(),
+                        ipc_port: ipc.port,
+                        ipc_token: ipc.token.clone(),
+                    };
+                    if let Err(e) = crate::services::minecraft::companion::write_launcher_bridge_config(
+                        &game_dir, &bridge,
+                    ) {
+                        emit_log(&format!("[Aetherium Mod/WARN] Could not write launcher_bridge.json: {}", e));
+                    } else {
+                        emit_log(&format!(
+                            "[Aetherium Mod] IPC bridge listening on 127.0.0.1:{} (theme={})",
+                            ipc.port, bridge.active_ui_kit
+                        ));
+                    }
+                    companion_ipc = Some(ipc);
+                }
+                Err(e) => {
+                    emit_log(&format!("[Aetherium Mod/WARN] IPC bridge disabled: {}", e));
+                }
+            }
+        }
+        Ok(None) => {}
+        Err(e) => {
+            emit_log(&format!("[Aetherium Mod/WARN] Sync failed: {}", e));
+        }
+    }
+
     let chain = load_version_chain(&shared_dir, &version_id)?;
     let sep = if cfg!(windows) { ";" } else { ":" };
     let mut pre_vars: HashMap<&str, String> = HashMap::new();
@@ -1342,6 +1394,9 @@ pub async fn prepare_and_launch_instance(
     let inst_dir_cloned = instance_dir.clone();
     let data_root_cloned = data_root.to_path_buf();
     let instance_id_cloned = instance.id.clone();
+    let instance_cloned = instance.clone();
+    let account_cloned = account.clone();
+    let runtime_opts_cloned = runtime_opts.clone();
     let preset_used_str = instance
         .perf_config
         .perf_preset
@@ -1433,6 +1488,59 @@ pub async fn prepare_and_launch_instance(
 
         let _ = tokio::join!(stdout_task, stderr_task);
         telemetry_task.abort();
+
+        // Check if Aetherium Companion requested a Fast Relaunch with pending mod changes
+        let pending_relaunch = if let Some(mut ipc) = companion_ipc {
+            ipc.shutdown();
+            ipc.take_pending_relaunch()
+        } else {
+            None
+        };
+
+        if let Some(relaunch) = pending_relaunch {
+            if let Some(ref handle) = app_cloned {
+                let _ = handle.emit(
+                    "game-log",
+                    format!(
+                        "[Aetherium Mod] Applying {} mod change(s) and fast-relaunching...",
+                        relaunch.changes.len()
+                    ),
+                );
+            }
+            if let Err(e) = crate::services::minecraft::companion::apply_mod_changes(
+                &inst_dir_cloned,
+                &relaunch.changes,
+            ) {
+                if let Some(ref handle) = app_cloned {
+                    let _ = handle.emit(
+                        "game-log",
+                        format!("[Aetherium Mod/ERR] Failed to apply mod changes: {}", e),
+                    );
+                }
+            }
+            let _ = restore_power_plan(&data_root_cloned);
+            if timer_boost_active {
+                end_high_res_timer();
+            }
+            let app_rel = app_cloned.clone();
+            let dr_rel = data_root_cloned.clone();
+            let inst_rel = instance_cloned.clone();
+            let acc_rel = account_cloned.clone();
+            let opts_rel = runtime_opts_cloned.clone();
+            let qp_rel = relaunch.quick_play.clone();
+            std::thread::spawn(move || {
+                let _ = tauri::async_runtime::block_on(prepare_and_launch_instance(
+                    app_rel.as_ref(),
+                    &dr_rel,
+                    &inst_rel,
+                    &acc_rel,
+                    qp_rel,
+                    concurrency,
+                    opts_rel,
+                ));
+            });
+            return;
+        }
 
         // Restore OS Power Plan & Windows timer resolution
         let _ = restore_power_plan(&data_root_cloned);

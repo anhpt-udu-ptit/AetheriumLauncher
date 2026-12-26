@@ -1,11 +1,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Archive,
+  ArrowLeft,
   Check,
   CheckCircle2,
+  ChevronDown,
   Globe,
   Image as ImageIcon,
   Languages,
+  LayoutGrid,
   Maximize2,
   Minimize2,
   Pencil,
@@ -13,13 +16,26 @@ import {
   Power,
   PowerOff,
   RotateCcw,
+  Share2,
   SlidersHorizontal,
   Sparkles,
   Upload,
   X,
   Zap,
 } from 'lucide-react';
-import { AetheriumIcon, type AetheriumIconName } from '../components/common/AetheriumIcon';
+import { AetheriumIcon, getLoaderIconName, type AetheriumIconName } from '../components/common/AetheriumIcon';
+import {
+  AETHERIUM_ERAS,
+  CURATED_MODPACKS,
+  VANILLA_ERAS,
+  formatDownloads,
+  type CatalogVersionEntry,
+  type CuratedModpackEntry,
+  type InstanceCatalogMode,
+} from '../components/instances/InstanceCatalogData';
+import { InstanceOptionsEditor } from '../components/instances/InstanceOptionsEditor';
+import { ModpackInstallModal } from '../components/instances/ModpackInstallModal';
+import type { ContentItem } from '../types';
 import { translate } from '../i18n';
 import { tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
@@ -60,7 +76,9 @@ type InspectorTab =
   | 'screenshots'
   | 'servers'
   | 'options'
-  | 'translate';
+  | 'translate'
+  | 'share'
+  | 'settings';
 
 const LOADERS: ModLoaderType[] = [
   'Vanilla',
@@ -191,7 +209,6 @@ interface InstancePosterCoverProps {
   mcVersion: string;
   loader: ModLoaderType;
   ramMb: number;
-  isSelected: boolean;
   visual: PosterVisual;
   isLight: boolean;
   onSelect: () => void;
@@ -204,7 +221,6 @@ const InstancePosterCover: React.FC<InstancePosterCoverProps> = ({
   mcVersion,
   loader,
   ramMb,
-  isSelected,
   visual,
   isLight,
   onSelect,
@@ -234,23 +250,10 @@ const InstancePosterCover: React.FC<InstancePosterCoverProps> = ({
     <button
       type="button"
       onClick={onSelect}
-      className="relative aspect-[3/4] w-full overflow-hidden rounded-xl text-left transition-all duration-200 focus:outline-none"
+      className="relative aspect-[3/4] w-full overflow-hidden text-left transition-all duration-200 focus:outline-none border-b"
       style={{
         background: bgStyle,
-        boxShadow: isSelected
-          ? useLightStage
-            ? '0 10px 24px rgba(15,23,42,0.14)'
-            : '0 12px 28px rgba(0,0,0,0.44)'
-          : useLightStage
-            ? '0 4px 14px rgba(15,23,42,0.06)'
-            : '0 6px 18px rgba(0,0,0,0.26)',
-        border: isSelected
-          ? useLightStage
-            ? '1.5px solid rgba(15,23,42,0.34)'
-            : '1.5px solid rgba(255,255,255,0.24)'
-          : useLightStage
-            ? '1px solid rgba(15,23,42,0.14)'
-            : '1px solid rgba(255,255,255,0.06)',
+        borderColor: 'var(--ui-border-color)',
       }}
     >
       {iconSrc ? (
@@ -278,12 +281,15 @@ const InstancePosterCover: React.FC<InstancePosterCoverProps> = ({
                 onError={onIconError}
                 className={
                   isTiny
-                    ? 'w-24 h-24 rounded-2xl object-contain shadow-lg transition-transform duration-300 group-hover:scale-105'
-                    : 'w-[72%] max-h-[62%] aspect-square rounded-2xl object-contain shadow-xl transition-transform duration-300 group-hover:scale-105'
+                    ? 'w-24 h-24 rounded-2xl object-contain transition-transform duration-300 group-hover:scale-105'
+                    : 'w-[72%] max-h-[62%] aspect-square rounded-2xl object-contain transition-transform duration-300 group-hover:scale-105'
                 }
                 style={{
                   imageRendering:
                     dims && dims.w <= 64 ? 'pixelated' : 'auto',
+                  filter: useLightStage
+                    ? 'drop-shadow(0 6px 12px rgba(15, 23, 42, 0.16))'
+                    : 'drop-shadow(0 8px 16px rgba(0, 0, 0, 0.45))',
                 }}
                 loading="lazy"
               />
@@ -364,7 +370,7 @@ const InstancePosterCover: React.FC<InstancePosterCoverProps> = ({
 
       {/* Subtle bottom metadata label */}
       <span
-        className="absolute bottom-2.5 left-2.5 font-mono-tech text-[10px] font-semibold"
+        className="absolute bottom-2.5 left-2.5 right-2.5 truncate font-mono-tech text-[10px] font-semibold"
         style={{
           color: useLightStage ? '#334155' : 'rgba(255,255,255,0.88)',
           textShadow: useLightStage ? 'none' : '0 1px 4px rgba(0,0,0,0.6)',
@@ -386,6 +392,7 @@ export const InstancesPage: React.FC = () => {
   const selectedInstanceId = useLauncherStore((s) => s.selectedInstanceId);
   const selectInstance = useLauncherStore((s) => s.selectInstance);
   const createInstance = useLauncherStore((s) => s.createInstance);
+  const installModpackAsInstance = useLauncherStore((s) => s.installModpackAsInstance);
   const updateInstance = useLauncherStore((s) => s.updateInstance);
   const duplicateInstance = useLauncherStore((s) => s.duplicateInstance);
   const deleteInstance = useLauncherStore((s) => s.deleteInstance);
@@ -394,8 +401,22 @@ export const InstancesPage: React.FC = () => {
   const runningPid = useLauncherStore((s) => s.runningPid);
   const isLaunching = useLauncherStore((s) => s.isLaunching);
   const setActiveTab = useLauncherStore((s) => s.setActiveTab);
+  const instanceSettingsOpen = useLauncherStore((s) => s.instanceSettingsOpen);
+  const setInstanceSettingsOpen = useLauncherStore((s) => s.setInstanceSettingsOpen);
   const accounts = useLauncherStore((s) => s.accounts);
   const activeAccountId = useLauncherStore((s) => s.activeAccountId);
+
+  const [catalogMode, setCatalogMode] = useState<InstanceCatalogMode>('aetherium');
+  const [catalogMenuOpen, setCatalogMenuOpen] = useState(false);
+  const catalogMenuRef = useRef<HTMLDivElement | null>(null);
+  const [selectedCatalogEra, setSelectedCatalogEra] = useState<CatalogVersionEntry | null>(null);
+  const [selectedCatalogPack, setSelectedCatalogPack] = useState<CuratedModpackEntry | null>(null);
+  const [liveModpacks, setLiveModpacks] = useState<CuratedModpackEntry[]>([]);
+  const [loadingModpacks, setLoadingModpacks] = useState(false);
+  const [installingCatalogId, setInstallingCatalogId] = useState<string | null>(null);
+  const [installModalItem, setInstallModalItem] = useState<ContentItem | null>(null);
+  const [editIconDraft, setEditIconDraft] = useState<string | null>(null);
+  const coverInputRef = useRef<HTMLInputElement | null>(null);
 
   const [filterQuery, setFilterQuery] = useState('');
   const [loaderFilter, setLoaderFilter] = useState<string>('all');
@@ -424,6 +445,7 @@ export const InstancesPage: React.FC = () => {
   const [newJvmPreset, setNewJvmPreset] = useState<JvmPreset>(
     settings.default_jvm_preset || 'AikarG1GC',
   );
+  const [newEnableCompanion, setNewEnableCompanion] = useState(true);
   const [creating, setCreating] = useState(false);
 
   // Inspector data
@@ -460,7 +482,6 @@ export const InstancesPage: React.FC = () => {
 
   // Options.txt Editor state
   const [mcOptions, setMcOptions] = useState<MinecraftOptionsSummary | null>(null);
-  const [keybindSourceId, setKeybindSourceId] = useState('');
 
   // Auto-Translate Mods & Modpack state
   const [translateOptions, setTranslateOptions] = useState<TranslateInstanceOptions>({
@@ -642,6 +663,7 @@ export const InstancesPage: React.FC = () => {
           newLoader === 'Vanilla' ? null : newLoaderVersion || null,
         ram_mb: newRamMb,
         jvm_preset: newJvmPreset,
+        enable_aetherium_mod: newLoader === 'Fabric' ? newEnableCompanion : false,
       });
       setCreateOpen(false);
       setNewName('');
@@ -1202,6 +1224,125 @@ export const InstancesPage: React.FC = () => {
     reader.readAsDataURL(file);
   };
 
+  useEffect(() => {
+    if (!catalogMenuOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (catalogMenuRef.current && !catalogMenuRef.current.contains(e.target as Node)) {
+        setCatalogMenuOpen(false);
+      }
+    };
+    window.addEventListener('mousedown', onDown);
+    return () => window.removeEventListener('mousedown', onDown);
+  }, [catalogMenuOpen]);
+
+  useEffect(() => {
+    if (catalogMode !== 'modpacks') return;
+    let alive = true;
+    setLoadingModpacks(true);
+    tauriClient
+      .searchContent(filterQuery.trim(), 'Modrinth', 'modpack', undefined, undefined, {
+        sortBy: 'downloads',
+      })
+      .then((items) => {
+        if (!alive) return;
+        const mapped: CuratedModpackEntry[] = items.slice(0, 12).map((item, idx) => {
+          const fallback = CURATED_MODPACKS[idx % CURATED_MODPACKS.length];
+          return {
+            id: item.id,
+            slug: item.slug,
+            title: item.title,
+            author: item.author || 'Community',
+            mcVersion: item.game_versions?.[0] || '1.21.4',
+            loader: (item.loaders?.includes('neoforge')
+              ? 'NeoForge'
+              : item.loaders?.includes('forge')
+                ? 'Forge'
+                : item.loaders?.includes('quilt')
+                  ? 'Quilt'
+                  : 'Fabric') as ModLoaderType,
+            descriptionVi: item.description,
+            descriptionEn: item.description,
+            gradient: fallback.gradient,
+            glow: fallback.glow,
+            accent: fallback.accent,
+            iconUrl: item.icon_url ?? null,
+            downloads: item.downloads,
+            contentItem: item,
+          };
+        });
+        setLiveModpacks(mapped);
+      })
+      .catch(() => {
+        if (alive) setLiveModpacks([]);
+      })
+      .finally(() => {
+        if (alive) setLoadingModpacks(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [catalogMode, filterQuery]);
+
+  useEffect(() => {
+    if (selectedInstance) {
+      setEditName(selectedInstance.name);
+      setEditRamMb(selectedInstance.ram_mb);
+      setEditJvmPreset(selectedInstance.jvm_preset);
+      setEditLoader(selectedInstance.loader);
+      setEditLoaderVersion(selectedInstance.loader_version ?? '');
+      setEditIconDraft(selectedInstance.icon ?? null);
+    }
+  }, [selectedInstance?.id, selectedInstance?.name, selectedInstance?.ram_mb, selectedInstance?.jvm_preset, selectedInstance?.loader, selectedInstance?.loader_version, selectedInstance?.icon]);
+
+  const handleInstallCatalogEra = async (era: CatalogVersionEntry) => {
+    setInstallingCatalogId(era.id);
+    try {
+      const created = await createInstance({
+        name: era.title,
+        mc_version: era.mcVersion,
+        loader: era.defaultLoader,
+        ram_mb: era.recommendedRamMb,
+        jvm_preset: era.defaultLoader === 'Vanilla' ? 'Standard' : 'AikarG1GC',
+      });
+      selectInstance(created.id);
+      setSelectedCatalogEra(null);
+      setActionMsg({
+        type: 'ok',
+        text:
+          language === 'vi'
+            ? `Đã tạo hồ sơ "${created.name}" (${created.mc_version} ${created.loader})!`
+            : `Created profile "${created.name}" (${created.mc_version} ${created.loader})!`,
+      });
+    } catch (err) {
+      setActionMsg({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setInstallingCatalogId(null);
+    }
+  };
+
+  const handleInstallCatalogPack = (pack: CuratedModpackEntry) => {
+    const item: ContentItem = pack.contentItem ?? {
+      id: pack.id,
+      slug: pack.slug,
+      title: pack.title,
+      description: language === 'vi' ? pack.descriptionVi : pack.descriptionEn,
+      author: pack.author,
+      downloads: pack.downloads ?? 1_000_000,
+      follows: 0,
+      updated_at: new Date().toISOString(),
+      client_side: 'required' as const,
+      server_side: 'optional' as const,
+      icon_url: pack.iconUrl ?? null,
+      project_type: 'modpack' as const,
+      source: 'Modrinth' as const,
+      latest_version_id: null,
+      categories: ['optimization'],
+      game_versions: [pack.mcVersion],
+      loaders: [pack.loader.toLowerCase()],
+    };
+    setInstallModalItem(item);
+  };
+
   return (
     <div
       className="relative flex h-full min-h-0 flex-col gap-3 overflow-hidden"
@@ -1232,19 +1373,88 @@ export const InstancesPage: React.FC = () => {
           </div>
         </div>
       )}
-      {/* SINGLE CLEAN LUNAR-STYLE TOOLBAR */}
+      {/* SINGLE CLEAN LUNAR-STYLE TOOLBAR (hidden in Full Instance Detail Menu) */}
+      {!instanceSettingsOpen && (
       <div className="flex flex-wrap items-center gap-2 shrink-0">
-        <div className="w-[132px] shrink-0">
-          <UiverseSelect
-            ariaLabel={language === 'vi' ? 'Lọc Loader' : 'Filter Loader'}
-            value={loaderFilter}
-            onChange={setLoaderFilter}
-            options={[
-              { value: 'all', label: language === 'vi' ? 'Tất cả Loader' : 'All Loaders' },
-              ...LOADERS.map((l) => ({ value: l, label: l })),
-            ]}
-            className="w-full"
-          />
+        {/* 3-Mode Catalog Switcher: Aetherium | Các gói mod | Vanilla */}
+        <div ref={catalogMenuRef} className="relative shrink-0">
+          <button
+            type="button"
+            onClick={() => setCatalogMenuOpen((v) => !v)}
+            className="inline-flex h-10 items-center gap-2 rounded-xl px-3 text-xs font-bold transition-colors hover:bg-[var(--ui-bg-hover)]"
+            style={{
+              background: 'var(--ui-bg-surface)',
+              border: '1px solid var(--ui-border-strong)',
+              color: 'var(--ui-text-primary)',
+            }}
+          >
+            {catalogMode === 'aetherium' ? (
+              <AetheriumIcon name="launchpad" className="h-4 w-4" />
+            ) : catalogMode === 'modpacks' ? (
+              <LayoutGrid className="h-4 w-4" style={{ color: 'var(--ui-accent)' }} />
+            ) : (
+              <AetheriumIcon name="loader-vanilla" className="h-4 w-4" />
+            )}
+            <span>
+              {catalogMode === 'aetherium'
+                ? 'Aetherium'
+                : catalogMode === 'modpacks'
+                  ? language === 'vi'
+                    ? 'Các gói mod'
+                    : 'Modpacks'
+                  : 'Vanilla'}
+            </span>
+            <ChevronDown className={`h-3.5 w-3.5 opacity-70 transition-transform ${catalogMenuOpen ? 'rotate-180' : ''}`} />
+          </button>
+
+          {catalogMenuOpen && (
+            <div
+              className="ui-popover-enter absolute left-0 top-[calc(100%+6px)] z-50 w-52 rounded-xl p-1.5 flex flex-col gap-0.5"
+              style={{
+                background: 'var(--ui-bg-popover, var(--ui-bg-surface))',
+                border: '1px solid var(--ui-border-strong)',
+                boxShadow: 'var(--ui-shadow-card)',
+              }}
+            >
+              {(
+                [
+                  { id: 'aetherium' as InstanceCatalogMode, label: 'Aetherium', sub: language === 'vi' ? 'Tối ưu FPS & Mod' : 'FPS & Modded', icon: <AetheriumIcon name="launchpad" className="h-4 w-4" /> },
+                  { id: 'modpacks' as InstanceCatalogMode, label: language === 'vi' ? 'Các gói mod' : 'Modpacks', sub: language === 'vi' ? 'Modrinth & Gói sẵn' : 'Modrinth & Curated', icon: <LayoutGrid className="h-4 w-4" style={{ color: 'var(--ui-accent)' }} /> },
+                  { id: 'vanilla' as InstanceCatalogMode, label: 'Vanilla', sub: language === 'vi' ? 'Nguyên bản Mojang' : 'Pure Mojang', icon: <AetheriumIcon name="loader-vanilla" className="h-4 w-4" /> },
+                ]
+              ).map((opt) => {
+                const active = catalogMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setCatalogMode(opt.id);
+                      setSelectedCatalogEra(null);
+                      setSelectedCatalogPack(null);
+                      setCatalogMenuOpen(false);
+                    }}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-[var(--ui-bg-hover)]"
+                    style={{
+                      background: active ? 'var(--ui-bg-elevated)' : 'transparent',
+                      color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-secondary)',
+                    }}
+                  >
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      {opt.icon}
+                      <span className="min-w-0">
+                        <span className="block text-xs font-bold leading-tight">{opt.label}</span>
+                        <span className="block text-[10px] leading-tight mt-0.5" style={{ color: 'var(--ui-text-muted)' }}>
+                          {opt.sub}
+                        </span>
+                      </span>
+                    </span>
+                    {active && <Check className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-success)' }} />}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         <div className="flex-1 min-w-[160px]">
@@ -1252,9 +1462,17 @@ export const InstancesPage: React.FC = () => {
             value={filterQuery}
             onChange={setFilterQuery}
             placeholder={
-              language === 'vi'
-                ? 'Tìm kiếm hồ sơ, phiên bản...'
-                : 'Search profiles, versions...'
+              catalogMode === 'modpacks'
+                ? language === 'vi'
+                  ? 'Tìm gói mod (Modrinth)...'
+                  : 'Search modpacks (Modrinth)...'
+                : catalogMode === 'vanilla'
+                  ? language === 'vi'
+                    ? 'Tìm phiên bản Vanilla...'
+                    : 'Search Vanilla versions...'
+                  : language === 'vi'
+                    ? 'Tìm kiếm phiên bản Aetherium...'
+                    : 'Search Aetherium versions...'
             }
             shortcutHint=""
           />
@@ -1284,6 +1502,7 @@ export const InstancesPage: React.FC = () => {
           {language === 'vi' ? 'Hồ sơ mới' : 'New Profile'}
         </TactileButton>
       </div>
+      )}
 
       {actionMsg && (
         <div
@@ -1306,153 +1525,364 @@ export const InstancesPage: React.FC = () => {
         </div>
       )}
 
-      {/* MAIN 2-COLUMN LUNAR LAYOUT: POSTER GRID + DOCKED RIGHT INSPECTOR */}
+      {/* MAIN 2-COLUMN LUNAR LAYOUT: POSTER GRID / FULL DETAIL MENU + DOCKED RIGHT INSPECTOR */}
       <div className="flex flex-1 min-h-0 flex-col lg:flex-row gap-4 overflow-hidden">
-        {/* Left: Visual Poster Cover Cards Grid */}
-        <div className="flex-1 min-w-0 min-h-0 h-full overflow-y-auto pr-1">
-          {filteredInstances.length > 0 ? (
-            <div
-              className={`grid gap-3.5 p-1 ${
-                inspectorExpanded
-                  ? 'grid-cols-2 xl:grid-cols-3'
-                  : 'grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'
-              }`}
-            >
-              {filteredInstances.map((inst) => {
-                const isSelected = inst.id === selectedInstance?.id;
-                const visual = getPosterVisual(inst.mc_version, inst.loader);
-                const isRunningThis = runningPid !== null && isSelected;
-                const iconSrc =
-                  inst.icon && !brokenIconIds[inst.id]
-                    ? tauriClient.resolveMediaSrc(inst.icon)
-                    : null;
-                return (
-                  <div
-                    key={inst.id}
-                    data-context-instance-id={inst.id}
-                    className="ui-cv-auto group flex flex-col gap-2 min-w-0"
-                  >
-                    {/* Poster Cover (3:4 vertical, resolution- & theme-adaptive) */}
-                    <InstancePosterCover
-                      iconSrc={iconSrc}
-                      name={inst.name}
-                      mcVersion={inst.mc_version}
-                      loader={inst.loader}
-                      ramMb={inst.ram_mb}
-                      isSelected={isSelected}
-                      visual={visual}
-                      isLight={activeKit === 'aether-pearl'}
-                      onSelect={() => selectInstance(inst.id)}
-                      onIconError={() =>
-                        setBrokenIconIds((m) => ({ ...m, [inst.id]: true }))
-                      }
-                    />
+        {/* Left: Visual Poster Cover Cards Grid (hidden when Full Instance Settings Menu is open) */}
+        <div className={instanceSettingsOpen ? 'hidden' : 'flex-1 min-w-0 min-h-0 h-full overflow-y-auto pr-1'}>
+          {(() => {
+            const q = filterQuery.trim().toLowerCase();
+            const modeInstances = filteredInstances.filter((i) => {
+              if (catalogMode === 'vanilla') return i.loader === 'Vanilla';
+              if (catalogMode === 'modpacks') return i.loader !== 'Vanilla';
+              return true;
+            });
+            const installedVersions = new Set(modeInstances.map((i) => i.mc_version));
+            const eraCatalog = (catalogMode === 'vanilla' ? VANILLA_ERAS : catalogMode === 'aetherium' ? AETHERIUM_ERAS : []).filter(
+              (era) =>
+                !installedVersions.has(era.mcVersion) &&
+                (!q || era.title.toLowerCase().includes(q) || era.mcVersion.toLowerCase().includes(q) || era.era.toLowerCase().includes(q)),
+            );
+            const rawPacks = liveModpacks.length > 0 ? liveModpacks : CURATED_MODPACKS;
+            const packCatalog =
+              catalogMode === 'modpacks'
+                ? rawPacks.filter(
+                    (p) =>
+                      !q ||
+                      p.title.toLowerCase().includes(q) ||
+                      p.author.toLowerCase().includes(q) ||
+                      p.mcVersion.toLowerCase().includes(q),
+                  )
+                : [];
+            const hasAny = modeInstances.length > 0 || eraCatalog.length > 0 || packCatalog.length > 0;
 
-                    {/* Clean Footer below Poster (Lunar-style: title + green outline Play + playtime) */}
-                    <div className="flex items-center justify-between gap-2 px-0.5">
+            return hasAny ? (
+              <div className="grid gap-4 p-1.5 grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                {modeInstances.map((inst) => {
+                  const isSelected = !selectedCatalogEra && !selectedCatalogPack && inst.id === selectedInstance?.id;
+                  const visual = getPosterVisual(inst.mc_version, inst.loader);
+                  const isRunningThis = runningPid !== null && isSelected;
+                  const iconSrc =
+                    inst.icon && !brokenIconIds[inst.id]
+                      ? tauriClient.resolveMediaSrc(inst.icon)
+                      : null;
+                  return (
+                    <div
+                      key={inst.id}
+                      data-context-instance-id={inst.id}
+                      onDoubleClick={() => {
+                        selectInstance(inst.id);
+                        setSelectedCatalogEra(null);
+                        setSelectedCatalogPack(null);
+                        setInstanceSettingsOpen(true);
+                      }}
+                      className="group flex flex-col min-w-0 rounded-2xl overflow-hidden transition-all duration-200"
+                      style={{
+                        background: 'var(--ui-bg-surface)',
+                        border: isSelected
+                          ? '2px solid var(--ui-success)'
+                          : '1px solid var(--ui-border-color)',
+                        boxShadow: isSelected
+                          ? activeKit === 'aether-pearl'
+                            ? '0 4px 16px rgba(22, 163, 74, 0.18)'
+                            : '0 8px 22px rgba(0, 0, 0, 0.42)'
+                          : 'var(--ui-shadow-card)',
+                      }}
+                    >
+                      <InstancePosterCover
+                        iconSrc={iconSrc}
+                        name={inst.name}
+                        mcVersion={inst.mc_version}
+                        loader={inst.loader}
+                        ramMb={inst.ram_mb}
+                        visual={visual}
+                        isLight={activeKit === 'aether-pearl'}
+                        onSelect={() => {
+                          selectInstance(inst.id);
+                          setSelectedCatalogEra(null);
+                          setSelectedCatalogPack(null);
+                        }}
+                        onIconError={() =>
+                          setBrokenIconIds((m) => ({ ...m, [inst.id]: true }))
+                        }
+                      />
+
+                      <div className="flex items-center justify-between gap-2.5 px-3 py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            selectInstance(inst.id);
+                            setSelectedCatalogEra(null);
+                            setSelectedCatalogPack(null);
+                          }}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div
+                            className="text-[13px] font-bold leading-tight truncate"
+                            style={{
+                              color: isSelected
+                                ? 'var(--ui-text-primary)'
+                                : 'var(--ui-text-secondary)',
+                            }}
+                          >
+                            {inst.name}
+                          </div>
+                          <div
+                            className="text-[11px] leading-tight mt-0.5 truncate"
+                            style={{ color: 'var(--ui-text-muted)' }}
+                          >
+                            {formatPlayTime(inst.play_time_seconds)}
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          disabled={!activeAccount && !isRunningThis}
+                          onClick={() => {
+                            if (isRunningThis) {
+                              stopRunningInstance();
+                              return;
+                            }
+                            selectInstance(inst.id);
+                            launchInstance(inst.id);
+                          }}
+                          aria-label={isRunningThis ? `Stop ${inst.name}` : `Play ${inst.name}`}
+                          title={isRunningThis ? 'Stop' : 'Play'}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all disabled:opacity-35 hover:scale-105"
+                          style={
+                            isRunningThis
+                              ? {
+                                  background: 'rgba(239,68,68,0.16)',
+                                  color: 'var(--ui-danger)',
+                                  border: '1px solid rgba(239,68,68,0.35)',
+                                }
+                              : {
+                                  background: 'var(--ui-install-bg)',
+                                  color: 'var(--ui-install-text)',
+                                  border: '1px solid var(--ui-install-border)',
+                                }
+                          }
+                        >
+                          {isRunningThis ? (
+                            <AetheriumIcon name="stop" tone="cta" className="h-3 w-3" />
+                          ) : (
+                            <AetheriumIcon name="play" tone="cta" className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {eraCatalog.map((era) => {
+                  const isSel = selectedCatalogEra?.id === era.id;
+                  return (
+                    <div
+                      key={era.id}
+                      className="group flex flex-col min-w-0 rounded-2xl overflow-hidden transition-all duration-200"
+                      style={{
+                        background: 'var(--ui-bg-surface)',
+                        border: isSel ? '2px solid var(--ui-accent)' : '1px solid var(--ui-border-color)',
+                        boxShadow: 'var(--ui-shadow-card)',
+                      }}
+                    >
                       <button
                         type="button"
-                        onClick={() => selectInstance(inst.id)}
-                        className="min-w-0 flex-1 text-left"
+                        onClick={() => {
+                          setSelectedCatalogEra(era);
+                          setSelectedCatalogPack(null);
+                        }}
+                        className="relative aspect-[3/4] w-full overflow-hidden text-left p-3 flex flex-col justify-between border-b"
+                        style={{ background: era.gradient, borderColor: 'var(--ui-border-color)' }}
                       >
-                        <div
-                          className="text-[13px] font-bold truncate"
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold bg-black/50 text-white backdrop-blur-sm">
+                            <AetheriumIcon name={getLoaderIconName(era.defaultLoader)} className="h-3 w-3" />
+                            <span>{era.defaultLoader}</span>
+                          </span>
+                        </div>
+                        <div className="my-auto text-center">
+                          <div className="text-[10px] font-bold tracking-[0.18em] text-white/70 uppercase">
+                            {era.era}
+                          </div>
+                          <div className="font-display text-2xl font-black text-white mt-1 drop-shadow">
+                            {era.mcVersion}
+                          </div>
+                        </div>
+                        <span className="font-mono-tech text-[10px] font-semibold text-white/80">
+                          {era.mcVersion} • {(era.recommendedRamMb / 1024).toFixed(0)} GB
+                        </span>
+                      </button>
+
+                      <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedCatalogEra(era);
+                            setSelectedCatalogPack(null);
+                          }}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div className="text-[13px] font-bold leading-tight truncate" style={{ color: 'var(--ui-text-primary)' }}>
+                            {era.title}
+                          </div>
+                          <div className="text-[11px] leading-tight mt-0.5 truncate" style={{ color: 'var(--ui-text-muted)' }}>
+                            {language === 'vi' ? 'Chưa cài đặt' : 'Available'}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={installingCatalogId === era.id}
+                          onClick={() => handleInstallCatalogEra(era)}
+                          title={language === 'vi' ? 'Tạo & cài phiên bản này' : 'Create & install'}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all hover:scale-105 disabled:opacity-40"
                           style={{
-                            color: isSelected
-                              ? 'var(--ui-text-primary)'
-                              : 'var(--ui-text-secondary)',
+                            background: 'var(--ui-accent-soft)',
+                            color: 'var(--ui-accent)',
+                            border: '1px solid var(--ui-accent)',
                           }}
                         >
-                          {inst.name}
-                        </div>
-                        <div
-                          className="text-[11px] truncate"
-                          style={{ color: 'var(--ui-text-muted)' }}
-                        >
-                          {formatPlayTime(inst.play_time_seconds)}
-                        </div>
-                      </button>
+                          <AetheriumIcon name="download" className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
 
+                {packCatalog.map((pack) => {
+                  const isSel = selectedCatalogPack?.id === pack.id;
+                  return (
+                    <div
+                      key={pack.id}
+                      className="group flex flex-col min-w-0 rounded-2xl overflow-hidden transition-all duration-200"
+                      style={{
+                        background: 'var(--ui-bg-surface)',
+                        border: isSel ? '2px solid var(--ui-accent)' : '1px solid var(--ui-border-color)',
+                        boxShadow: 'var(--ui-shadow-card)',
+                      }}
+                    >
                       <button
                         type="button"
-                        disabled={!activeAccount && !isRunningThis}
                         onClick={() => {
-                          if (isRunningThis) {
-                            stopRunningInstance();
-                            return;
-                          }
-                          selectInstance(inst.id);
-                          launchInstance(inst.id);
+                          setSelectedCatalogPack(pack);
+                          setSelectedCatalogEra(null);
                         }}
-                        aria-label={isRunningThis ? `Stop ${inst.name}` : `Play ${inst.name}`}
-                        title={isRunningThis ? 'Stop' : 'Play'}
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all disabled:opacity-35 hover:scale-105"
-                        style={
-                          isRunningThis
-                            ? {
-                                background: 'rgba(239,68,68,0.16)',
-                                color: 'var(--ui-danger)',
-                                border: '1px solid rgba(239,68,68,0.35)',
-                              }
-                            : {
-                                background: 'transparent',
-                                color: 'var(--ui-success)',
-                                border: '1px solid rgba(34,197,94,0.38)',
-                              }
-                        }
+                        className="relative aspect-[3/4] w-full overflow-hidden text-left p-3 flex flex-col justify-between border-b"
+                        style={{ background: pack.gradient, borderColor: 'var(--ui-border-color)' }}
                       >
-                        {isRunningThis ? (
-                          <AetheriumIcon name="stop" tone="cta" className="h-3 w-3" />
-                        ) : (
-                          <AetheriumIcon name="play" tone="cta" className="h-3.5 w-3.5" />
-                        )}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold bg-black/50 text-white backdrop-blur-sm">
+                            <AetheriumIcon name={getLoaderIconName(pack.loader)} className="h-3 w-3" />
+                            <span>{pack.loader}</span>
+                          </span>
+                          {pack.downloads ? (
+                            <span className="rounded-md px-1.5 py-0.5 text-[10px] font-mono-tech font-bold bg-black/45 text-white/90">
+                              {formatDownloads(pack.downloads)}
+                            </span>
+                          ) : null}
+                        </div>
+                        <div className="my-auto flex items-center justify-center">
+                          {pack.iconUrl ? (
+                            <img
+                              src={pack.iconUrl}
+                              alt={pack.title}
+                              className="h-20 w-20 rounded-2xl object-cover shadow-2xl ring-1 ring-white/20"
+                            />
+                          ) : (
+                            <div
+                              className="h-16 w-16 rounded-2xl flex items-center justify-center shadow-2xl ring-1 ring-white/25"
+                              style={{ background: 'rgba(0,0,0,0.35)' }}
+                            >
+                              <AetheriumIcon name="mods" className="h-8 w-8 text-white" />
+                            </div>
+                          )}
+                        </div>
+                        <span className="font-mono-tech text-[10px] font-semibold text-white/85 truncate">
+                          MC {pack.mcVersion} • {pack.author}
+                        </span>
                       </button>
+
+                      <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedCatalogPack(pack);
+                            setSelectedCatalogEra(null);
+                          }}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div className="text-[13px] font-bold leading-tight truncate" style={{ color: 'var(--ui-text-primary)' }}>
+                            {pack.title}
+                          </div>
+                          <div className="text-[11px] leading-tight mt-0.5 truncate" style={{ color: 'var(--ui-text-muted)' }}>
+                            {pack.author}
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={installingCatalogId === pack.id}
+                          onClick={() => handleInstallCatalogPack(pack)}
+                          title={language === 'vi' ? 'Cài đặt gói mod' : 'Install modpack'}
+                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all hover:scale-105 disabled:opacity-40"
+                          style={{
+                            background: 'var(--ui-accent-soft)',
+                            color: 'var(--ui-accent)',
+                            border: '1px solid var(--ui-accent)',
+                          }}
+                        >
+                          <AetheriumIcon name="download" className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
-          ) : (
-            <div
-              className="rounded-2xl py-20 px-6 text-center flex flex-col items-center gap-3"
-              style={{
-                background: 'var(--ui-bg-surface)',
-                border: '1px solid var(--ui-border-color)',
-              }}
-            >
-              <AetheriumIcon name="instances" className="h-10 w-10" />
-              <p className="text-sm font-medium" style={{ color: 'var(--ui-text-secondary)' }}>
-                {instances.length === 0
-                  ? language === 'vi'
-                    ? 'Chưa có hồ sơ Minecraft nào.'
-                    : 'No Minecraft profiles yet.'
-                  : language === 'vi'
-                    ? 'Không tìm thấy hồ sơ khớp bộ lọc.'
-                    : 'No profiles match your filter.'}
-              </p>
-              <TactileButton
-                variant="primary"
-                size="sm"
-                icon={<Plus className="h-3.5 w-3.5" />}
-                onClick={() => setCreateOpen(true)}
+                  );
+                })}
+              </div>
+            ) : (
+              <div
+                className="rounded-2xl py-20 px-6 text-center flex flex-col items-center gap-3"
+                style={{
+                  background: 'var(--ui-bg-surface)',
+                  border: '1px solid var(--ui-border-color)',
+                }}
               >
-                {language === 'vi' ? 'Tạo hồ sơ mới' : 'Create Profile'}
-              </TactileButton>
-            </div>
-          )}
+                <AetheriumIcon name="instances" className="h-10 w-10" />
+                <p className="text-sm font-medium" style={{ color: 'var(--ui-text-secondary)' }}>
+                  {loadingModpacks
+                    ? language === 'vi'
+                      ? 'Đang tải danh sách gói mod...'
+                      : 'Loading modpacks...'
+                    : language === 'vi'
+                      ? 'Không tìm thấy hồ sơ khớp bộ lọc.'
+                      : 'No profiles match your filter.'}
+                </p>
+                <TactileButton
+                  variant="primary"
+                  size="sm"
+                  icon={<Plus className="h-3.5 w-3.5" />}
+                  onClick={() => setCreateOpen(true)}
+                >
+                  {language === 'vi' ? 'Tạo hồ sơ mới' : 'Create Profile'}
+                </TactileButton>
+              </div>
+            );
+          })()}
         </div>
 
-        {/* Right: Docked Inspector Panel (Lunar-style cover + flat tabs + pinned Launch dock) */}
+        {/* Left-expanded Full Instance Settings Menu / Right Docked Inspector */}
         <aside
-          className={`w-full h-full min-h-0 shrink-0 rounded-2xl overflow-hidden flex flex-col transition-[width] duration-200 ${
-            inspectorExpanded
-              ? 'lg:w-[500px] xl:w-[640px] 2xl:w-[740px]'
-              : 'lg:w-[392px] xl:w-[440px] 2xl:w-[488px]'
-          }`}
-          style={{
-            background: 'var(--ui-bg-surface)',
-            border: '1px solid var(--ui-border-color)',
-          }}
+          className={
+            instanceSettingsOpen
+              ? 'flex flex-1 min-w-0 min-h-0 flex-col lg:flex-row gap-4 overflow-hidden'
+              : 'w-full h-full min-h-0 shrink-0 rounded-2xl overflow-hidden flex flex-col lg:w-[340px] xl:w-[376px]'
+          }
+          style={
+            instanceSettingsOpen
+              ? undefined
+              : {
+                  background: 'var(--ui-bg-surface)',
+                  border: '1px solid var(--ui-border-color)',
+                  boxShadow: 'var(--ui-shadow-card)',
+                }
+          }
         >
           {selectedInstance ? (() => {
             const selVisual = getPosterVisual(selectedInstance.mc_version, selectedInstance.loader);
@@ -1463,259 +1893,76 @@ export const InstancesPage: React.FC = () => {
                 : null;
             return (
             <>
-              {/* Cover Banner Header */}
+              {/* FULL INSTANCE DETAIL WORKSPACE (shown only when Gear ⚙️ is opened) */}
               <div
-                className="relative h-[96px] xl:h-[108px] shrink-0 overflow-hidden flex flex-col justify-between p-3.5"
-                style={{ background: selVisual.gradient }}
+                className={
+                  instanceSettingsOpen
+                    ? 'flex-1 min-w-0 min-h-0 h-full rounded-2xl overflow-hidden flex flex-col'
+                    : 'hidden'
+                }
+                style={{
+                  background: 'var(--ui-bg-surface)',
+                  border: '1px solid var(--ui-border-color)',
+                  boxShadow: 'var(--ui-shadow-card)',
+                }}
               >
-                {selIconSrc ? (
-                  <img
-                    src={selIconSrc}
-                    alt=""
-                    aria-hidden="true"
-                    onError={() =>
-                      setBrokenIconIds((m) => ({ ...m, [selectedInstance.id]: true }))
-                    }
-                    className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55 blur-[2px] scale-105"
-                  />
-                ) : (
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0"
-                    style={{
-                      background: `radial-gradient(circle at 80% 20%, ${selVisual.glow} 0%, transparent 65%)`,
-                    }}
-                  />
-                )}
+                {/* Lunar-style Top Header: Instance Title + Horizontal Pill Tabs */}
                 <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/82 via-black/35 to-black/15"
-                />
-
-                {/* Top-right compact icon actions */}
-                <div className="relative z-10 flex items-center justify-end gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setInspectorExpanded((v) => !v)}
-                    title={inspectorExpanded ? (language === 'vi' ? 'Thu gọn' : 'Collapse') : (language === 'vi' ? 'Mở rộng' : 'Expand')}
-                    className="hidden xl:flex h-7 w-7 items-center justify-center rounded-lg bg-black/40 text-white/80 hover:bg-black/65 hover:text-white transition-colors"
-                  >
-                    {inspectorExpanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditName(selectedInstance.name);
-                      setEditRamMb(selectedInstance.ram_mb);
-                      setEditJvmPreset(selectedInstance.jvm_preset);
-                      setEditLoader(selectedInstance.loader);
-                      setEditLoaderVersion(selectedInstance.loader_version ?? '');
-                      setEditOpen(true);
-                    }}
-                    title={language === 'vi' ? 'Chỉnh sửa' : 'Edit'}
-                    className="flex h-7 w-7 items-center justify-center rounded-lg bg-black/40 text-white/80 hover:bg-black/65 hover:text-white transition-colors"
-                  >
-                    <Pencil className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        const cloned = await duplicateInstance(selectedInstance.id);
-                        setActionMsg({
-                          type: 'ok',
-                          text:
-                            language === 'vi'
-                              ? `Đã nhân bản thành "${cloned.name}"!`
-                              : `Duplicated as "${cloned.name}"!`,
-                        });
-                      } catch (err) {
-                        setActionMsg({
-                          type: 'err',
-                          text: err instanceof Error ? err.message : String(err),
-                        });
-                      }
-                    }}
-                    title={language === 'vi' ? 'Nhân bản' : 'Duplicate'}
-                    className="flex h-7 w-7 items-center justify-center rounded-lg bg-black/40 text-white/80 hover:bg-black/65 hover:text-white transition-colors"
-                  >
-                    <AetheriumIcon name="copy" className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      try {
-                        const out = await tauriClient.exportInstanceMrpack(selectedInstance.id);
-                        setActionMsg({
-                          type: 'ok',
-                          text:
-                            language === 'vi'
-                              ? `Đã xuất .mrpack tại: ${out}`
-                              : `Exported .mrpack to: ${out}`,
-                        });
-                      } catch (err) {
-                        setActionMsg({
-                          type: 'err',
-                          text: err instanceof Error ? err.message : String(err),
-                        });
-                      }
-                    }}
-                    title={language === 'vi' ? 'Xuất .mrpack' : 'Export .mrpack'}
-                    className="flex h-7 w-7 items-center justify-center rounded-lg bg-black/40 text-white/80 hover:bg-black/65 hover:text-white transition-colors"
-                  >
-                    <AetheriumIcon name="download" className="h-3.5 w-3.5" />
-                  </button>
-                  {confirmDeleteId === selectedInstance.id ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        deleteInstance(selectedInstance.id);
-                        setConfirmDeleteId(null);
-                      }}
-                      className="h-7 px-2 rounded-lg bg-red-600 text-white text-[11px] font-bold hover:bg-red-500"
-                    >
-                      {language === 'vi' ? 'Xóa?' : 'Delete?'}
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setConfirmDeleteId(selectedInstance.id)}
-                      title={language === 'vi' ? 'Xóa hồ sơ' : 'Delete profile'}
-                      className="flex h-7 w-7 items-center justify-center rounded-lg bg-black/40 text-white/80 hover:bg-red-600/80 hover:text-white transition-colors"
-                    >
-                      <AetheriumIcon name="trash" className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                {/* Bottom-left Title & Inline Metadata */}
-                <div className="relative z-10 flex items-center gap-2.5 min-w-0">
-                  {selIconSrc && (
-                    <img
-                      src={selIconSrc}
-                      alt={selectedInstance.name}
-                      className="h-9 w-9 rounded-lg object-cover shrink-0 shadow-lg ring-1 ring-white/20"
-                    />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <h2 className="font-display text-lg font-extrabold text-white truncate drop-shadow leading-tight">
+                  className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b shrink-0"
+                  style={{ borderColor: 'var(--ui-border-color)' }}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {selIconSrc ? (
+                      <img
+                        src={selIconSrc}
+                        alt={selectedInstance.name}
+                        className="h-7 w-7 rounded-lg object-cover shrink-0"
+                      />
+                    ) : (
+                      <AetheriumIcon name={getLoaderIconName(selectedInstance.loader)} className="h-6 w-6 shrink-0" />
+                    )}
+                    <h2 className="font-display text-base font-extrabold uppercase tracking-wide truncate" style={{ color: 'var(--ui-text-primary)' }}>
                       {selectedInstance.name}
                     </h2>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-white/80 mt-0.5">
-                      <span>MC {selectedInstance.mc_version}</span>
-                      <span>•</span>
-                      <span>{selectedInstance.loader}</span>
-                      <span>•</span>
-                      <span>{(selectedInstance.ram_mb / 1024).toFixed(1)} GB</span>
-                      <span>•</span>
-                      <span>{formatPlayTime(selectedInstance.play_time_seconds)}</span>
-                    </div>
                   </div>
+
+                  <nav className="flex items-center gap-1 overflow-x-auto max-w-full py-0.5">
+                    {(
+                      [
+                        { id: 'mods', label: 'Content', icon: <AetheriumIcon name="folder" className="h-3.5 w-3.5" /> },
+                        { id: 'worlds', label: 'Worlds', icon: <Globe className="h-3.5 w-3.5" /> },
+                        { id: 'packs', label: 'Packs', icon: <Sparkles className="h-3.5 w-3.5" /> },
+                        { id: 'servers', label: language === 'vi' ? 'Máy chủ' : 'Servers', icon: <AetheriumIcon name="servers" className="h-3.5 w-3.5" /> },
+                        { id: 'options', label: 'Options', icon: <SlidersHorizontal className="h-3.5 w-3.5" /> },
+                        { id: 'screenshots', label: language === 'vi' ? 'Thư viện' : 'Gallery', icon: <AetheriumIcon name="screenshots" className="h-3.5 w-3.5" /> },
+                        { id: 'translate', label: language === 'vi' ? 'Dịch VI' : 'Translate', icon: <Languages className="h-3.5 w-3.5" /> },
+                        { id: 'share', label: 'Share', icon: <Share2 className="h-3.5 w-3.5" /> },
+                        { id: 'settings', label: language === 'vi' ? 'Cài đặt' : 'Settings', icon: <AetheriumIcon name="settings" className="h-3.5 w-3.5" /> },
+                      ] as Array<{ id: InspectorTab; label: string; icon: React.ReactNode }>
+                    ).map((tab) => {
+                      const active = inspectorTab === tab.id;
+                      return (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setInspectorTab(tab.id)}
+                          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors hover:bg-[var(--ui-bg-hover)]"
+                          style={{
+                            background: active ? 'var(--ui-bg-hover)' : 'transparent',
+                            color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-secondary)',
+                            border: active ? '1px solid var(--ui-border-strong)' : '1px solid transparent',
+                          }}
+                        >
+                          {tab.icon}
+                          <span>{tab.label}</span>
+                        </button>
+                      );
+                    })}
+                  </nav>
                 </div>
-              </div>
 
-              {/* Zero-Scroll 7 Sub-Tabs Grid */}
-              <div
-                className="grid grid-cols-7 gap-0.5 px-2 py-1.5 border-b shrink-0"
-                style={{ borderColor: 'var(--ui-border-color)' }}
-              >
-                {(
-                  [
-                    {
-                      id: 'mods',
-                      label: 'Mods',
-                      fullLabel: `Mods (${mods.length})`,
-                      count: mods.length,
-                      customIcon: 'mods' as AetheriumIconName,
-                    },
-                    {
-                      id: 'worlds',
-                      label: language === 'vi' ? 'Thế giới' : 'Worlds',
-                      fullLabel: language === 'vi' ? 'Thế giới (Worlds)' : 'Worlds',
-                      icon: Globe,
-                    },
-                    {
-                      id: 'packs',
-                      label: 'Packs',
-                      fullLabel: 'Resource & Shader Packs',
-                      icon: Sparkles,
-                    },
-                    {
-                      id: 'screenshots',
-                      label: language === 'vi' ? 'Ảnh' : 'Shots',
-                      fullLabel: language === 'vi' ? 'Ảnh chụp màn hình' : 'Screenshots',
-                      customIcon: 'screenshots' as AetheriumIconName,
-                    },
-                    {
-                      id: 'servers',
-                      label: language === 'vi' ? 'Server' : 'Servers',
-                      fullLabel: language === 'vi' ? 'Máy chủ (Servers)' : 'Servers',
-                      customIcon: 'servers' as AetheriumIconName,
-                    },
-                    {
-                      id: 'options',
-                      label: language === 'vi' ? 'Tùy chọn' : 'Options',
-                      fullLabel: language === 'vi' ? 'Tùy chọn game (options.txt)' : 'Game Options (options.txt)',
-                      icon: SlidersHorizontal,
-                    },
-                    {
-                      id: 'translate',
-                      label: language === 'vi' ? 'Dịch VI' : 'Translate',
-                      fullLabel: language === 'vi' ? 'Tự động Việt hóa Mod & Quest' : 'Auto Vietnamese Translation',
-                      icon: Languages,
-                    },
-                  ] as Array<{
-                    id: InspectorTab;
-                    label: string;
-                    fullLabel: string;
-                    count?: number;
-                    icon?: React.ComponentType<{ className?: string }>;
-                    customIcon?: AetheriumIconName;
-                  }>
-                ).map((tab) => {
-                  const Icon = tab.icon;
-                  const active = inspectorTab === tab.id;
-                  return (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      title={tab.fullLabel}
-                      onClick={() => setInspectorTab(tab.id)}
-                      className="flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-lg min-w-0 transition-colors hover:bg-[var(--ui-bg-hover)]"
-                      style={{
-                        background: active ? 'var(--ui-bg-hover)' : 'transparent',
-                        color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-secondary)',
-                        border: active ? '1px solid var(--ui-border-strong)' : '1px solid transparent',
-                      }}
-                    >
-                      <span className="inline-flex items-center justify-center gap-0.5">
-                        {tab.customIcon ? (
-                          <AetheriumIcon name={tab.customIcon} className="h-3.5 w-3.5" />
-                        ) : Icon ? (
-                          <Icon className="h-3.5 w-3.5 shrink-0" />
-                        ) : null}
-                        {tab.count !== undefined && (
-                          <span
-                            className="font-mono-tech text-[9px] font-bold leading-none px-1 py-0.5 rounded-full"
-                            style={{
-                              background: active ? 'var(--ui-accent-soft)' : 'var(--ui-bg-elevated)',
-                              color: active ? 'var(--ui-accent)' : 'var(--ui-text-secondary)',
-                            }}
-                          >
-                            {tab.count}
-                          </span>
-                        )}
-                      </span>
-                      <span className="text-[10px] font-semibold leading-tight truncate max-w-full">
-                        {tab.label}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Scrollable Inspector Body */}
-              <div className="flex-1 min-h-0 overflow-y-auto p-3.5 flex flex-col gap-3">
+                {/* Spacious Scrollable Tab Body */}
+                <div className="flex-1 min-h-0 overflow-y-auto p-4 flex flex-col gap-3">
 
               {/* SUB-TAB 1: MODS */}
               {inspectorTab === 'mods' && (
@@ -2630,258 +2877,16 @@ export const InstancesPage: React.FC = () => {
                 </div>
               )}
 
-              {/* SUB-TAB 6: OPTIONS.TXT EDITOR */}
-              {inspectorTab === 'options' && mcOptions && (
-                <div className="flex flex-col gap-4">
-                  {/* 1-Click FPS / PvP Options Presets + Safe Restore */}
-                  <div
-                    className="ui-panel p-3.5 flex flex-col gap-2.5"
-                    style={{ borderRadius: 'var(--ui-radius-control)' }}
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="text-xs font-bold flex items-center gap-1.5">
-                        <Zap className="h-3.5 w-3.5" style={{ color: 'var(--ui-accent)' }} />
-                        {language === 'vi'
-                          ? 'Preset tối ưu options.txt (Tự động sao lưu trước khi ghi)'
-                          : 'Pre-Launch options.txt FPS Presets (Auto-backup enabled)'}
-                      </span>
-                      {mcOptions.has_backup && (
-                        <TactileButton
-                          variant="secondary"
-                          size="sm"
-                          icon={<RotateCcw className="h-3.5 w-3.5" />}
-                          onClick={async () => {
-                            try {
-                              const restored = await tauriClient.restoreInstanceOptionsBackup(
-                                selectedInstance.id,
-                                'original',
-                              );
-                              setMcOptions(restored);
-                              setActionMsg({
-                                type: 'ok',
-                                text:
-                                  language === 'vi'
-                                    ? 'Đã khôi phục options.txt gốc thành công!'
-                                    : 'Restored original options.txt backup!',
-                              });
-                            } catch (err) {
-                              setActionMsg({
-                                type: 'err',
-                                text: err instanceof Error ? err.message : String(err),
-                              });
-                            }
-                          }}
-                        >
-                          {language === 'vi' ? 'Khôi phục options.txt gốc' : 'Restore Original'}
-                        </TactileButton>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(
-                        [
-                          { id: 'Potato', label: 'Potato' },
-                          { id: 'Balanced', label: 'Balanced' },
-                          { id: 'CompetitivePvp', label: 'PvP' },
-                        ] as Array<{ id: PerfPresetId; label: string }>
-                      ).map((p) => (
-                        <TactileButton
-                          key={p.id}
-                          variant="secondary"
-                          size="sm"
-                          fullWidth
-                          onClick={async () => {
-                            try {
-                              const updatedOpts = await tauriClient.applyInstanceOptionsPreset(
-                                selectedInstance.id,
-                                p.id,
-                              );
-                              setMcOptions(updatedOpts);
-                              setActionMsg({
-                                type: 'ok',
-                                text:
-                                  language === 'vi'
-                                    ? `Đã áp dụng preset "${p.label}" vào options.txt (đã sao lưu bản gốc, giữ nguyên Keybinds/FOV).`
-                                    : `Applied "${p.label}" preset to options.txt (original backed up, Keybinds/FOV preserved).`,
-                              });
-                            } catch (err) {
-                              setActionMsg({
-                                type: 'err',
-                                text: err instanceof Error ? err.message : String(err),
-                              });
-                            }
-                          }}
-                        >
-                          {p.label}
-                        </TactileButton>
-                      ))}
-                    </div>
-                    <UiverseToggle
-                      checked={selectedInstance.perf_config?.auto_tune_options_on_launch ?? false}
-                      onChange={async (checked) => {
-                        try {
-                          await updateInstance({
-                            instanceId: selectedInstance.id,
-                            autoTuneOptionsOnLaunch: checked,
-                          });
-                        } catch (err) {
-                          setActionMsg({
-                            type: 'err',
-                            text: err instanceof Error ? err.message : String(err),
-                          });
-                        }
-                      }}
-                      label={
-                        language === 'vi'
-                          ? 'Khóa cấu hình FPS (tự áp dụng lại preset trước mỗi lần chạy)'
-                          : 'Lock FPS options (re-apply active preset before each launch)'
-                      }
-                    />
-                  </div>
-
-                  <div
-                    className={`grid gap-3 ${
-                      inspectorExpanded ? 'grid-cols-2' : 'grid-cols-1'
-                    }`}
-                  >
-                    <label className="ui-panel p-3 flex flex-col gap-1.5 text-xs" style={{ borderRadius: 'var(--ui-radius-control)' }}>
-                      <div className="flex justify-between font-semibold">
-                        <span>FOV</span>
-                        <span className="font-mono-tech">{mcOptions.fov}°</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={30}
-                        max={110}
-                        value={mcOptions.fov}
-                        onChange={(e) => setMcOptions({ ...mcOptions, fov: Number(e.target.value) })}
-                        className="ui-slider"
-                      />
-                    </label>
-
-                    <label className="ui-panel p-3 flex flex-col gap-1.5 text-xs" style={{ borderRadius: 'var(--ui-radius-control)' }}>
-                      <div className="flex justify-between font-semibold">
-                        <span>{language === 'vi' ? 'Độ sáng (Gamma / Fullbright)' : 'Brightness (Gamma)'}</span>
-                        <span className="font-mono-tech">{mcOptions.gamma.toFixed(1)}</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={0}
-                        max={10}
-                        step={0.5}
-                        value={mcOptions.gamma}
-                        onChange={(e) => setMcOptions({ ...mcOptions, gamma: Number(e.target.value) })}
-                        className="ui-slider"
-                      />
-                    </label>
-
-                    <label className="ui-panel p-3 flex flex-col gap-1.5 text-xs" style={{ borderRadius: 'var(--ui-radius-control)' }}>
-                      <div className="flex justify-between font-semibold">
-                        <span>Render Distance</span>
-                        <span className="font-mono-tech">{mcOptions.render_distance} chunks</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={2}
-                        max={32}
-                        value={mcOptions.render_distance}
-                        onChange={(e) => setMcOptions({ ...mcOptions, render_distance: Number(e.target.value) })}
-                        className="ui-slider"
-                      />
-                    </label>
-
-                    <label className="ui-panel p-3 flex flex-col gap-1.5 text-xs" style={{ borderRadius: 'var(--ui-radius-control)' }}>
-                      <div className="flex justify-between font-semibold">
-                        <span>Max FPS</span>
-                        <span className="font-mono-tech">{mcOptions.max_fps >= 260 ? 'Unlimited' : mcOptions.max_fps}</span>
-                      </div>
-                      <input
-                        type="range"
-                        min={30}
-                        max={260}
-                        step={5}
-                        value={mcOptions.max_fps}
-                        onChange={(e) => setMcOptions({ ...mcOptions, max_fps: Number(e.target.value) })}
-                        className="ui-slider"
-                      />
-                    </label>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3">
-                    <UiverseToggle
-                      checked={mcOptions.vsync}
-                      onChange={(val) => setMcOptions({ ...mcOptions, vsync: val })}
-                      label="VSync"
-                    />
-                    <TactileButton
-                      variant="primary"
-                      size="sm"
-                      onClick={async () => {
-                        try {
-                          const saved = await tauriClient.writeInstanceOptions(selectedInstance.id, mcOptions);
-                          setMcOptions(saved);
-                          setActionMsg({
-                            type: 'ok',
-                            text: language === 'vi' ? 'Đã lưu options.txt!' : 'Saved options.txt!',
-                          });
-                        } catch (err) {
-                          setActionMsg({
-                            type: 'err',
-                            text: err instanceof Error ? err.message : String(err),
-                          });
-                        }
-                      }}
-                    >
-                      {language === 'vi' ? 'Lưu options.txt' : 'Save options.txt'}
-                    </TactileButton>
-                  </div>
-
-                  {instances.length > 1 && (
-                    <div className="ui-panel p-3 flex flex-wrap items-center justify-between gap-2 text-xs" style={{ borderRadius: 'var(--ui-radius-control)' }}>
-                      <span>
-                        {language === 'vi'
-                          ? `Sao chép Phím tắt (Keybinds) từ Instance khác (${mcOptions.keybind_count} phím hiện tại):`
-                          : `Copy Keybinds from another Instance (${mcOptions.keybind_count} current):`}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <UiverseSelect
-                          ariaLabel="Keybind Source Instance"
-                          value={keybindSourceId}
-                          onChange={setKeybindSourceId}
-                          placeholder={language === 'vi' ? '-- Chọn nguồn --' : '-- Select source --'}
-                          options={instances
-                            .filter((i) => i.id !== selectedInstance.id)
-                            .map((i) => ({ value: i.id, label: i.name }))}
-                          className="min-w-[160px]"
-                        />
-                        <TactileButton
-                          variant="secondary"
-                          size="sm"
-                          disabled={!keybindSourceId}
-                          onClick={async () => {
-                            try {
-                              const count = await tauriClient.copyInstanceKeybinds(keybindSourceId, selectedInstance.id);
-                              await loadInspectorData();
-                              setActionMsg({
-                                type: 'ok',
-                                text:
-                                  language === 'vi'
-                                    ? `Đã sao chép ${count} phím tắt sang ${selectedInstance.name}!`
-                                    : `Copied ${count} keybinds to ${selectedInstance.name}!`,
-                              });
-                            } catch (err) {
-                              setActionMsg({
-                                type: 'err',
-                                text: err instanceof Error ? err.message : String(err),
-                              });
-                            }
-                          }}
-                        >
-                          {language === 'vi' ? 'Chép Phím tắt' : 'Copy Keybinds'}
-                        </TactileButton>
-                      </div>
-                    </div>
-                  )}
-                </div>
+              {/* SUB-TAB 6: OPTIONS.TXT EDITOR (Lunar-grade 9-category editor) */}
+              {inspectorTab === 'options' && selectedInstance && (
+                <InstanceOptionsEditor
+                  instance={selectedInstance}
+                  allInstances={instances}
+                  mcOptions={mcOptions}
+                  language={language}
+                  onOptionsUpdated={(next) => setMcOptions(next)}
+                  onNotify={(msg) => setActionMsg(msg)}
+                />
               )}
 
               {/* SUB-TAB 7: AUTO TRANSLATE MODS & MODPACK (VI_VN) */}
@@ -3415,117 +3420,585 @@ export const InstancesPage: React.FC = () => {
                   )}
                 </div>
               )}
-              </div>
-
-              {/* BOTTOM PINNED LAUNCH DOCK (Lunar-style) */}
-              <div
-                className="shrink-0 border-t p-3 flex flex-col gap-2"
-                style={{
-                  borderColor: 'var(--ui-border-color)',
-                  background: 'var(--ui-bg-elevated)',
-                }}
-              >
-                <div className="flex items-center justify-between gap-2 text-[11px]">
-                  <span
-                    className="inline-flex items-center gap-1.5 font-medium truncate"
-                    style={{ color: 'var(--ui-success)' }}
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                    <span className="truncate">
-                      {language === 'vi' ? 'Thư mục độc lập' : 'Isolated folder'}
-                    </span>
-                  </span>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <span
-                      className="font-mono-tech text-[10px] px-2 py-0.5 rounded-md"
-                      style={{
-                        background: 'var(--ui-bg-surface)',
-                        color: 'var(--ui-text-secondary)',
-                      }}
-                    >
-                      {selectedInstance.ram_mb} MB
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => tauriClient.openInstanceFolder(selectedInstance.id).catch(() => {})}
-                      title={language === 'vi' ? 'Mở thư mục' : 'Open folder'}
-                      className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[var(--ui-bg-hover)] transition-colors"
-                      style={{
-                        background: 'var(--ui-bg-surface)',
-                        border: '1px solid var(--ui-border-color)',
-                        color: 'var(--ui-text-secondary)',
-                      }}
-                    >
-                      <AetheriumIcon name="folder" className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('content')}
-                      title={language === 'vi' ? 'Khám phá & Cài Mod / Modpack' : 'Browse & Install Mods / Modpacks'}
-                      className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-bold transition-all hover:brightness-110 active:scale-95 shrink-0"
-                      style={{
-                        background: 'var(--ui-accent-soft)',
-                        color: 'var(--ui-accent)',
-                        border: '1px solid var(--ui-accent)',
-                      }}
-                    >
-                      <AetheriumIcon name="mods" className="h-3.5 w-3.5" />
-                      <span>{language === 'vi' ? 'Tìm Mod' : 'Browse Mods'}</span>
-                    </button>
+              {/* SUB-TAB 8: SHARE & EXPORT */}
+              {inspectorTab === 'share' && selectedInstance && (
+                <div className="flex flex-col gap-4 max-w-2xl">
+                  <div className="ui-panel p-4 rounded-xl flex flex-col gap-2">
+                    <h3 className="text-sm font-bold flex items-center gap-2">
+                      <Share2 className="h-4 w-4" style={{ color: 'var(--ui-accent)' }} />
+                      {language === 'vi' ? 'Chia sẻ & Xuất Modpack (.mrpack)' : 'Share & Export Modpack (.mrpack)'}
+                    </h3>
+                    <p className="text-xs" style={{ color: 'var(--ui-text-secondary)' }}>
+                      {language === 'vi'
+                        ? `Đóng gói hồ sơ "${selectedInstance.name}" (${mods.length} mod, MC ${selectedInstance.mc_version} ${selectedInstance.loader}) thành file .mrpack để gửi cho bạn bè hoặc sao lưu.`
+                        : `Package "${selectedInstance.name}" (${mods.length} mods, MC ${selectedInstance.mc_version} ${selectedInstance.loader}) into a shareable .mrpack archive.`}
+                    </p>
+                    <div className="flex flex-wrap gap-2 pt-2">
+                      <TactileButton
+                        variant="primary"
+                        size="sm"
+                        icon={<AetheriumIcon name="download" className="h-3.5 w-3.5" />}
+                        onClick={async () => {
+                          try {
+                            const out = await tauriClient.exportInstanceMrpack(selectedInstance.id);
+                            setActionMsg({
+                              type: 'ok',
+                              text:
+                                language === 'vi'
+                                  ? `Đã xuất .mrpack tại: ${out}`
+                                  : `Exported .mrpack to: ${out}`,
+                            });
+                          } catch (err) {
+                            setActionMsg({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+                          }
+                        }}
+                      >
+                        {language === 'vi' ? 'Xuất .mrpack' : 'Export .mrpack'}
+                      </TactileButton>
+                      <TactileButton
+                        variant="secondary"
+                        size="sm"
+                        icon={<AetheriumIcon name="copy" className="h-3.5 w-3.5" />}
+                        onClick={() => {
+                          const summary = [
+                            `Profile: ${selectedInstance.name}`,
+                            `Version: MC ${selectedInstance.mc_version} (${selectedInstance.loader}${selectedInstance.loader_version ? ` ${selectedInstance.loader_version}` : ''})`,
+                            `RAM: ${selectedInstance.ram_mb} MB | JVM: ${selectedInstance.jvm_preset}`,
+                            `Mods (${mods.length}):`,
+                            ...mods.map((m) => `- ${m.file_name}${m.enabled ? '' : ' [disabled]'}`),
+                          ].join('\n');
+                          navigator.clipboard?.writeText(summary).catch(() => {});
+                          setActionMsg({
+                            type: 'ok',
+                            text: language === 'vi' ? 'Đã chép danh sách mod & cấu hình!' : 'Copied modlist & config!',
+                          });
+                        }}
+                      >
+                        {language === 'vi' ? 'Chép danh sách mod' : 'Copy Modlist'}
+                      </TactileButton>
+                      <TactileButton
+                        variant="ghost"
+                        size="sm"
+                        icon={<AetheriumIcon name="folder" className="h-3.5 w-3.5" />}
+                        onClick={() => tauriClient.openInstanceFolder(selectedInstance.id).catch(() => {})}
+                      >
+                        {language === 'vi' ? 'Mở thư mục' : 'Open Folder'}
+                      </TactileButton>
+                    </div>
                   </div>
                 </div>
+              )}
 
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setEditName(selectedInstance.name);
-                      setEditRamMb(selectedInstance.ram_mb);
-                      setEditJvmPreset(selectedInstance.jvm_preset);
-                      setEditLoader(selectedInstance.loader);
-                      setEditLoaderVersion(selectedInstance.loader_version ?? '');
-                      setEditOpen(true);
-                    }}
-                    aria-label={language === 'vi' ? 'Cài đặt hồ sơ' : 'Configure profile'}
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-[var(--ui-bg-hover)]"
-                    style={{
-                      background: 'var(--ui-bg-surface)',
-                      border: '1px solid var(--ui-border-color)',
-                      color: 'var(--ui-text-secondary)',
-                    }}
-                  >
-                    <SlidersHorizontal className="h-4 w-4" />
-                  </button>
+              {/* SUB-TAB 9: INSTANCE SETTINGS (Inline Cover, Loader, RAM, JVM, Actions) */}
+              {inspectorTab === 'settings' && selectedInstance && (
+                <div className="flex flex-col gap-4 max-w-2xl pb-4">
+                  {/* Cover / Icon Customizer */}
+                  <div className="ui-panel p-4 rounded-xl flex flex-wrap items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div
+                        className="h-16 w-16 rounded-xl overflow-hidden shrink-0 flex items-center justify-center border"
+                        style={{
+                          background: getPosterVisual(selectedInstance.mc_version, selectedInstance.loader).gradient,
+                          borderColor: 'var(--ui-border-strong)',
+                        }}
+                      >
+                        {editIconDraft ? (
+                          <img
+                            src={tauriClient.resolveMediaSrc(editIconDraft) ?? ''}
+                            alt={selectedInstance.name}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <AetheriumIcon name={getLoaderIconName(selectedInstance.loader)} className="h-7 w-7 text-white" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold">{language === 'vi' ? 'Ảnh bìa / Icon hồ sơ' : 'Profile Cover / Icon'}</div>
+                        <div className="text-xs mt-0.5" style={{ color: 'var(--ui-text-secondary)' }}>
+                          {language === 'vi' ? 'Cá nhân hóa ảnh hiển thị trên lưới hồ sơ và trang chủ.' : 'Customize the artwork shown on your grid and Home.'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <input
+                        ref={coverInputRef}
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => {
+                          const file = e.target.files?.[0];
+                          e.target.value = '';
+                          if (!file) return;
+                          const reader = new FileReader();
+                          reader.onload = () => {
+                            const img = new Image();
+                            img.onload = () => {
+                              const maxDim = 640;
+                              const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+                              const canvas = document.createElement('canvas');
+                              canvas.width = Math.max(1, Math.round(img.width * scale));
+                              canvas.height = Math.max(1, Math.round(img.height * scale));
+                              const ctx = canvas.getContext('2d');
+                              ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
+                              setEditIconDraft(canvas.toDataURL('image/jpeg', 0.86));
+                            };
+                            img.src = String(reader.result);
+                          };
+                          reader.readAsDataURL(file);
+                        }}
+                      />
+                      <TactileButton
+                        variant="secondary"
+                        size="sm"
+                        icon={<ImageIcon className="h-3.5 w-3.5" />}
+                        onClick={() => coverInputRef.current?.click()}
+                      >
+                        {language === 'vi' ? 'Đổi ảnh' : 'Upload'}
+                      </TactileButton>
+                      {editIconDraft && (
+                        <TactileButton
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setEditIconDraft('')}
+                        >
+                          {language === 'vi' ? 'Mặc định' : 'Reset'}
+                        </TactileButton>
+                      )}
+                    </div>
+                  </div>
 
-                  {isRunningSelected ? (
-                    <button
-                      type="button"
-                      onClick={() => stopRunningInstance()}
-                      className="ui-btn ui-btn-danger h-10 flex-1 rounded-xl text-sm font-bold"
-                    >
-                      <AetheriumIcon name="stop" tone="cta" className="h-3.5 w-3.5" />
-                      <span>{language === 'vi' ? 'Dừng game' : 'Stop Game'}</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      disabled={!activeAccount || isLaunching}
-                      onClick={() => launchInstance(selectedInstance.id)}
-                      className="ui-btn ui-btn-play h-10 flex-1 rounded-xl text-sm font-bold"
-                    >
-                      <AetheriumIcon name="play" tone="cta" className="h-4 w-4" />
-                      <span>
-                        {isLaunching
-                          ? language === 'vi'
-                            ? 'Đang mở...'
-                            : 'Launching...'
-                          : language === 'vi'
-                            ? 'Khởi chạy'
-                            : 'Launch'}
+                  {/* Name & Loader */}
+                  <div className="ui-panel p-4 rounded-xl flex flex-col gap-3.5">
+                    <label className="flex flex-col gap-1.5 text-xs">
+                      <span className="font-semibold">{translate(language, 'instances.instanceName')}</span>
+                      <input
+                        className="ui-input text-xs"
+                        value={editName}
+                        onChange={(e) => setEditName(e.target.value)}
+                      />
+                    </label>
+
+                    <div className="flex flex-col gap-1.5 text-xs">
+                      <span className="font-semibold">
+                        {translate(language, 'instances.modLoader')} (MC {selectedInstance.mc_version})
                       </span>
-                    </button>
-                  )}
+                      <div className="flex flex-wrap gap-1.5">
+                        {LOADERS.map((ldr) => (
+                          <button
+                            key={ldr}
+                            type="button"
+                            onClick={() => {
+                              if (ldr !== editLoader) {
+                                setEditLoader(ldr);
+                                setEditLoaderVersion('');
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors"
+                            style={{
+                              background: editLoader === ldr ? 'var(--ui-accent-soft)' : 'var(--ui-bg-surface)',
+                              border: `1px solid ${editLoader === ldr ? 'var(--ui-accent)' : 'var(--ui-border-color)'}`,
+                              color: editLoader === ldr ? 'var(--ui-accent)' : 'var(--ui-text-secondary)',
+                            }}
+                          >
+                            <AetheriumIcon name={getLoaderIconName(ldr)} className="h-3.5 w-3.5" />
+                            <span>{ldr}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <label className="flex flex-col gap-1.5 text-xs">
+                      <div className="flex justify-between font-semibold">
+                        <span>{language === 'vi' ? 'Cấp phát RAM' : 'Memory Allocation'}</span>
+                        <span className="font-mono-tech" style={{ color: 'var(--ui-accent)' }}>
+                          {editRamMb} MB ({(editRamMb / 1024).toFixed(1)} GB)
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={1024}
+                        max={16384}
+                        step={512}
+                        value={editRamMb}
+                        onChange={(e) => setEditRamMb(Number(e.target.value))}
+                        className="ui-slider"
+                      />
+                    </label>
+
+                    <div className="flex flex-col gap-1.5 text-xs">
+                      <span className="font-semibold">{language === 'vi' ? 'Chế độ JVM / GC' : 'JVM / GC Preset'}</span>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                        {JVM_PRESETS.map((p) => (
+                          <button
+                            key={p}
+                            type="button"
+                            onClick={() => setEditJvmPreset(p)}
+                            className="rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors"
+                            style={{
+                              background: editJvmPreset === p ? 'var(--ui-bg-hover)' : 'var(--ui-bg-surface)',
+                              border: `1px solid ${editJvmPreset === p ? 'var(--ui-accent)' : 'var(--ui-border-color)'}`,
+                              color: editJvmPreset === p ? 'var(--ui-text-primary)' : 'var(--ui-text-secondary)',
+                            }}
+                          >
+                            {p}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--ui-border-color)]">
+                      <div className="flex items-center gap-2">
+                        <TactileButton
+                          variant="secondary"
+                          size="sm"
+                          icon={<AetheriumIcon name="copy" className="h-3.5 w-3.5" />}
+                          onClick={async () => {
+                            try {
+                              const cloned = await duplicateInstance(selectedInstance.id);
+                              setActionMsg({
+                                type: 'ok',
+                                text: language === 'vi' ? `Đã nhân bản thành "${cloned.name}"!` : `Duplicated as "${cloned.name}"!`,
+                              });
+                            } catch (err) {
+                              setActionMsg({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+                            }
+                          }}
+                        >
+                          {language === 'vi' ? 'Nhân bản' : 'Duplicate'}
+                        </TactileButton>
+                        {confirmDeleteId === selectedInstance.id ? (
+                          <TactileButton
+                            variant="danger"
+                            size="sm"
+                            onClick={() => {
+                              deleteInstance(selectedInstance.id);
+                              setConfirmDeleteId(null);
+                              setInstanceSettingsOpen(false);
+                            }}
+                          >
+                            {language === 'vi' ? 'Xác nhận xóa?' : 'Confirm Delete?'}
+                          </TactileButton>
+                        ) : (
+                          <TactileButton
+                            variant="ghost"
+                            size="sm"
+                            icon={<AetheriumIcon name="trash" className="h-3.5 w-3.5" />}
+                            onClick={() => setConfirmDeleteId(selectedInstance.id)}
+                          >
+                            {language === 'vi' ? 'Xóa hồ sơ' : 'Delete'}
+                          </TactileButton>
+                        )}
+                      </div>
+
+                      <TactileButton
+                        variant="primary"
+                        size="sm"
+                        onClick={async () => {
+                          try {
+                            await updateInstance({
+                              instanceId: selectedInstance.id,
+                              name: editName.trim() || selectedInstance.name,
+                              ramMb: editRamMb,
+                              jvmPreset: editJvmPreset,
+                              loader: editLoader,
+                              loaderVersion: editLoaderVersion,
+                              icon: editIconDraft === null ? undefined : editIconDraft,
+                            });
+                            setActionMsg({
+                              type: 'ok',
+                              text: language === 'vi' ? 'Đã lưu cài đặt hồ sơ!' : 'Saved profile settings!',
+                            });
+                          } catch (err) {
+                            setActionMsg({ type: 'err', text: err instanceof Error ? err.message : String(err) });
+                          }
+                        }}
+                      >
+                        {language === 'vi' ? 'Lưu thay đổi' : 'Save Changes'}
+                      </TactileButton>
+                    </div>
+                  </div>
                 </div>
+              )}
+              </div>
+              </div>
+
+              {/* RIGHT DOCKED SUMMARY INSPECTOR (clean Lunar-style panel in both Grid & Detail views) */}
+              <div
+                className={
+                  instanceSettingsOpen
+                    ? 'w-full lg:w-[336px] xl:w-[368px] shrink-0 h-full min-h-0 rounded-2xl overflow-hidden flex flex-col'
+                    : 'flex flex-1 min-h-0 flex-col'
+                }
+                style={
+                  instanceSettingsOpen
+                    ? {
+                        background: 'var(--ui-bg-surface)',
+                        border: '1px solid var(--ui-border-color)',
+                        boxShadow: 'var(--ui-shadow-card)',
+                      }
+                    : undefined
+                }
+              >
+                {/* Cover Card */}
+                {(() => {
+                  const previewEra = !instanceSettingsOpen ? selectedCatalogEra : null;
+                  const previewPack = !instanceSettingsOpen ? selectedCatalogPack : null;
+                  const coverBg = previewEra
+                    ? previewEra.gradient
+                    : previewPack
+                      ? previewPack.gradient
+                      : selVisual.gradient;
+                  const coverImg = previewPack
+                    ? previewPack.iconUrl ?? null
+                    : previewEra
+                      ? null
+                      : selIconSrc;
+                  const displayTitle = previewEra
+                    ? previewEra.title
+                    : previewPack
+                      ? previewPack.title
+                      : selectedInstance.name;
+                  const displayLoader = previewEra
+                    ? previewEra.defaultLoader
+                    : previewPack
+                      ? previewPack.loader
+                      : selectedInstance.loader;
+                  const displayVersion = previewEra
+                    ? previewEra.mcVersion
+                    : previewPack
+                      ? previewPack.mcVersion
+                      : selectedInstance.mc_version;
+                  const displayDesc = previewEra
+                    ? language === 'vi'
+                      ? previewEra.descriptionVi
+                      : previewEra.descriptionEn
+                    : previewPack
+                      ? language === 'vi'
+                        ? previewPack.descriptionVi
+                        : previewPack.descriptionEn
+                      : language === 'vi'
+                        ? `Hồ sơ Minecraft ${selectedInstance.mc_version} (${selectedInstance.loader}) với ${mods.length} mod, ${(selectedInstance.ram_mb / 1024).toFixed(1)} GB RAM.`
+                        : `Minecraft ${selectedInstance.mc_version} (${selectedInstance.loader}) profile with ${mods.length} mods and ${(selectedInstance.ram_mb / 1024).toFixed(1)} GB RAM.`;
+
+                  return (
+                    <>
+                      <div className="flex-1 min-h-0 overflow-y-auto p-3.5 flex flex-col gap-3.5">
+                        <div
+                          className="relative aspect-[16/9] w-full shrink-0 rounded-xl overflow-hidden flex items-end p-3"
+                          style={{ background: coverBg }}
+                        >
+                          {coverImg && (
+                            <img
+                              src={coverImg}
+                              alt={displayTitle}
+                              className="absolute inset-0 h-full w-full object-cover"
+                            />
+                          )}
+                          <div
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent"
+                          />
+                          <span className="relative z-10 text-[11px] font-bold text-white/95 drop-shadow truncate">
+                            {previewEra ? previewEra.era : previewPack ? previewPack.author : selVisual.era}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-col gap-1.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <AetheriumIcon name={getLoaderIconName(displayLoader)} className="h-5 w-5 shrink-0" />
+                            <h3 className="font-display text-lg font-extrabold truncate" style={{ color: 'var(--ui-text-primary)' }}>
+                              {displayTitle}
+                            </h3>
+                          </div>
+
+                          {!previewEra && !previewPack && (
+                            <div className="flex flex-wrap items-center gap-2 text-[11px]" style={{ color: 'var(--ui-text-muted)' }}>
+                              <span>{formatPlayTime(selectedInstance.play_time_seconds)}</span>
+                              <span>•</span>
+                              <span>{mods.length} mods</span>
+                              <span>•</span>
+                              <span>{(selectedInstance.ram_mb / 1024).toFixed(1)} GB RAM</span>
+                            </div>
+                          )}
+
+                          <p className="text-xs leading-relaxed mt-1" style={{ color: 'var(--ui-text-secondary)' }}>
+                            {displayDesc}
+                          </p>
+                        </div>
+
+                        <div className="mt-auto pt-3 flex flex-col gap-2.5 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span style={{ color: 'var(--ui-text-muted)' }}>
+                              {language === 'vi' ? 'Phiên bản' : 'Version'}
+                            </span>
+                            <span
+                              className="rounded-lg px-2.5 py-1 font-mono-tech text-[11px] font-bold"
+                              style={{
+                                background: 'var(--ui-bg-elevated)',
+                                border: '1px solid var(--ui-border-color)',
+                                color: 'var(--ui-text-primary)',
+                              }}
+                            >
+                              {displayVersion}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span style={{ color: 'var(--ui-text-muted)' }}>Loader</span>
+                            <span
+                              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-bold"
+                              style={{
+                                background: 'var(--ui-bg-elevated)',
+                                border: '1px solid var(--ui-accent)',
+                                color: 'var(--ui-accent)',
+                              }}
+                            >
+                              <AetheriumIcon name={getLoaderIconName(displayLoader)} className="h-3.5 w-3.5" />
+                              <span>{displayLoader}</span>
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* BOTTOM PINNED LAUNCH DOCK (Lunar-style) */}
+                      <div
+                        className="shrink-0 border-t p-3 flex flex-col gap-2"
+                        style={{
+                          borderColor: 'var(--ui-border-color)',
+                          background: 'var(--ui-bg-elevated)',
+                        }}
+                      >
+                        {!previewEra && !previewPack && (
+                          <div
+                            className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[11px]"
+                            style={{
+                              background: 'var(--ui-bg-surface)',
+                              border: '1px solid var(--ui-border-color)',
+                              color: 'var(--ui-success)',
+                            }}
+                          >
+                            <span className="inline-flex items-center gap-1.5 font-medium truncate">
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                              <span className="truncate">
+                                {language === 'vi' ? 'Hồ sơ riêng biệt' : 'Isolated folder'}
+                              </span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => tauriClient.openInstanceFolder(selectedInstance.id).catch(() => {})}
+                              title={language === 'vi' ? 'Mở thư mục' : 'Open folder'}
+                              className="p-0.5 hover:opacity-80"
+                              style={{ color: 'var(--ui-text-secondary)' }}
+                            >
+                              <AetheriumIcon name="folder" className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        )}
+
+                        <div className="flex items-center gap-2">
+                          {instanceSettingsOpen ? (
+                            <button
+                              type="button"
+                              onClick={() => setInstanceSettingsOpen(false)}
+                              title={language === 'vi' ? 'Quay lại danh sách' : 'Back to profiles'}
+                              aria-label={language === 'vi' ? 'Quay lại danh sách' : 'Back to profiles'}
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-[var(--ui-bg-hover)]"
+                              style={{
+                                background: 'var(--ui-bg-surface)',
+                                border: '1px solid var(--ui-border-color)',
+                                color: 'var(--ui-text-primary)',
+                              }}
+                            >
+                              <ArrowLeft className="h-4 w-4" />
+                            </button>
+                          ) : !previewEra && !previewPack ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInspectorTab('mods');
+                                setInstanceSettingsOpen(true);
+                              }}
+                              title={language === 'vi' ? 'Mở menu quản lý & cài đặt hồ sơ' : 'Open instance settings menu'}
+                              aria-label={language === 'vi' ? 'Cài đặt hồ sơ' : 'Configure profile'}
+                              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-[var(--ui-bg-hover)]"
+                              style={{
+                                background: 'var(--ui-bg-surface)',
+                                border: '1px solid var(--ui-border-color)',
+                                color: 'var(--ui-text-primary)',
+                              }}
+                            >
+                              <AetheriumIcon name="settings" className="h-4 w-4" />
+                            </button>
+                          ) : null}
+
+                          {previewEra ? (
+                            <button
+                              type="button"
+                              disabled={installingCatalogId === previewEra.id}
+                              onClick={() => handleInstallCatalogEra(previewEra)}
+                              className="ui-btn ui-btn-play h-10 flex-1 rounded-xl text-sm font-bold"
+                            >
+                              <AetheriumIcon name="download" className="h-4 w-4" />
+                              <span>
+                                {installingCatalogId === previewEra.id
+                                  ? language === 'vi'
+                                    ? 'Đang tạo...'
+                                    : 'Creating...'
+                                  : language === 'vi'
+                                    ? 'Cài đặt & chơi'
+                                    : 'Install & Play'}
+                              </span>
+                            </button>
+                          ) : previewPack ? (
+                            <button
+                              type="button"
+                              disabled={installingCatalogId === previewPack.id}
+                              onClick={() => handleInstallCatalogPack(previewPack)}
+                              className="ui-btn ui-btn-play h-10 flex-1 rounded-xl text-sm font-bold"
+                            >
+                              <AetheriumIcon name="download" className="h-4 w-4" />
+                              <span>
+                                {installingCatalogId === previewPack.id
+                                  ? language === 'vi'
+                                    ? 'Đang cài...'
+                                    : 'Installing...'
+                                  : language === 'vi'
+                                    ? 'Cài đặt & chơi'
+                                    : 'Install & Play'}
+                              </span>
+                            </button>
+                          ) : isRunningSelected ? (
+                            <button
+                              type="button"
+                              onClick={() => stopRunningInstance()}
+                              className="ui-btn ui-btn-danger h-10 flex-1 rounded-xl text-sm font-bold"
+                            >
+                              <AetheriumIcon name="stop" tone="cta" className="h-3.5 w-3.5" />
+                              <span>{language === 'vi' ? 'Dừng game' : 'Stop Game'}</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={!activeAccount || isLaunching}
+                              onClick={() => launchInstance(selectedInstance.id)}
+                              className="ui-btn ui-btn-play h-10 flex-1 rounded-xl text-sm font-bold"
+                            >
+                              <AetheriumIcon name="play" tone="cta" className="h-4 w-4" />
+                              <span>
+                                {isLaunching
+                                  ? language === 'vi'
+                                    ? 'Đang mở...'
+                                    : 'Launching...'
+                                  : language === 'vi'
+                                    ? 'Khởi chạy'
+                                    : 'Launch'}
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
             </>
             );
@@ -3536,6 +4009,24 @@ export const InstancesPage: React.FC = () => {
           )}
         </aside>
       </div>
+
+      {/* Smart Modpack Install Modal */}
+      <ModpackInstallModal
+        item={installModalItem}
+        onClose={() => setInstallModalItem(null)}
+        onInstalled={(created) => {
+          selectInstance(created.id);
+          setSelectedCatalogPack(null);
+          setActionMsg({
+            type: 'ok',
+            text:
+              language === 'vi'
+                ? `Đã cài đặt modpack "${created.name}"!`
+                : `Installed modpack "${created.name}"!`,
+          });
+        }}
+        onViewContents={() => setActiveTab('content')}
+      />
 
       {/* Edit Instance Modal */}
       {editOpen && selectedInstance && (
@@ -3829,6 +4320,29 @@ export const InstancesPage: React.FC = () => {
                   className="w-full"
                 />
               </div>
+
+              {newLoader === 'Fabric' && (
+                <div className="ui-panel p-3 flex flex-col gap-1" style={{ borderRadius: 'var(--ui-radius-control)' }}>
+                  <UiverseToggle
+                    checked={newEnableCompanion}
+                    onChange={setNewEnableCompanion}
+                    label={
+                      language === 'vi'
+                        ? 'Tích hợp Aetherium Built-in Mod (HUD Editor, Mod Manager & QoL)'
+                        : 'Enable Aetherium Built-in Mod (HUD Editor, Mod Manager & QoL)'
+                    }
+                  />
+                  <span className="text-[11px] opacity-70 pl-1">
+                    {newMcVersion === '26.3' || newMcVersion.startsWith('26.3.')
+                      ? (language === 'vi'
+                          ? 'Sẵn sàng cho Fabric 26.3 (tự cài khi nhấn Chơi, phím Right Shift).'
+                          : 'Ready for Fabric 26.3 (auto-installed on launch, Right Shift key).')
+                      : (language === 'vi'
+                          ? 'MVP hiện hỗ trợ Fabric 26.3; các bản khác sẽ tự động bật khi bổ sung Stonecutter.'
+                          : 'MVP currently targets Fabric 26.3; other versions activate once Stonecutter is added.')}
+                  </span>
+                </div>
+              )}
 
               <div className="flex justify-end gap-2 pt-2 border-t border-[var(--ui-border-color)]">
                 <TactileButton

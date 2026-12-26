@@ -5,7 +5,11 @@ export * from './theme';
 export * from './settings';
 export * from './performance';
 
-export type SystemMediaAction = 'play_pause' | 'next' | 'previous';
+export type SystemMediaAction =
+  | 'play_pause'
+  | 'next'
+  | 'previous'
+  | `seek:${number}`;
 
 export interface SystemMediaSession {
   title: string;
@@ -16,5 +20,8 @@ export interface SystemMediaSession {
   can_play_pause: boolean;
   can_next: boolean;
   can_previous: boolean;
+  position_ms?: number;
+  duration_ms?: number;
+  can_seek?: boolean;
   thumbnail_data_url: string | null;
 }

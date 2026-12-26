@@ -1,6 +1,5 @@
 import React from 'react';
-import { Activity, CheckCircle2 } from 'lucide-react';
-import { translate } from '../../i18n';
+import { CheckCircle2 } from 'lucide-react';
 import { useLauncherStore } from '../../store/useLauncherStore';
 import { AetheriumIcon } from '../common/AetheriumIcon';
 
@@ -15,7 +14,6 @@ export const DownloadTaskbar: React.FC = () => {
   const language = useLauncherStore((s) => s.language);
   const downloads = useLauncherStore((s) => s.downloads);
   const latestCrash = useLauncherStore((s) => s.latestCrash);
-  const isLaunching = useLauncherStore((s) => s.isLaunching);
   const setActiveTab = useLauncherStore((s) => s.setActiveTab);
 
   const activeTask =
@@ -24,7 +22,7 @@ export const DownloadTaskbar: React.FC = () => {
     ) ?? null;
 
   // Render nothing when idle — zero wasted screen space
-  if (!activeTask && !isLaunching && !latestCrash) {
+  if (!activeTask && !latestCrash) {
     return null;
   }
 
@@ -97,19 +95,6 @@ export const DownloadTaskbar: React.FC = () => {
             </div>
           </div>
         </>
-      ) : isLaunching ? (
-        <div className="flex items-center gap-2">
-          <Activity
-            className="h-4 w-4 shrink-0 animate-pulse"
-            style={{ color: 'var(--ui-play-to)' }}
-          />
-          <span
-            className="font-semibold"
-            style={{ color: 'var(--ui-text-primary)' }}
-          >
-            {translate(language, 'dashboard.launching')}
-          </span>
-        </div>
       ) : latestCrash ? (
         <button
           type="button"

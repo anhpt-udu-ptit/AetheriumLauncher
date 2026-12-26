@@ -1,16 +1,26 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Download,
+  Film,
+  Image as ImageIcon,
   Monitor,
   RotateCcw,
   Sparkles,
+  Upload,
   X,
   Zap,
 } from 'lucide-react';
 import { AetheriumIcon, type AetheriumIconName } from '../components/common/AetheriumIcon';
 import { tauriClient } from '../services/tauriClient';
+import {
+  FONT_PAIRINGS,
+  UIVERSE_KIT_PRESETS,
+  exportAetheriumThemeJson,
+  getRadiusPresetTokens,
+} from '../services/themeEngine';
 import { useLauncherStore } from '../store/useLauncherStore';
 import type {
   HibernationMode,
@@ -22,6 +32,8 @@ import type {
   ProcessPriorityLevel,
   SeasonalEffectIntensity,
   SeasonalEffectMode,
+  ThemeFontPairing,
+  ThemeShadowStyle,
 } from '../types';
 import {
   TactileButton,
@@ -73,15 +85,32 @@ const SEARCH_KEYWORDS: Record<SettingsTab, string[]> = {
   ],
   network: [
     'update', 'cap nhat', 'cập nhật',
-    'github', 'repo', 'msi', 'exe', 'installer', 'signing', 'code signing',
+    'github', 'repo', 'msi', 'exe', 'installer',
   ],
 };
+
+const ACCENT_SWATCHES = [
+  { hex: '#38BDF8', label: 'Sky' },
+  { hex: '#22C55E', label: 'Emerald' },
+  { hex: '#A78BFA', label: 'Violet' },
+  { hex: '#F472B6', label: 'Rose' },
+  { hex: '#F59E0B', label: 'Amber' },
+  { hex: '#EF4444', label: 'Crimson' },
+  { hex: '#6366F1', label: 'Indigo' },
+  { hex: '#14B8A6', label: 'Teal' },
+];
 
 export const SettingsPage: React.FC = () => {
   const language = useLauncherStore((s) => s.language);
   const setLanguage = useLauncherStore((s) => s.setLanguage);
   const activeKit = useLauncherStore((s) => s.activeKit);
   const setUiKit = useLauncherStore((s) => s.setUiKit);
+  const customTokens = useLauncherStore((s) => s.customTokens);
+  const setCustomTokens = useLauncherStore((s) => s.setCustomTokens);
+  const resetThemeTokens = useLauncherStore((s) => s.resetThemeTokens);
+  const importThemeJson = useLauncherStore((s) => s.importThemeJson);
+  const wallpaperInputRef = useRef<HTMLInputElement | null>(null);
+  const themeImportRef = useRef<HTMLInputElement | null>(null);
   const settings = useLauncherStore((s) => s.settings);
   const updateSettings = useLauncherStore((s) => s.updateSettings);
   const javaList = useLauncherStore((s) => s.javaList);
@@ -112,9 +141,6 @@ export const SettingsPage: React.FC = () => {
   const [showAdvancedJvm, setShowAdvancedJvm] = useState(false);
 
   const [dataRootInput, setDataRootInput] = useState(settings.data_root);
-  const [updateRepoInput, setUpdateRepoInput] = useState(
-    settings.update_repo || 'anhpt-udu-ptit/AetheriumLauncher',
-  );
   const [ramDraft, setRamDraft] = useState(String(settings.default_ram_mb));
   const [resW, setResW] = useState('1280');
   const [resH, setResH] = useState('720');
@@ -129,8 +155,7 @@ export const SettingsPage: React.FC = () => {
 
   useEffect(() => {
     setDataRootInput(settings.data_root);
-    setUpdateRepoInput(settings.update_repo || 'anhpt-udu-ptit/AetheriumLauncher');
-  }, [settings.data_root, settings.update_repo]);
+  }, [settings.data_root]);
 
   useEffect(() => {
     setRamDraft(String(settings.default_ram_mb));
@@ -285,29 +310,6 @@ export const SettingsPage: React.FC = () => {
       await updateSettings({ data_root: trimmed });
       flashSaved(
         language === 'vi' ? 'Đã cập nhật thư mục dữ liệu.' : 'Updated data root.',
-      );
-    } catch (err) {
-      setErrorNotice(err instanceof Error ? err.message : String(err));
-    }
-  };
-
-  const handleSaveUpdateRepo = async () => {
-    setErrorNotice(null);
-    const trimmed = updateRepoInput.trim();
-    if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(trimmed)) {
-      setErrorNotice(
-        language === 'vi'
-          ? 'Repository phải có dạng owner/repo.'
-          : 'Repository must be in owner/repo format.',
-      );
-      return;
-    }
-    try {
-      await updateSettings({ update_repo: trimmed });
-      flashSaved(
-        language === 'vi'
-          ? 'Đã cập nhật repository GitHub.'
-          : 'Updated GitHub repository.',
       );
     } catch (err) {
       setErrorNotice(err instanceof Error ? err.message : String(err));
@@ -1286,6 +1288,306 @@ export const SettingsPage: React.FC = () => {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-sm font-bold">
+              {language === 'vi' ? 'Màu nhấn giao diện' : 'Accent Color'}
+            </h3>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--ui-text-secondary)' }}>
+              {language === 'vi'
+                ? 'Tự động đồng bộ màu nhấn nút bấm, viền chọn và các điểm nhấn giao diện.'
+                : 'Syncs buttons, active highlights, and interface accent elements.'}
+            </p>
+          </div>
+          {customTokens.accent && (
+            <TactileButton
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                const next = { ...customTokens };
+                delete next.accent;
+                delete next.accentHover;
+                setCustomTokens(next);
+              }}
+            >
+              {language === 'vi' ? 'Màu gốc' : 'Default'}
+            </TactileButton>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          {ACCENT_SWATCHES.map((sw) => {
+            const currentAccent = customTokens.accent ?? UIVERSE_KIT_PRESETS[activeKit].defaultTokens.accent;
+            const active = currentAccent.toLowerCase() === sw.hex.toLowerCase();
+            return (
+              <button
+                key={sw.hex}
+                type="button"
+                title={sw.label}
+                onClick={() => setCustomTokens({ accent: sw.hex, accentHover: sw.hex })}
+                className="flex h-9 w-9 items-center justify-center rounded-xl transition-transform hover:scale-105 active:scale-95"
+                style={{
+                  background: sw.hex,
+                  border: active ? '2px solid var(--ui-text-primary)' : '2px solid transparent',
+                  boxShadow: active ? `0 0 0 2px var(--ui-bg-surface), 0 0 14px ${sw.hex}66` : 'none',
+                }}
+              >
+                {active && <Check className="h-4 w-4 text-white drop-shadow" />}
+              </button>
+            );
+          })}
+          <label
+            className="inline-flex h-9 items-center gap-2 rounded-xl px-3 text-xs font-semibold cursor-pointer transition-colors hover:bg-[var(--ui-bg-hover)]"
+            style={{
+              background: 'var(--ui-bg-elevated)',
+              border: '1px solid var(--ui-border-color)',
+            }}
+          >
+            <input
+              type="color"
+              value={
+                (customTokens.accent ?? UIVERSE_KIT_PRESETS[activeKit].defaultTokens.accent).startsWith('#')
+                  ? (customTokens.accent ?? UIVERSE_KIT_PRESETS[activeKit].defaultTokens.accent)
+                  : '#38BDF8'
+              }
+              onChange={(e) => setCustomTokens({ accent: e.target.value, accentHover: e.target.value })}
+              className="h-5 w-5 rounded border-0 bg-transparent cursor-pointer"
+            />
+            <span className="font-mono-tech uppercase">
+              {customTokens.accent ?? UIVERSE_KIT_PRESETS[activeKit].defaultTokens.accent}
+            </span>
+          </label>
+        </div>
+      </section>
+
+      <section className="pb-6 mb-6 border-b border-[var(--ui-border-color)] flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold">
+              {language === 'vi' ? 'Hình nền & Hiệu ứng Kính' : 'Wallpaper & Glassmorphism'}
+            </h3>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--ui-text-secondary)' }}>
+              {language === 'vi'
+                ? 'Tải ảnh nền riêng cho toàn bộ Launcher hoặc Video/Ảnh nền cho màn hình Home.'
+                : 'Set a global launcher wallpaper or custom Hero video/image on Home.'}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              ref={wallpaperInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                  const img = new Image();
+                  img.onload = () => {
+                    const maxDim = 1920;
+                    const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+                    const canvas = document.createElement('canvas');
+                    canvas.width = Math.max(1, Math.round(img.width * scale));
+                    canvas.height = Math.max(1, Math.round(img.height * scale));
+                    const ctx = canvas.getContext('2d');
+                    ctx?.drawImage(img, 0, 0, canvas.width, canvas.height);
+                    const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+                    setCustomTokens({
+                      wallpaperUrl: dataUrl,
+                      wallpaperOpacity: customTokens.wallpaperOpacity ?? 0.24,
+                    });
+                    flashSaved(language === 'vi' ? 'Đã áp dụng hình nền!' : 'Wallpaper applied!');
+                  };
+                  img.src = String(reader.result);
+                };
+                reader.readAsDataURL(file);
+              }}
+            />
+            <TactileButton
+              variant="secondary"
+              size="sm"
+              icon={<ImageIcon className="h-3.5 w-3.5" />}
+              onClick={() => wallpaperInputRef.current?.click()}
+            >
+              {language === 'vi' ? 'Chọn ảnh nền' : 'Upload Wallpaper'}
+            </TactileButton>
+            {customTokens.wallpaperUrl && (
+              <TactileButton
+                variant="ghost"
+                size="sm"
+                onClick={() => setCustomTokens({ wallpaperUrl: '' })}
+              >
+                {language === 'vi' ? 'Xóa ảnh' : 'Clear'}
+              </TactileButton>
+            )}
+            <TactileButton
+              variant="secondary"
+              size="sm"
+              icon={<Film className="h-3.5 w-3.5" />}
+              onClick={async () => {
+                try {
+                  const next = await tauriClient.pickHeroBackground();
+                  if (next) {
+                    await updateSettings({
+                      hero_background_path: next.hero_background_path ?? null,
+                      hero_background_kind: next.hero_background_kind ?? null,
+                    });
+                    flashSaved(language === 'vi' ? 'Đã đổi nền Hero Home!' : 'Home Hero background updated!');
+                  }
+                } catch (err) {
+                  setErrorNotice(err instanceof Error ? err.message : String(err));
+                }
+              }}
+            >
+              {language === 'vi' ? 'Nền Hero (Video/Ảnh)' : 'Home Hero BG'}
+            </TactileButton>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 max-w-2xl">
+          <label className="rounded-xl p-3.5 flex flex-col gap-2 text-xs" style={{ background: 'var(--ui-bg-elevated)', border: '1px solid var(--ui-border-color)' }}>
+            <div className="flex justify-between font-semibold">
+              <span>{language === 'vi' ? 'Độ rõ ảnh nền' : 'Wallpaper Opacity'}</span>
+              <span className="font-mono-tech">
+                {Math.round((customTokens.wallpaperOpacity ?? UIVERSE_KIT_PRESETS[activeKit].defaultTokens.wallpaperOpacity ?? 0.22) * 100)}%
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={0.65}
+              step={0.02}
+              value={customTokens.wallpaperOpacity ?? UIVERSE_KIT_PRESETS[activeKit].defaultTokens.wallpaperOpacity ?? 0.22}
+              onChange={(e) => setCustomTokens({ wallpaperOpacity: Number(e.target.value) })}
+              className="ui-slider"
+            />
+          </label>
+
+          <label className="rounded-xl p-3.5 flex flex-col gap-2 text-xs" style={{ background: 'var(--ui-bg-elevated)', border: '1px solid var(--ui-border-color)' }}>
+            <div className="flex justify-between font-semibold">
+              <span>{language === 'vi' ? 'Độ nhòe kính (Blur)' : 'Glass Blur'}</span>
+              <span className="font-mono-tech">
+                {customTokens.backdropBlurAmount ?? UIVERSE_KIT_PRESETS[activeKit].defaultTokens.backdropBlurAmount}px
+              </span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={32}
+              step={2}
+              value={customTokens.backdropBlurAmount ?? UIVERSE_KIT_PRESETS[activeKit].defaultTokens.backdropBlurAmount}
+              onChange={(e) => {
+                const amt = Number(e.target.value);
+                setCustomTokens({ backdropBlurEnabled: amt > 0, backdropBlurAmount: amt });
+              }}
+              className="ui-slider"
+            />
+          </label>
+        </div>
+      </section>
+
+      <section className="pb-6 mb-6 border-b border-[var(--ui-border-color)] grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="flex flex-col gap-2">
+          <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--ui-text-muted)' }}>
+            {language === 'vi' ? 'Bo góc' : 'Corner Radius'}
+          </h4>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(
+              [
+                { id: 'sharp' as const, vi: 'Sắc nét', en: 'Sharp', r: 8 },
+                { id: 'rounded' as const, vi: 'Mềm mại', en: 'Rounded', r: 16 },
+                { id: 'pill' as const, vi: 'Viên thuốc', en: 'Pill', r: 24 },
+                { id: 'pixel' as const, vi: 'Vuông Pixel', en: 'Pixel', r: 4 },
+              ]
+            ).map((rp) => {
+              const active = (customTokens.radiusCard ?? UIVERSE_KIT_PRESETS[activeKit].defaultTokens.radiusCard) === rp.r;
+              return (
+                <button
+                  key={rp.id}
+                  type="button"
+                  onClick={() => setCustomTokens(getRadiusPresetTokens(rp.id))}
+                  className="rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors hover:bg-[var(--ui-bg-hover)]"
+                  style={{
+                    background: active ? 'var(--ui-bg-hover)' : 'var(--ui-bg-elevated)',
+                    border: `1px solid ${active ? 'var(--ui-accent)' : 'var(--ui-border-color)'}`,
+                    color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-secondary)',
+                  }}
+                >
+                  {language === 'vi' ? rp.vi : rp.en}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--ui-text-muted)' }}>
+            {language === 'vi' ? 'Chiều sâu & Bóng' : 'Depth & Shadow'}
+          </h4>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(
+              [
+                { id: 'flat' as ThemeShadowStyle, vi: 'Phẳng', en: 'Flat' },
+                { id: 'prismatic-glow' as ThemeShadowStyle, vi: 'Ánh kính', en: 'Glow' },
+                { id: 'frosted-bevel' as ThemeShadowStyle, vi: 'Nổi khối', en: 'Frosted' },
+                { id: 'pixel-offset' as ThemeShadowStyle, vi: 'Pixel 16-bit', en: 'Pixel' },
+              ]
+            ).map((sh) => {
+              const active = (customTokens.shadowStyle ?? UIVERSE_KIT_PRESETS[activeKit].defaultTokens.shadowStyle) === sh.id;
+              return (
+                <button
+                  key={sh.id}
+                  type="button"
+                  onClick={() => setCustomTokens({ shadowStyle: sh.id })}
+                  className="rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors hover:bg-[var(--ui-bg-hover)]"
+                  style={{
+                    background: active ? 'var(--ui-bg-hover)' : 'var(--ui-bg-elevated)',
+                    border: `1px solid ${active ? 'var(--ui-accent)' : 'var(--ui-border-color)'}`,
+                    color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-secondary)',
+                  }}
+                >
+                  {language === 'vi' ? sh.vi : sh.en}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-2">
+          <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: 'var(--ui-text-muted)' }}>
+            {language === 'vi' ? 'Kiểu chữ (Font)' : 'Typography'}
+          </h4>
+          <div className="grid grid-cols-2 gap-1.5">
+            {(Object.keys(FONT_PAIRINGS) as ThemeFontPairing[]).map((fp) => {
+              const active = (customTokens.fontPairing ?? UIVERSE_KIT_PRESETS[activeKit].defaultTokens.fontPairing) === fp;
+              const labelMap: Record<ThemeFontPairing, { vi: string; en: string }> = {
+                editorial: { vi: 'Editorial', en: 'Editorial' },
+                modern: { vi: 'Hiện đại', en: 'Modern' },
+                hud: { vi: 'HUD Kỹ thuật', en: 'HUD' },
+                pixel: { vi: 'Pixel RPG', en: 'Pixel' },
+              };
+              return (
+                <button
+                  key={fp}
+                  type="button"
+                  onClick={() => setCustomTokens({ fontPairing: fp })}
+                  className="rounded-lg px-2.5 py-2 text-xs font-semibold transition-colors hover:bg-[var(--ui-bg-hover)]"
+                  style={{
+                    background: active ? 'var(--ui-bg-hover)' : 'var(--ui-bg-elevated)',
+                    border: `1px solid ${active ? 'var(--ui-accent)' : 'var(--ui-border-color)'}`,
+                    color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-secondary)',
+                  }}
+                >
+                  {language === 'vi' ? labelMap[fp].vi : labelMap[fp].en}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      <section className="pb-6 mb-6 border-b border-[var(--ui-border-color)] flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold">
               {language === 'vi' ? 'Hiệu ứng nền 4 mùa' : '4-Season Background Effects'}
             </h3>
             <p className="text-xs mt-0.5" style={{ color: 'var(--ui-text-secondary)' }}>
@@ -1359,7 +1661,7 @@ export const SettingsPage: React.FC = () => {
         </div>
       </section>
 
-      <section className="flex items-center justify-between gap-4 max-w-md">
+      <section className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h3 className="text-sm font-bold">
             {language === 'vi' ? 'Ngôn ngữ hiển thị' : 'Display Language'}
@@ -1385,13 +1687,90 @@ export const SettingsPage: React.FC = () => {
           ))}
         </div>
       </section>
+
+      <section className="pt-6 mt-6 border-t border-[var(--ui-border-color)] flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-sm font-bold">
+            {language === 'vi' ? 'Gói Giao diện (.aetherium.json)' : 'Theme Preset (.aetherium.json)'}
+          </h3>
+          <p className="text-xs mt-0.5" style={{ color: 'var(--ui-text-secondary)' }}>
+            {language === 'vi'
+              ? 'Chia sẻ hoặc nhập cấu hình màu sắc, phông chữ, độ nhòe kính của bạn.'
+              : 'Export or import your full color, typography, and glass setup.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={themeImportRef}
+            type="file"
+            accept=".json"
+            className="hidden"
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (!f) return;
+              f.text()
+                .then((raw) => {
+                  const imported = importThemeJson(raw);
+                  flashSaved(
+                    language === 'vi'
+                      ? `Đã nhập giao diện "${imported.name}"!`
+                      : `Imported theme "${imported.name}"!`,
+                  );
+                })
+                .catch((err) => setErrorNotice(err instanceof Error ? err.message : String(err)));
+            }}
+          />
+          <TactileButton
+            variant="secondary"
+            size="sm"
+            icon={<Upload className="h-3.5 w-3.5" />}
+            onClick={() => themeImportRef.current?.click()}
+          >
+            {language === 'vi' ? 'Nhập Theme' : 'Import'}
+          </TactileButton>
+          <TactileButton
+            variant="secondary"
+            size="sm"
+            icon={<Download className="h-3.5 w-3.5" />}
+            onClick={() => {
+              const json = exportAetheriumThemeJson(
+                `Aetherium ${activeKit === 'aether-pearl' ? 'Light' : 'Dark'}`,
+                'Player',
+                activeKit,
+                customTokens,
+              );
+              const blob = new Blob([json], { type: 'application/json' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = 'my-theme.aetherium.json';
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+          >
+            {language === 'vi' ? 'Xuất Theme' : 'Export'}
+          </TactileButton>
+          <TactileButton
+            variant="ghost"
+            size="sm"
+            icon={<RotateCcw className="h-3.5 w-3.5" />}
+            onClick={() => {
+              resetThemeTokens();
+              flashSaved(language === 'vi' ? 'Đã đặt lại giao diện mặc định!' : 'Reset theme to defaults!');
+            }}
+          >
+            {language === 'vi' ? 'Đặt lại' : 'Reset'}
+          </TactileButton>
+        </div>
+      </section>
     </div>
   );
 
   const renderSectionNetwork = () => (
     <div className="flex flex-col">
       {/* Updates */}
-      <section className="pb-6 mb-6 border-b border-[var(--ui-border-color)] flex flex-col gap-4">
+      <section className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <AetheriumIcon name="update" className="h-4 w-4" />
@@ -1399,7 +1778,7 @@ export const SettingsPage: React.FC = () => {
               {language === 'vi' ? 'Cập nhật Launcher' : 'Launcher Updates'}
             </h3>
             <UiverseBadge tone="neutral">
-              v{updateInfo?.current_version || '0.9.8'}
+              v{updateInfo?.current_version || '0.9.9'}
             </UiverseBadge>
           </div>
           <div className="flex items-center gap-2">
@@ -1457,55 +1836,22 @@ export const SettingsPage: React.FC = () => {
           </div>
         </div>
 
-        <div className="flex flex-col gap-1.5 max-w-xl">
-          <label htmlFor="settings-update-repo" className="text-xs" style={{ color: 'var(--ui-text-secondary)' }}>
-            GitHub Repository
-          </label>
-          <div className="flex items-center gap-2">
-            <input
-              id="settings-update-repo"
-              type="text"
-              value={updateRepoInput}
-              onChange={(e) => setUpdateRepoInput(e.target.value)}
-              placeholder="owner/repo"
-              className="ui-input font-mono-tech text-xs flex-1"
-            />
-            <TactileButton variant="secondary" size="md" onClick={handleSaveUpdateRepo}>
-              {language === 'vi' ? 'Lưu' : 'Save'}
-            </TactileButton>
-          </div>
+        <div className="flex flex-wrap items-center justify-between gap-3 max-w-xl">
+          <span className="text-xs" style={{ color: 'var(--ui-text-secondary)' }}>
+            {language === 'vi' ? 'Nguồn cập nhật chính thức' : 'Official Update Source'}
+          </span>
+          <span
+            className="inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 font-mono-tech text-xs select-all"
+            style={{
+              background: 'var(--ui-bg-elevated)',
+              border: '1px solid var(--ui-border-color)',
+              color: 'var(--ui-text-secondary)',
+            }}
+          >
+            anhpt-udu-ptit/AetheriumLauncher
+          </span>
         </div>
       </section>
-
-      {/* Collapsible Code Signing Helper */}
-      <details className="group max-w-xl text-xs" style={{ color: 'var(--ui-text-secondary)' }}>
-        <summary className="cursor-pointer list-none inline-flex items-center gap-1.5 font-medium hover:text-[var(--ui-text-primary)]">
-          <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
-          <span>{language === 'vi' ? 'Hướng dẫn ký số (Code Signing)' : 'Code Signing Script'}</span>
-        </summary>
-        <div
-          className="mt-2.5 flex items-center justify-between gap-2 rounded-xl px-3 py-2 font-mono-tech text-[11px]"
-          style={{ background: 'var(--ui-bg-elevated)' }}
-        >
-          <span className="truncate">
-            powershell -ExecutionPolicy Bypass -File scripts\setup-code-signing.ps1
-          </span>
-          <button
-            type="button"
-            onClick={() => {
-              navigator.clipboard?.writeText(
-                'powershell -ExecutionPolicy Bypass -File scripts\\setup-code-signing.ps1',
-              );
-              flashSaved(language === 'vi' ? 'Đã chép lệnh.' : 'Copied command.');
-            }}
-            className="shrink-0 inline-flex items-center gap-1 font-sans font-semibold hover:underline"
-            style={{ color: 'var(--ui-accent)' }}
-          >
-            <AetheriumIcon name="copy" className="h-3.5 w-3.5" />
-            <span>{language === 'vi' ? 'Chép' : 'Copy'}</span>
-          </button>
-        </div>
-      </details>
     </div>
   );
 
@@ -1524,6 +1870,7 @@ export const SettingsPage: React.FC = () => {
       style={{
         background: 'var(--ui-bg-surface)',
         border: '1px solid var(--ui-border-color)',
+        boxShadow: 'var(--ui-shadow-card)',
       }}
     >
       {/* Left Navigation Rail (Lunar 2-pane Settings) */}
@@ -1596,7 +1943,7 @@ export const SettingsPage: React.FC = () => {
 
         <div className="hidden md:flex flex-col gap-0.5 px-2 pt-3 text-[11px]" style={{ color: 'var(--ui-text-muted)' }}>
           <span className="font-semibold">
-            Aetherium v{updateInfo?.current_version || '0.9.8'}
+            Aetherium v{updateInfo?.current_version || '0.9.9'}
           </span>
           <span>
             {language === 'vi' ? 'Mã nguồn mở • Không quảng cáo' : 'Open source • Zero ads'}

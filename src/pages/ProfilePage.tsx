@@ -184,6 +184,7 @@ export const ProfilePage: React.FC = () => {
         style={{
           background: 'var(--ui-bg-surface)',
           border: '1px solid var(--ui-border-color)',
+          boxShadow: 'var(--ui-shadow-card)',
         }}
       >
         <div className="flex items-center gap-4 min-w-0">
@@ -197,16 +198,16 @@ export const ProfilePage: React.FC = () => {
             <PlayerHeadAvatar username={activeAccount?.username} size={56} />
           </div>
 
-          <div className="min-w-0 flex flex-col gap-1">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2.5">
               <h1
-                className="font-display text-xl sm:text-2xl font-extrabold truncate"
+                className="font-display text-xl sm:text-2xl font-extrabold leading-none truncate"
                 style={{ color: 'var(--ui-text-primary)' }}
               >
                 {activeAccount?.username ?? (vi ? 'Hồ sơ người chơi' : 'Player Profile')}
               </h1>
               <span
-                className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                className="inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold leading-none"
                 style={{
                   background: 'var(--ui-install-bg)',
                   color: 'var(--ui-install-text)',
@@ -224,8 +225,11 @@ export const ProfilePage: React.FC = () => {
                   type="button"
                   onClick={handleCopyUuid}
                   title={activeAccount.uuid}
-                  className="inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 font-mono-tech text-[11px] transition-colors hover:bg-[var(--ui-bg-hover)]"
-                  style={{ background: 'var(--ui-bg-elevated)' }}
+                  className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 font-mono-tech text-[11px] transition-colors hover:bg-[var(--ui-bg-hover)]"
+                  style={{
+                    background: 'var(--ui-bg-elevated)',
+                    border: '1px solid var(--ui-border-color)',
+                  }}
                 >
                   <span>{shortUuid}</span>
                   {copiedUuid ? (
@@ -239,7 +243,7 @@ export const ProfilePage: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveTab('accounts')}
-                className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-0.5 text-[11px] font-semibold transition-colors hover:bg-[var(--ui-bg-hover)]"
+                className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-semibold transition-colors hover:bg-[var(--ui-bg-hover)]"
                 style={{
                   background: 'var(--ui-bg-elevated)',
                   color: 'var(--ui-accent)',
@@ -254,44 +258,68 @@ export const ProfilePage: React.FC = () => {
         </div>
 
         {/* 4 Summary Metric Tiles */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 shrink-0">
-          <div className="rounded-xl px-3.5 py-2.5 min-w-[104px]" style={{ background: 'var(--ui-bg-elevated)' }}>
-            <div className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--ui-text-muted)' }}>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 w-full lg:w-[464px] shrink-0">
+          <div
+            className="rounded-xl px-3.5 py-2.5 flex flex-col justify-between"
+            style={{
+              background: 'var(--ui-bg-elevated)',
+              border: '1px solid var(--ui-border-color)',
+            }}
+          >
+            <div className="text-[10px] font-bold uppercase tracking-wider leading-none" style={{ color: 'var(--ui-text-muted)' }}>
               {vi ? 'Chuỗi' : 'Streak'}
             </div>
-            <div className="font-display text-lg font-extrabold mt-0.5 tabular-nums flex items-center gap-1" style={{ color: '#F59E0B' }}>
-              <Flame className="h-4 w-4 shrink-0" />
+            <div className="mt-1.5 flex items-baseline gap-1 font-display text-lg font-extrabold leading-none tabular-nums" style={{ color: '#F59E0B' }}>
+              <Flame className="h-3.5 w-3.5 shrink-0 self-center" />
               <span>{activity?.current_streak ?? 0}</span>
               <span className="text-[11px] font-semibold">{vi ? 'ngày' : 'd'}</span>
             </div>
           </div>
 
-          <div className="rounded-xl px-3.5 py-2.5 min-w-[104px]" style={{ background: 'var(--ui-bg-elevated)' }}>
-            <div className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--ui-text-muted)' }}>
+          <div
+            className="rounded-xl px-3.5 py-2.5 flex flex-col justify-between"
+            style={{
+              background: 'var(--ui-bg-elevated)',
+              border: '1px solid var(--ui-border-color)',
+            }}
+          >
+            <div className="text-[10px] font-bold uppercase tracking-wider leading-none" style={{ color: 'var(--ui-text-muted)' }}>
               {vi ? 'Kỷ lục' : 'Best'}
             </div>
-            <div className="font-display text-lg font-extrabold mt-0.5 tabular-nums">
-              {activity?.longest_streak ?? 0}
-              <span className="text-[11px] font-semibold ml-1" style={{ color: 'var(--ui-text-muted)' }}>
+            <div className="mt-1.5 flex items-baseline gap-1 font-display text-lg font-extrabold leading-none tabular-nums">
+              <span>{activity?.longest_streak ?? 0}</span>
+              <span className="text-[11px] font-semibold" style={{ color: 'var(--ui-text-muted)' }}>
                 {vi ? 'ngày' : 'd'}
               </span>
             </div>
           </div>
 
-          <div className="rounded-xl px-3.5 py-2.5 min-w-[104px]" style={{ background: 'var(--ui-bg-elevated)' }}>
-            <div className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--ui-text-muted)' }}>
+          <div
+            className="rounded-xl px-3.5 py-2.5 flex flex-col justify-between"
+            style={{
+              background: 'var(--ui-bg-elevated)',
+              border: '1px solid var(--ui-border-color)',
+            }}
+          >
+            <div className="text-[10px] font-bold uppercase tracking-wider leading-none" style={{ color: 'var(--ui-text-muted)' }}>
               {vi ? 'Tổng giờ' : 'Total Time'}
             </div>
-            <div className="font-display text-lg font-extrabold mt-0.5 tabular-nums">
+            <div className="mt-1.5 flex items-baseline gap-1 font-display text-lg font-extrabold leading-none tabular-nums">
               {formatPlayTime(activity?.total_play_time_seconds ?? 0)}
             </div>
           </div>
 
-          <div className="rounded-xl px-3.5 py-2.5 min-w-[104px]" style={{ background: 'var(--ui-bg-elevated)' }}>
-            <div className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--ui-text-muted)' }}>
+          <div
+            className="rounded-xl px-3.5 py-2.5 flex flex-col justify-between"
+            style={{
+              background: 'var(--ui-bg-elevated)',
+              border: '1px solid var(--ui-border-color)',
+            }}
+          >
+            <div className="text-[10px] font-bold uppercase tracking-wider leading-none" style={{ color: 'var(--ui-text-muted)' }}>
               {vi ? 'Lượt chơi' : 'Sessions'}
             </div>
-            <div className="font-display text-lg font-extrabold mt-0.5 tabular-nums">
+            <div className="mt-1.5 flex items-baseline gap-1 font-display text-lg font-extrabold leading-none tabular-nums">
               {activity?.total_sessions ?? 0}
             </div>
           </div>
@@ -304,6 +332,7 @@ export const ProfilePage: React.FC = () => {
         style={{
           background: 'var(--ui-bg-surface)',
           border: '1px solid var(--ui-border-color)',
+          boxShadow: 'var(--ui-shadow-card)',
         }}
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -460,6 +489,7 @@ export const ProfilePage: React.FC = () => {
           style={{
             background: 'var(--ui-bg-surface)',
             border: '1px solid var(--ui-border-color)',
+            boxShadow: 'var(--ui-shadow-card)',
           }}
         >
           <div className="flex items-center gap-2">
@@ -540,6 +570,7 @@ export const ProfilePage: React.FC = () => {
           style={{
             background: 'var(--ui-bg-surface)',
             border: '1px solid var(--ui-border-color)',
+            boxShadow: 'var(--ui-shadow-card)',
           }}
         >
           <div className="flex flex-wrap items-center justify-between gap-2.5">

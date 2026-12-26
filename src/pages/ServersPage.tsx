@@ -134,6 +134,7 @@ const ServerArtworkCard: React.FC<{
         style={{
           background: `linear-gradient(135deg, ${primaryCol}35 0%, ${secondaryCol} 100%)`,
           border: '1px solid var(--ui-border-color)',
+          boxShadow: 'var(--ui-shadow-card)',
         }}
       >
         {server.background_url && !bgFailed ? (
@@ -158,7 +159,7 @@ const ServerArtworkCard: React.FC<{
                 alt={server.name}
                 loading="lazy"
                 onError={() => setLogoFailed(true)}
-                className="h-16 w-16 object-contain drop-shadow-2xl transition-transform duration-300 group-hover:scale-110"
+                className="h-16 w-16 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.35)] transition-transform duration-300 group-hover:scale-110"
               />
             </div>
           </>
@@ -464,7 +465,7 @@ export const ServersPage: React.FC = () => {
       {/* Sleek Single Toolbar (Lunar-Style) */}
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         <div
-          className="inline-flex rounded-xl p-1 gap-0.5"
+          className="inline-flex h-10 items-center rounded-xl p-1 gap-0.5"
           style={{
             background: 'var(--ui-bg-surface)',
             border: '1px solid var(--ui-border-color)',
@@ -473,7 +474,7 @@ export const ServersPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setViewMode('global')}
-            className="rounded-lg px-3 py-1.5 text-xs font-semibold transition-all whitespace-nowrap"
+            className="inline-flex h-8 items-center rounded-lg px-3 text-xs font-semibold transition-all whitespace-nowrap"
             style={{
               background: viewMode === 'global' ? 'var(--ui-bg-hover)' : 'transparent',
               color: viewMode === 'global' ? 'var(--ui-text-primary)' : 'var(--ui-text-secondary)',
@@ -485,7 +486,7 @@ export const ServersPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setViewMode('saved')}
-            className="rounded-lg px-3 py-1.5 text-xs font-semibold transition-all whitespace-nowrap"
+            className="inline-flex h-8 items-center rounded-lg px-3 text-xs font-semibold transition-all whitespace-nowrap"
             style={{
               background: viewMode === 'saved' ? 'var(--ui-bg-hover)' : 'transparent',
               color: viewMode === 'saved' ? 'var(--ui-text-primary)' : 'var(--ui-text-secondary)',
@@ -618,7 +619,7 @@ export const ServersPage: React.FC = () => {
               {language === 'vi' ? 'Không tìm thấy máy chủ phù hợp.' : 'No matching servers found.'}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-5 gap-y-6">
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-5 gap-y-6 p-1">
               {servers.map((srv) => (
                 <ServerArtworkCard
                   key={srv.id}
@@ -778,10 +779,11 @@ export const ServersPage: React.FC = () => {
           }}
         >
           <div
-            className="w-full max-w-[540px] overflow-hidden rounded-2xl shadow-2xl"
+            className="w-full max-w-[540px] overflow-hidden rounded-2xl"
             style={{
               background: 'var(--ui-bg-surface)',
               border: '1px solid var(--ui-border-strong)',
+              boxShadow: 'var(--ui-shadow-popover)',
             }}
           >
             <div className="relative h-44 w-full bg-slate-900">

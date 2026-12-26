@@ -1,0 +1,37 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.aetherium.companion.platform.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "GuiRenderStateMixin",
+    "HudElementRegistryImplMixin",
+    "CameraMixin",
+    "MouseHandlerMixin",
+    "LightmapRenderStateExtractorMixin",
+    "LevelTimeWeatherMixin",
+    "ClientClockInstanceMixin",
+    "AttributeTrackSamplerMixin",
+    "ScreenPanoramaMixin",
+    "PauseScreenMixin",
+    "TitleScreenMixin",
+    "AvatarRendererMixin",
+    "JoinMultiplayerScreenMixin",
+    "FramerateLimitTrackerMixin",
+    "LoadingOverlayMixin",
+    "EntityRenderDispatcherMixin",
+    "BlockEntityRenderDispatcherMixin",
+    "EntityRendererShadowMixin",
+    "ParticleAccessorMixin",
+    "ParticleEngineMixin",
+    "ToastManagerMixin",
+    "MultiPlayerGameModeMixin",
+    "GameRendererHurtCamMixin",
+    "ScreenEffectRendererMixin",
+    "FogRendererMixin",
+    "TntRendererMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
