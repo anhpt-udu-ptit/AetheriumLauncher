@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <!--
+    SignPath Foundation Artifact Configuration for Aetherium Launcher.
+    Matches the unsigned artifact archive uploaded by .github/workflows/release.yml:
+      - mc-launcher.exe (ProductName must be "Aetherium Launcher")
+      - Aetherium-Launcher-vX.Y.Z-windows-x64-setup.exe (NSIS installer)
+      - Aetherium-Launcher-vX.Y.Z-windows-x64.msi (Windows Installer)
+    Third-party/upstream binaries are intentionally excluded from signing.
+  -->
+  <zip-file>
+    <pe-file path="mc-launcher.exe">
+      <metadata>
+        <product-name>Aetherium Launcher</product-name>
+      </metadata>
+    </pe-file>
+    <pe-file path="*-setup.exe">
+      <metadata>
+        <product-name>Aetherium Launcher</product-name>
+      </metadata>
+    </pe-file>
+    <msi-file path="*.msi">
+      <metadata>
+        <product-name>Aetherium Launcher</product-name>
+      </metadata>
+    </msi-file>
+  </zip-file>
+</artifact-configuration>

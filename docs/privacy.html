@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Privacy policy — Aetherium Launcher</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="container nav">
+        <a class="brand" href="index.html">
+          <span class="brand-mark">A</span>
+          <span>Aetherium Launcher</span>
+        </a>
+        <nav class="nav-links" aria-label="Main navigation">
+          <a href="index.html#features">Features</a>
+          <a href="index.html#download">Download</a>
+          <a href="code-signing-policy.html">Code signing policy</a>
+          <a href="privacy.html">Privacy</a>
+          <a href="https://github.com/anhpt-udu-ptit/AetheriumLauncher">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container prose">
+      <a class="back-link" href="index.html">← Back to homepage</a>
+      <h1>Privacy policy</h1>
+
+      <div class="callout">
+        <p style="margin: 0">
+          This program will not transfer any information to other networked systems unless
+          specifically requested by the user or the person installing or operating it.
+        </p>
+      </div>
+
+      <h2>Local-only data</h2>
+      <p>
+        Aetherium Launcher stores all user-specific data locally on your computer (under
+        <code>%APPDATA%\com.aetherium.launcher</code> and any instance directory you configure):
+      </p>
+      <ul>
+        <li>Microsoft account session metadata (stored locally on your device)</li>
+        <li>Minecraft instances, mods, resource packs, shader packs, worlds, and game logs</li>
+        <li>Playtime heatmap, streaks, and launcher preferences/theme settings</li>
+        <li>Cached skins, capes, and translations</li>
+      </ul>
+      <p>
+        Aetherium Launcher does not operate telemetry, analytics, advertising, or crash-reporting
+        servers, and does not collect, sell, or share personal data.
+      </p>
+
+      <h2>User-initiated network connections and third-party services</h2>
+      <p>
+        When you actively use specific features, Aetherium Launcher connects directly to the
+        corresponding external service:
+      </p>
+      <ul>
+        <li>
+          <strong>Microsoft / Xbox Live / Mojang / Minecraft Services</strong> (OAuth2 sign-in,
+          profile, skin/cape upload, game assets):
+          <a href="https://privacy.microsoft.com/privacystatement">Microsoft Privacy Statement</a>
+        </li>
+        <li>
+          <strong>Mod &amp; Modpack platforms</strong>:
+          <a href="https://modrinth.com/legal/privacy">Modrinth</a>,
+          <a href="https://www.overwolf.com/legal/privacy">CurseForge / Overwolf</a>,
+          <a href="https://feed-the-beast.com/privacy">FTB</a>,
+          <a href="https://www.technicpack.net/privacy-policy">Technic</a>,
+          <a href="https://atlauncher.com/privacy-policy">ATLauncher</a>
+        </li>
+        <li>
+          <strong>Mod loaders &amp; Java runtimes</strong>:
+          <a href="https://fabricmc.net/">Fabric</a>,
+          <a href="https://files.minecraftforge.net/">Forge</a>,
+          <a href="https://neoforged.net/">NeoForge</a>,
+          <a href="https://quiltmc.org/">Quilt</a>,
+          <a href="https://www.eclipse.org/legal/privacy.php">Eclipse Adoptium</a>
+        </li>
+        <li>
+          <strong>GitHub Releases API</strong> (update checks, toggleable in Settings):
+          <a href="https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement">GitHub Privacy Statement</a>
+        </li>
+        <li>
+          <strong>Public Minecraft server ping &amp; stats endpoints</strong> (when you open the
+          Servers tab or look up player stats): Hypixel, Wynncraft, Minehut, and 2b2t.
+        </li>
+      </ul>
+
+      <h2>Localhost IPC (optional Companion Mod)</h2>
+      <p>
+        When the optional Aetherium Companion Mod is enabled on a supported Fabric instance, the
+        launcher opens an authenticated loopback-only HTTP endpoint (<code>127.0.0.1</code>) used
+        exclusively for local Fast Relaunch coordination on the same machine. No data leaves your
+        device.
+      </p>
+
+      <h2>Changes to this policy</h2>
+      <p>
+        Updates are published in the GitHub repository (<code>PRIVACY.md</code>) and reflected on
+        this page.
+      </p>
+    </main>
+
+    <footer>
+      <div class="container footer-inner">
+        <span>© 2026 Phạm Tuấn Anh · Aetherium Launcher (MIT License)</span>
+        <div class="footer-links">
+          <a href="index.html">Homepage</a>
+          <a href="code-signing-policy.html">Code signing policy</a>
+          <a href="https://github.com/anhpt-udu-ptit/AetheriumLauncher">GitHub</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

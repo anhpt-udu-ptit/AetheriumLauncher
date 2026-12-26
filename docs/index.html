@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aetherium Launcher — Open-Source Minecraft Launcher</title>
+    <meta
+      name="description"
+      content="Aetherium Launcher is a free, open-source, ad-free Minecraft launcher for Windows built with Tauri v2 and React 19."
+    />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="container nav">
+        <a class="brand" href="index.html">
+          <span class="brand-mark">A</span>
+          <span>Aetherium Launcher</span>
+        </a>
+        <nav class="nav-links" aria-label="Main navigation">
+          <a href="#features">Features</a>
+          <a href="#download">Download</a>
+          <a href="#code-signing-policy">Code signing policy</a>
+          <a href="privacy.html">Privacy</a>
+          <a href="https://github.com/anhpt-udu-ptit/AetheriumLauncher">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero" style="border-top: none">
+        <div class="container">
+          <div class="badges">
+            <span class="badge accent">v0.9.8</span>
+            <span class="badge">MIT License</span>
+            <span class="badge">Windows x64</span>
+            <span class="badge">Open Source</span>
+          </div>
+          <h1>Aetherium Launcher</h1>
+          <p>
+            A modern, open-source, ad-free Minecraft launcher built with Tauri v2 and React 19.
+            Manage isolated instances across five mod platforms, tune JVM flags for your hardware,
+            customize skins in 3D, and keep your data strictly on your own device.
+          </p>
+          <div class="cta-row">
+            <a
+              class="btn btn-primary"
+              href="https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/latest"
+            >
+              Download for Windows x64
+            </a>
+            <a
+              class="btn btn-secondary"
+              href="https://github.com/anhpt-udu-ptit/AetheriumLauncher"
+            >
+              View Source on GitHub
+            </a>
+          </div>
+          <div class="screenshot-wrap">
+            <img
+              src="assets/dashboard.png"
+              alt="Aetherium Launcher Dashboard in Obsidian Dark theme"
+              loading="eager"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section id="features">
+        <div class="container">
+          <h2>Features</h2>
+          <p class="section-lead">
+            Designed for clarity, low overhead, and full control over every Minecraft instance.
+          </p>
+          <div class="grid">
+            <article class="card">
+              <h3>Obsidian Dark &amp; Pearl Light UI</h3>
+              <p>
+                Viewport-fit layout with 35 custom adaptive icons, smooth 4-season ambient effects
+                that pause automatically in-game, and built-in Windows Media Controls.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Microsoft OAuth2 &amp; Multi-Account</h3>
+              <p>
+                Official Microsoft sign-in with quick session switching, per-account playtime
+                streaks, and a 53-week GitHub-style activity heatmap stored locally.
+              </p>
+            </article>
+            <article class="card">
+              <h3>3D Skin &amp; Cape Studio</h3>
+              <p>
+                Preview characters in 3D with studio lighting, search skins by username or URL,
+                upload PNG textures, manage capes, and save custom appearance presets.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Isolated Instances &amp; 5 Mod Sources</h3>
+              <p>
+                Install mods and modpacks from Modrinth, CurseForge, FTB, Technic, and ATLauncher
+                with a visual <code>options.txt</code> editor, live running-instance pill, and
+                automatic Crash Fix assistant.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Optional Companion Mod (Fabric 26.3)</h3>
+              <p>
+                Lightweight pure-Java companion mod with theme sync, draggable zero-overhead HUD
+                modules, and local authenticated Fast Relaunch IPC for toggling JAR mods.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Hardware-Aware JVM Optimizer</h3>
+              <p>
+                Auto-detects CPU, RAM, and discrete GPU to suggest memory and GC presets (PvP
+                Low-Latency, Aikar, Generational ZGC, Shenandoah) for Java 8–25 and MC 26.x.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Automatic Mod &amp; Quest Translation</h3>
+              <p>
+                Translates mod language files, KubeJS assets, Patchouli books, advancements, and
+                quest packs (FTB Quests, BetterQuesting, Heracles, HQM, Bountiful) with safe
+                backups.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Global Server Directory &amp; Stats</h3>
+              <p>
+                Real-time ping and MOTD preview, Quick Play IP launching, and keyless player stats
+                for popular servers including Hypixel, Wynncraft, Minehut, and 2b2t.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="download">
+        <div class="container">
+          <h2>Download, Installation &amp; Uninstallation</h2>
+          <p class="section-lead">
+            Requires Windows 10/11 64-bit, Microsoft Edge WebView2 Runtime, and Java 8/17/21/25
+            depending on the Minecraft version you play.
+          </p>
+
+          <table>
+            <thead>
+              <tr>
+                <th>Package</th>
+                <th>Format</th>
+                <th>Description</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>Aetherium-Launcher-v0.9.8-windows-x64-setup.exe</code></td>
+                <td>NSIS Installer</td>
+                <td>Standard Windows setup with automatic shortcuts and uninstaller.</td>
+              </tr>
+              <tr>
+                <td><code>Aetherium-Launcher-v0.9.8-windows-x64.msi</code></td>
+                <td>Windows Installer</td>
+                <td>MSI package suitable for managed environments and Windows Apps.</td>
+              </tr>
+              <tr>
+                <td><code>Aetherium-Launcher-v0.9.8-windows-x64-portable.zip</code></td>
+                <td>Portable ZIP</td>
+                <td>Extract and run directly without installing.</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <p>
+            Download the latest release from
+            <a href="https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/latest">GitHub Releases</a>
+            and verify integrity against <code>SHA256SUMS.txt</code>:
+          </p>
+          <pre><code>Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v0.9.8-windows-x64-setup.exe
+Get-AuthenticodeSignature .\Aetherium-Launcher-v0.9.8-windows-x64-setup.exe | Format-List Status, SignerCertificate</code></pre>
+
+          <h3>Uninstallation</h3>
+          <p>
+            To uninstall Aetherium Launcher, open <strong>Windows Settings → Apps → Installed apps</strong>,
+            select <strong>Aetherium Launcher</strong>, and click <strong>Uninstall</strong>. To
+            also remove local preferences and cached data, delete
+            <code>%APPDATA%\com.aetherium.launcher</code>. For the portable edition, simply delete
+            the extracted folder.
+          </p>
+        </div>
+      </section>
+
+      <section id="code-signing-policy">
+        <div class="container">
+          <h2>Code signing policy</h2>
+          <div class="callout">
+            <p style="margin: 0">
+              Free code signing provided by
+              <a href="https://about.signpath.io">SignPath.io</a>, certificate by
+              <a href="https://signpath.org">SignPath Foundation</a>.
+            </p>
+          </div>
+          <h3>Team roles</h3>
+          <ul>
+            <li>
+              <strong>Committers and reviewers</strong>:
+              <a href="https://github.com/anhpt-udu-ptit">anhpt-udu-ptit</a> (Repository Maintainer)
+            </li>
+            <li>
+              <strong>Approvers</strong>:
+              <a href="https://github.com/anhpt-udu-ptit">anhpt-udu-ptit</a> (Repository Owner)
+            </li>
+          </ul>
+          <h3>Privacy policy</h3>
+          <p>
+            This program will not transfer any information to other networked systems unless
+            specifically requested by the user or the person installing or operating it.
+          </p>
+          <p>
+            Read the complete
+            <a href="code-signing-policy.html">Code signing policy</a> and
+            <a href="privacy.html">Privacy policy</a>.
+          </p>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <div class="container footer-inner">
+        <span>© 2026 Phạm Tuấn Anh · Aetherium Launcher (MIT License)</span>
+        <div class="footer-links">
+          <a href="https://github.com/anhpt-udu-ptit/AetheriumLauncher">GitHub</a>
+          <a href="https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases">Releases</a>
+          <a href="https://github.com/anhpt-udu-ptit/AetheriumLauncher/blob/main/LICENSE">MIT License</a>
+          <a href="code-signing-policy.html">Code signing policy</a>
+          <a href="privacy.html">Privacy policy</a>
+          <a href="https://github.com/anhpt-udu-ptit/AetheriumLauncher/blob/main/SECURITY.md">Security</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

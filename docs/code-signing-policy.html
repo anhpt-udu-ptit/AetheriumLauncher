@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Code signing policy — Aetherium Launcher</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="container nav">
+        <a class="brand" href="index.html">
+          <span class="brand-mark">A</span>
+          <span>Aetherium Launcher</span>
+        </a>
+        <nav class="nav-links" aria-label="Main navigation">
+          <a href="index.html#features">Features</a>
+          <a href="index.html#download">Download</a>
+          <a href="code-signing-policy.html">Code signing policy</a>
+          <a href="privacy.html">Privacy</a>
+          <a href="https://github.com/anhpt-udu-ptit/AetheriumLauncher">GitHub</a>
+        </nav>
+      </div>
+    </header>
+
+    <main class="container prose">
+      <a class="back-link" href="index.html">← Back to homepage</a>
+      <h1>Code signing policy</h1>
+
+      <div class="callout">
+        <p style="margin: 0">
+          Free code signing provided by
+          <a href="https://about.signpath.io">SignPath.io</a>, certificate by
+          <a href="https://signpath.org">SignPath Foundation</a>.
+        </p>
+      </div>
+
+      <h2>Team roles</h2>
+      <ul>
+        <li>
+          <strong>Committers and reviewers</strong>:
+          <a href="https://github.com/anhpt-udu-ptit">anhpt-udu-ptit</a> (Repository Maintainer)
+        </li>
+        <li>
+          <strong>Approvers</strong>:
+          <a href="https://github.com/anhpt-udu-ptit">anhpt-udu-ptit</a> (Repository Owner)
+        </li>
+      </ul>
+      <p>
+        All team members with repository or SignPath access use multi-factor authentication (MFA).
+        Every release signing request requires manual approval by an Approver before signing.
+      </p>
+
+      <h2>Signing scope and build integrity</h2>
+      <ul>
+        <li>
+          Only first-party binaries built directly from public, tagged source code in
+          <a href="https://github.com/anhpt-udu-ptit/AetheriumLauncher">anhpt-udu-ptit/AetheriumLauncher</a>
+          on GitHub-hosted <code>windows-latest</code> runners via
+          <a href="https://github.com/anhpt-udu-ptit/AetheriumLauncher/blob/main/.github/workflows/release.yml">.github/workflows/release.yml</a>
+          are signed: <code>mc-launcher.exe</code>,
+          <code>Aetherium-Launcher-*-windows-x64-setup.exe</code>, and
+          <code>Aetherium-Launcher-*-windows-x64.msi</code>.
+        </li>
+        <li>
+          Signed binaries enforce consistent Windows PE metadata
+          (<code>ProductName = "Aetherium Launcher"</code> and matching
+          <code>ProductVersion</code> across each release).
+        </li>
+        <li>Third-party or upstream binaries are not re-signed with the project's certificate.</li>
+        <li>
+          Aetherium Launcher is licensed under the
+          <a href="https://github.com/anhpt-udu-ptit/AetheriumLauncher/blob/main/LICENSE">MIT License</a>
+          and contains no malware, adware, potentially unwanted programs (PUPs), or closed-source
+          proprietary components.
+        </li>
+      </ul>
+
+      <h2>Privacy policy</h2>
+      <p>
+        This program will not transfer any information to other networked systems unless
+        specifically requested by the user or the person installing or operating it.
+      </p>
+      <p>See the full privacy policy at <a href="privacy.html">privacy.html</a>.</p>
+
+      <h2>Security and abuse reporting</h2>
+      <ul>
+        <li>
+          For security vulnerabilities and download verification instructions, see
+          <a href="https://github.com/anhpt-udu-ptit/AetheriumLauncher/blob/main/SECURITY.md">SECURITY.md</a>.
+        </li>
+        <li>
+          To report a violation of the SignPath Foundation Code of Conduct in any file signed with
+          a SignPath Foundation certificate, contact
+          <a href="mailto:support@signpath.io">support@signpath.io</a> with concise details and
+          evidence.
+        </li>
+      </ul>
+    </main>
+
+    <footer>
+      <div class="container footer-inner">
+        <span>© 2026 Phạm Tuấn Anh · Aetherium Launcher (MIT License)</span>
+        <div class="footer-links">
+          <a href="index.html">Homepage</a>
+          <a href="privacy.html">Privacy policy</a>
+          <a href="https://github.com/anhpt-udu-ptit/AetheriumLauncher">GitHub</a>
+        </div>
+      </div>
+    </footer>
+  </body>
+</html>

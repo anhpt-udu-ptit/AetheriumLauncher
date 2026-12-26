@@ -82,6 +82,12 @@ jobs:
             throw "Missing Tauri release build artifacts"
           }
 
+          $vi = (Get-Item $binSrc).VersionInfo
+          Write-Host "PE Metadata: ProductName='$($vi.ProductName)' ProductVersion='$($vi.ProductVersion)' FileVersion='$($vi.FileVersion)'"
+          if ($vi.ProductName -ne "Aetherium Launcher") {
+            throw "Unexpected ProductName '$($vi.ProductName)'; expected 'Aetherium Launcher' for SignPath compliance"
+          }
+
           Copy-Item $binSrc (Join-Path $unsigned "mc-launcher.exe") -Force
           Copy-Item $exeSrc.FullName (Join-Path $unsigned "Aetherium-Launcher-$tag-windows-x64-setup.exe") -Force
           Copy-Item $msiSrc.FullName (Join-Path $unsigned "Aetherium-Launcher-$tag-windows-x64.msi") -Force
@@ -209,9 +215,33 @@ jobs:
             (Join-Path $stage "Aetherium-Launcher-$tag-windows-x64-portable.zip"),
             (Join-Path $stage "SHA256SUMS.txt")
           )
+          $policyFooter = @"
+
+---
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- **Homepage**: https://anhpt-udu-ptit.github.io/AetheriumLauncher/
+- **Code signing policy**: https://github.com/anhpt-udu-ptit/AetheriumLauncher/blob/main/CODE_SIGNING_POLICY.md
+- **Privacy policy**: https://github.com/anhpt-udu-ptit/AetheriumLauncher/blob/main/PRIVACY.md
+- **Verify download (PowerShell)**:
+  ```powershell
+  Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-$tag-windows-x64-setup.exe
+  Get-AuthenticodeSignature .\Aetherium-Launcher-$tag-windows-x64-setup.exe | Format-List Status, SignerCertificate
+  ```
+"@
+          $notesFile = Join-Path $stage "release-notes.md"
           $exists = gh release view $tag 2>$null
           if ($LASTEXITCODE -eq 0) {
             gh release upload $tag @files --clobber
+            $existingNotes = gh release view $tag --json body -q .body
+            if ($existingNotes -notmatch "Code signing policy") {
+              ($existingNotes + $policyFooter) | Set-Content -Path $notesFile -Encoding UTF8
+              gh release edit $tag --notes-file $notesFile
+            }
           } else {
-            gh release create $tag @files --title "Aetherium Launcher $tag" --generate-notes
+            $policyFooter.TrimStart() | Set-Content -Path $notesFile -Encoding UTF8
+            gh release create $tag @files --title "Aetherium Launcher $tag" --generate-notes --notes-file $notesFile
           }

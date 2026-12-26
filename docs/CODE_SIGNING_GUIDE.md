@@ -51,23 +51,42 @@ SignPath là chương trình phi lợi nhuận của SignPath Foundation tài tr
 - Có license mã nguồn mở (MIT, Apache 2.0, GPL,...).
 
 **Các bước đăng ký & kích hoạt (đã tích hợp sẵn trong `.github/workflows/release.yml`):**
-1. Truy cập [https://signpath.org](https://signpath.org), đăng ký tài khoản SignPath Foundation và gửi repository public `anhpt-udu-ptit/AetheriumLauncher` (đã có `LICENSE` MIT và mục **Code Signing Policy** trong `README.md`).
-2. Sau khi được duyệt (1–3 ngày làm việc), cài **SignPath GitHub App** cho repo và tạo:
+1. Đảm bảo đã bật **GitHub Pages** (Settings → Pages → Source: **GitHub Actions**) và push các thay đổi để homepage có hiệu lực tại `https://anhpt-udu-ptit.github.io/AetheriumLauncher/`.
+2. Bật **MFA (2FA)** cho tài khoản GitHub và tài khoản SignPath của toàn bộ maintainer/approver (bắt buộc theo SignPath Terms).
+3. Truy cập [https://signpath.org/apply](https://signpath.org/apply) để nộp đơn đăng ký với các thông tin chuẩn của dự án:
+   - **Repository**: `https://github.com/anhpt-udu-ptit/AetheriumLauncher`
+   - **Homepage**: `https://anhpt-udu-ptit.github.io/AetheriumLauncher/`
+   - **Code signing policy**: `https://anhpt-udu-ptit.github.io/AetheriumLauncher/code-signing-policy.html` (hoặc `CODE_SIGNING_POLICY.md` trong repo)
+   - **Privacy policy**: `https://anhpt-udu-ptit.github.io/AetheriumLauncher/privacy.html` (hoặc `PRIVACY.md` trong repo)
+   - **License**: MIT (`LICENSE`)
+4. Sau khi được duyệt (1–3 ngày làm việc), cài **SignPath GitHub App** cho repo và tạo:
    - Project slug: `aetherium-launcher`
-   - Signing policy slug: `release-signing`
-   - Artifact configuration (XML mẫu bên dưới) để ký cả `*.exe` và `*.msi` bên trong gói artifact ZIP do `actions/upload-artifact@v4` tạo ra.
-3. Vào **GitHub Repo → Settings → Secrets and variables → Actions** và thêm:
+   - Signing policy slug: `release-signing` (để chế độ **Manual approval** bắt buộc trước mỗi bản release)
+   - Artifact configuration: dán nội dung từ [`docs/signpath-artifact-configuration.xml`](signpath-artifact-configuration.xml) để ký `mc-launcher.exe`, `*-setup.exe` và `*.msi` (đã ràng buộc `ProductName = "Aetherium Launcher"`).
+5. Vào **GitHub Repo → Settings → Secrets and variables → Actions** và thêm:
    - **Secrets**: `SIGNPATH_API_TOKEN`, `SIGNPATH_ORGANIZATION_ID` (tuyệt đối không dán token vào chat hoặc commit lên Git).
    - **Variables (tùy chọn)**: `SIGNPATH_PROJECT_SLUG`, `SIGNPATH_SIGNING_POLICY_SLUG`, `SIGNPATH_ARTIFACT_CONFIG_SLUG` nếu bạn đặt slug khác mặc định.
-4. Vào tab **Actions → Release Windows → Run workflow**, nhập `tag` (ví dụ `v0.9.6`) — workflow sẽ build trên runner của GitHub, gửi artifact sang `signpath/github-action-submit-signing-request@v3`, kiểm tra chữ ký bằng `Get-AuthenticodeSignature` và ghi đè file đã ký lên GitHub Release.
+6. Vào tab **Actions → Release Windows → Run workflow**, nhập `tag` (ví dụ `v0.9.8`) — workflow sẽ kiểm tra PE metadata (`ProductName`), gửi artifact sang `signpath/github-action-submit-signing-request@v3`, chờ Approver duyệt thủ công, kiểm tra chữ ký bằng `Get-AuthenticodeSignature` và phát hành kèm mục **Code signing policy** trên trang Release.
 
-**Mẫu Artifact Configuration XML trên SignPath:**
+**Mẫu Artifact Configuration XML trên SignPath** (file đầy đủ: [`docs/signpath-artifact-configuration.xml`](signpath-artifact-configuration.xml)):
 ```xml
 <artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
   <zip-file>
-    <pe-file path="mc-launcher.exe" />
-    <pe-file path="*-setup.exe" />
-    <msi-file path="*.msi" />
+    <pe-file path="mc-launcher.exe">
+      <metadata>
+        <product-name>Aetherium Launcher</product-name>
+      </metadata>
+    </pe-file>
+    <pe-file path="*-setup.exe">
+      <metadata>
+        <product-name>Aetherium Launcher</product-name>
+      </metadata>
+    </pe-file>
+    <msi-file path="*.msi">
+      <metadata>
+        <product-name>Aetherium Launcher</product-name>
+      </metadata>
+    </msi-file>
   </zip-file>
 </artifact-configuration>
 ```
