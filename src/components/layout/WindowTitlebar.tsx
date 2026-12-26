@@ -3,24 +3,30 @@ import {
   ArrowUpCircle,
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Copy,
+  ExternalLink,
   Layers,
+  Link2,
+  Loader2,
   LogOut,
   Menu,
   Minus,
   Moon,
+  PlusCircle,
   Search,
   Settings,
   Square,
   Sun,
   Terminal,
   User,
+  Users,
   X,
 } from 'lucide-react';
 import { isTauriRuntime, tauriClient } from '../../services/tauriClient';
 import { useLauncherStore } from '../../store/useLauncherStore';
-import type { NavTabId } from '../../types';
+import type { DeviceCodeResponse, NavTabId } from '../../types';
 import { AetheriumLogo } from '../common/AetheriumLogo';
 import { CommandPaletteModal } from './CommandPaletteModal';
 
@@ -87,11 +93,20 @@ export const WindowTitlebar: React.FC = () => {
   const activeAccountId = useLauncherStore((s) => s.activeAccountId);
   const setActiveAccount = useLauncherStore((s) => s.setActiveAccount);
   const removeAccount = useLauncherStore((s) => s.removeAccount);
+  const loginMicrosoftPopup = useLauncherStore((s) => s.loginMicrosoftPopup);
+  const startMicrosoftLogin = useLauncherStore((s) => s.startMicrosoftLogin);
+  const pollMicrosoftLogin = useLauncherStore((s) => s.pollMicrosoftLogin);
   const updateInfo = useLauncherStore((s) => s.updateInfo);
   const setUpdateModalOpen = useLauncherStore((s) => s.setUpdateModalOpen);
 
   const [isMaximized, setIsMaximized] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const [addingPopup, setAddingPopup] = useState(false);
+  const [deviceModalData, setDeviceModalData] = useState<DeviceCodeResponse | null>(null);
+  const [devicePolling, setDevicePolling] = useState(false);
+  const [deviceError, setDeviceError] = useState<string | null>(null);
+  const [deviceCopied, setDeviceCopied] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -139,13 +154,17 @@ export const WindowTitlebar: React.FC = () => {
   }, [accountMenuOpen]);
 
   useEffect(() => {
-    if (!accountMenuOpen) return;
+    if (!accountMenuOpen) {
+      setSwitcherOpen(false);
+      return;
+    }
     const onClickOutside = (e: MouseEvent) => {
       if (
         accountMenuRef.current &&
         !accountMenuRef.current.contains(e.target as Node)
       ) {
         setAccountMenuOpen(false);
+        setSwitcherOpen(false);
       }
     };
     document.addEventListener('mousedown', onClickOutside);
@@ -366,49 +385,153 @@ export const WindowTitlebar: React.FC = () => {
                 </div>
               </div>
 
-              {/* Quick Switch Accounts */}
-              {accounts.length > 1 && (
-                <div
-                  className="mb-1 pb-1"
-                  style={{ borderBottom: '1px solid var(--ui-border-color)' }}
+              {/* Quick Switch Accounts Trigger + Left Flyout (Lunar Client style) */}
+              <div className="relative flex flex-col gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => setSwitcherOpen((v) => !v)}
+                  onMouseEnter={() => setSwitcherOpen(true)}
+                  className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors hover:bg-[var(--ui-bg-hover)]"
+                  style={{
+                    background: switcherOpen ? 'var(--ui-bg-hover)' : undefined,
+                    color: 'var(--ui-text-primary)',
+                  }}
                 >
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <Users className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-text-muted)' }} />
+                    <span>{language === 'vi' ? 'Chuyển tài khoản' : 'Switch account'}</span>
+                  </span>
+                  <ChevronLeft className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-text-muted)' }} />
+                </button>
+
+                {switcherOpen && (
                   <div
-                    className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider"
-                    style={{ color: 'var(--ui-text-muted)' }}
+                    className="absolute right-[calc(100%+8px)] top-0 z-50 w-64 rounded-xl p-1.5 shadow-2xl"
+                    style={{
+                      background: 'var(--ui-bg-surface)',
+                      border: '1px solid var(--ui-border-strong)',
+                    }}
                   >
-                    {language === 'vi' ? 'Chuyển tài khoản' : 'Switch Account'}
-                  </div>
-                  {accounts.map((acc) => {
-                    const isCur = acc.id === activeAccount?.id;
-                    return (
+                    <div
+                      className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider"
+                      style={{ color: 'var(--ui-text-muted)' }}
+                    >
+                      {language === 'vi'
+                        ? `Tài khoản (${accounts.length})`
+                        : `Accounts (${accounts.length})`}
+                    </div>
+
+                    <div className="flex flex-col gap-0.5 max-h-48 overflow-y-auto">
+                      {accounts.map((acc) => {
+                        const isCur = acc.id === activeAccount?.id;
+                        return (
+                          <div
+                            key={acc.id}
+                            className="group flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 transition-colors hover:bg-[var(--ui-bg-hover)]"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setActiveAccount(acc.id);
+                                setSwitcherOpen(false);
+                                setAccountMenuOpen(false);
+                              }}
+                              className="flex flex-1 items-center gap-2 min-w-0 text-left text-xs font-semibold"
+                              style={{ color: 'var(--ui-text-primary)' }}
+                            >
+                              <PlayerHeadAvatar username={acc.username} size={22} />
+                              <span className="truncate">{acc.username}</span>
+                            </button>
+
+                            <div className="flex items-center gap-1 shrink-0">
+                              {isCur && (
+                                <span
+                                  className="h-2 w-2 rounded-full"
+                                  style={{ background: 'var(--ui-success)' }}
+                                />
+                              )}
+                              {accounts.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    removeAccount(acc.id);
+                                  }}
+                                  title={language === 'vi' ? 'Gỡ tài khoản' : 'Remove account'}
+                                  aria-label={`Remove ${acc.username}`}
+                                  className="opacity-0 group-hover:opacity-100 inline-flex h-5 w-5 items-center justify-center rounded hover:bg-red-500/20 text-red-400 transition-opacity"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div
+                      className="mt-1 pt-1 flex flex-col gap-0.5"
+                      style={{ borderTop: '1px solid var(--ui-border-color)' }}
+                    >
                       <button
-                        key={acc.id}
                         type="button"
-                        onClick={() => {
-                          setActiveAccount(acc.id);
+                        disabled={addingPopup}
+                        onClick={async () => {
+                          setAddingPopup(true);
+                          setSwitcherOpen(false);
                           setAccountMenuOpen(false);
+                          try {
+                            await loginMicrosoftPopup();
+                          } catch {
+                            // user closed popup or cancelled
+                          } finally {
+                            setAddingPopup(false);
+                          }
                         }}
-                        className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs transition-colors hover:bg-[var(--ui-bg-hover)]"
+                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors hover:bg-[var(--ui-bg-hover)] disabled:opacity-50"
                         style={{ color: 'var(--ui-text-primary)' }}
                       >
-                        <span className="flex items-center gap-2 min-w-0">
-                          <PlayerHeadAvatar username={acc.username} size={18} />
-                          <span className="truncate">{acc.username}</span>
-                        </span>
-                        {isCur && (
-                          <Check
-                            className="h-3.5 w-3.5 shrink-0"
-                            style={{ color: 'var(--ui-success)' }}
-                          />
+                        {addingPopup ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                        ) : (
+                          <PlusCircle className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-text-muted)' }} />
                         )}
+                        <span>{language === 'vi' ? 'Thêm tài khoản' : 'Add account'}</span>
                       </button>
-                    );
-                  })}
-                </div>
-              )}
 
-              {/* Quick Navigation Links */}
-              <div className="flex flex-col gap-0.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setSwitcherOpen(false);
+                          setAccountMenuOpen(false);
+                          setDeviceError(null);
+                          try {
+                            const data = await startMicrosoftLogin();
+                            setDeviceModalData(data);
+                            tauriClient.openExternalUrl(data.verification_uri).catch(() => {});
+                            setDevicePolling(true);
+                            await pollMicrosoftLogin(data.device_code);
+                            setDeviceModalData(null);
+                          } catch (err) {
+                            setDeviceError(err instanceof Error ? err.message : String(err));
+                          } finally {
+                            setDevicePolling(false);
+                          }
+                        }}
+                        className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors hover:bg-[var(--ui-bg-hover)]"
+                        style={{ color: 'var(--ui-text-secondary)' }}
+                      >
+                        <Link2 className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-text-muted)' }} />
+                        <span>
+                          {language === 'vi' ? 'Thêm tài khoản (bằng mã)' : 'Add account (code)'}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Quick Navigation Links */}
                 <button
                   type="button"
                   onClick={() => {
@@ -540,6 +663,79 @@ export const WindowTitlebar: React.FC = () => {
         open={paletteOpen}
         onClose={() => setPaletteOpen(false)}
       />
+
+      {deviceModalData && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          data-no-drag
+        >
+          <div
+            className="w-full max-w-[380px] rounded-2xl p-5 shadow-2xl flex flex-col gap-3"
+            style={{
+              background: 'var(--ui-bg-surface)',
+              border: '1px solid var(--ui-border-strong)',
+            }}
+          >
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-bold" style={{ color: 'var(--ui-text-primary)' }}>
+                {language === 'vi' ? 'Thêm tài khoản Microsoft' : 'Add Microsoft Account'}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeviceModalData(null);
+                  setDeviceError(null);
+                }}
+                className="opacity-70 hover:opacity-100"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex items-center gap-2">
+              <div
+                className="flex-1 rounded-lg px-3 py-2 text-center font-mono-tech text-lg font-extrabold tracking-[0.2em] select-text"
+                style={{ background: 'var(--ui-bg-elevated)', color: 'var(--ui-accent)' }}
+              >
+                {deviceModalData.user_code}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(deviceModalData.user_code).catch(() => {});
+                  setDeviceCopied(true);
+                  setTimeout(() => setDeviceCopied(false), 1600);
+                }}
+                className="h-11 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1"
+                style={{ background: 'var(--ui-bg-elevated)', color: 'var(--ui-text-primary)' }}
+              >
+                {deviceCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                <span>{deviceCopied ? 'OK' : language === 'vi' ? 'Chép' : 'Copy'}</span>
+              </button>
+            </div>
+            {deviceError && (
+              <div className="text-xs text-red-400">{deviceError}</div>
+            )}
+            <div className="flex items-center justify-between text-xs" style={{ color: 'var(--ui-text-secondary)' }}>
+              <span className="inline-flex items-center gap-1.5">
+                {devicePolling && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                <span>{language === 'vi' ? 'Đang chờ xác nhận...' : 'Waiting for confirmation...'}</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => tauriClient.openExternalUrl(deviceModalData.verification_uri)}
+                className="inline-flex items-center gap-1 font-semibold hover:underline"
+                style={{ color: 'var(--ui-accent)' }}
+              >
+                <ExternalLink className="h-3 w-3" />
+                <span>{language === 'vi' ? 'Mở lại' : 'Open'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 };

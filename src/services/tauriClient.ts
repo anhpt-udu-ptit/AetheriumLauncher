@@ -2525,11 +2525,13 @@ export async function getPlayerActivity(): Promise<PlayActivitySummary> {
 export async function getPlayerServerStats(
   username: string,
   uuid?: string | null,
+  forceRefresh = false,
 ): Promise<PlayerServerStatsReport> {
   if (isTauriRuntime()) {
     return invoke<PlayerServerStatsReport>('get_player_server_stats', {
       username,
       uuid: uuid ?? null,
+      forceRefresh,
     });
   }
   return {
@@ -2538,13 +2540,14 @@ export async function getPlayerServerStats(
     fetched_at: new Date().toISOString(),
     servers: [
       {
-        server_id: 'capes',
-        server_name: 'Capes & Badges',
+        server_id: 'hypixel',
+        server_name: 'Hypixel',
         status: 'found',
-        rank: '1 cape',
+        rank: 'MVP+',
         rank_color: '#38BDF8',
         metrics: [
-          { label: 'Sources', value: 'Minecraft' },
+          { label: 'Level', value: '124' },
+          { label: 'BedWars', value: '412' },
         ],
       },
       {

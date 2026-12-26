@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v0.9.3)'
+        description: 'Release tag (e.g. v0.9.4)'
         required: false
         type: string
 
@@ -51,8 +51,11 @@ jobs:
       - name: Build Tauri Windows release installers
         run: npx tauri build
 
-      - name: Stage release artifacts and SHA256SUMS
-        id: stage
+      - name: Prepare unsigned release artifacts
+        id: prep
+        env:
+          SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+          SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
         run: |
           $tag = "${{ github.event.inputs.tag }}"
           if ([string]::IsNullOrWhiteSpace($tag)) {
@@ -63,10 +66,12 @@ jobs:
             $tag = "v$($pkg.version)"
           }
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          $hasSignpath = (-not [string]::IsNullOrWhiteSpace($env:SIGNPATH_API_TOKEN)) -and (-not [string]::IsNullOrWhiteSpace($env:SIGNPATH_ORGANIZATION_ID))
+          "has_signpath=$($hasSignpath.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
-          $stage = Join-Path $env:RUNNER_TEMP "release-stage"
-          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
-          New-Item -ItemType Directory -Path $stage | Out-Null
+          $unsigned = Join-Path $env:RUNNER_TEMP "unsigned-stage"
+          if (Test-Path $unsigned) { Remove-Item $unsigned -Recurse -Force }
+          New-Item -ItemType Directory -Path $unsigned | Out-Null
 
           $target = "src-tauri/target/release"
           $exeSrc = Get-ChildItem -Path "$target/bundle/nsis" -Filter "*.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
@@ -77,30 +82,77 @@ jobs:
             throw "Missing Tauri release build artifacts"
           }
 
+          Copy-Item $binSrc (Join-Path $unsigned "mc-launcher.exe") -Force
+          Copy-Item $exeSrc.FullName (Join-Path $unsigned "Aetherium-Launcher-$tag-windows-x64-setup.exe") -Force
+          Copy-Item $msiSrc.FullName (Join-Path $unsigned "Aetherium-Launcher-$tag-windows-x64.msi") -Force
+          Get-ChildItem $unsigned | Format-Table Name, Length
+
+      - name: Upload unsigned artifact (required for SignPath provenance)
+        id: upload-unsigned
+        uses: actions/upload-artifact@v4
+        with:
+          name: aetherium-unsigned-${{ steps.prep.outputs.tag }}
+          path: ${{ runner.temp }}/unsigned-stage/*
+
+      - name: Sign artifacts with SignPath.io (Free OSS)
+        id: signpath
+        if: ${{ steps.prep.outputs.has_signpath == 'true' }}
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: 'aetherium-launcher'
+          signing-policy-slug: 'release-signing'
+          github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: ${{ runner.temp }}/signed-stage
+
+      - name: Stage final artifacts and SHA256SUMS
+        run: |
+          $tag = "${{ steps.prep.outputs.tag }}"
+          $unsigned = Join-Path $env:RUNNER_TEMP "unsigned-stage"
+          $signed = Join-Path $env:RUNNER_TEMP "signed-stage"
+          $stage = Join-Path $env:RUNNER_TEMP "release-stage"
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          New-Item -ItemType Directory -Path $stage | Out-Null
+
+          $srcDir = if ((Test-Path $signed) -and ((Get-ChildItem $signed -File).Count -gt 0)) {
+            Write-Host "Using SignPath-signed artifacts from $signed"
+            $signed
+          } else {
+            Write-Host "Using unsigned/fallback artifacts from $unsigned"
+            $unsigned
+          }
+
+          $binFile = Join-Path $srcDir "mc-launcher.exe"
+          $exeFile = Join-Path $srcDir "Aetherium-Launcher-$tag-windows-x64-setup.exe"
+          $msiFile = Join-Path $srcDir "Aetherium-Launcher-$tag-windows-x64.msi"
+
           $exeOut = Join-Path $stage "Aetherium-Launcher-$tag-windows-x64-setup.exe"
           $msiOut = Join-Path $stage "Aetherium-Launcher-$tag-windows-x64.msi"
           $zipOut = Join-Path $stage "Aetherium-Launcher-$tag-windows-x64-portable.zip"
           $sumOut = Join-Path $stage "SHA256SUMS.txt"
 
-          Copy-Item $exeSrc.FullName $exeOut -Force
-          Copy-Item $msiSrc.FullName $msiOut -Force
+          Copy-Item $exeFile $exeOut -Force
+          Copy-Item $msiFile $msiOut -Force
+          $binForZip = Join-Path $stage "mc-launcher.exe"
+          Copy-Item $binFile $binForZip -Force
 
-          # Optional Authenticode signing (set SIGN_PFX_BASE64 & SIGN_PFX_PASSWORD secrets to enable)
-          if ($env:SIGN_PFX_BASE64 -and $env:SIGN_PFX_PASSWORD) {
+          # Fallback PFX signing when SignPath secrets are not configured yet
+          if ($srcDir -eq $unsigned -and $env:SIGN_PFX_BASE64 -and $env:SIGN_PFX_PASSWORD) {
             $pfxPath = Join-Path $env:RUNNER_TEMP "codesign.pfx"
             [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
             $signtool = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
             if ($signtool) {
-              foreach ($f in @($binSrc, $exeOut, $msiOut)) {
+              foreach ($f in @($binForZip, $exeOut, $msiOut)) {
                 & $signtool.FullName sign /f $pfxPath /p $env:SIGN_PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $f
               }
-            } else {
-              Write-Warning "signtool.exe not found; skipping signing"
             }
             Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
           }
 
-          Compress-Archive -Path $binSrc -DestinationPath $zipOut -Force
+          Compress-Archive -Path $binForZip -DestinationPath $zipOut -Force
+          Remove-Item $binForZip -Force
 
           $lines = foreach ($f in @($exeOut, $msiOut, $zipOut)) {
             $h = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLower()
@@ -116,7 +168,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "${{ steps.stage.outputs.tag }}"
+          $tag = "${{ steps.prep.outputs.tag }}"
           $stage = Join-Path $env:RUNNER_TEMP "release-stage"
           $files = @(
             (Join-Path $stage "Aetherium-Launcher-$tag-windows-x64-setup.exe"),

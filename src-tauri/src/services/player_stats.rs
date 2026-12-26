@@ -1,5 +1,6 @@
-use std::collections::BTreeSet;
-use std::time::Duration;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
 
 use chrono::{Datelike, Duration as ChronoDuration, NaiveDate, Utc, Weekday};
 use serde::{Deserialize, Serialize};
@@ -307,54 +308,173 @@ pub fn parse_2b2t_stats(val: &Value) -> ServerStatCard {
     }
 }
 
-pub fn parse_capes_dev_stats(val: &Value) -> ServerStatCard {
-    let known = [
-        ("minecraft", "Minecraft"),
-        ("optifine", "OptiFine"),
-        ("labymod", "LabyMod"),
-        ("5zig", "5zig"),
-        ("wynntils", "Wynntils"),
-        ("minecraftcapes", "MCCapes"),
-    ];
-    let mut found_sources = Vec::new();
-    for (key, label) in known {
-        if val
-            .get(key)
-            .and_then(|v| v.get("exists"))
-            .and_then(|v| v.as_bool())
-            .unwrap_or(false)
-        {
-            found_sources.push(label);
+fn extract_between<'a>(haystack: &'a str, start_marker: &str, end_marker: &str) -> Option<&'a str> {
+    let start = haystack.find(start_marker)? + start_marker.len();
+    let rest = &haystack[start..];
+    let end = rest.find(end_marker)?;
+    Some(&rest[..end])
+}
+
+fn strip_html_tags(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut in_tag = false;
+    for ch in raw.chars() {
+        match ch {
+            '<' => {
+                in_tag = true;
+                out.push(' ');
+            }
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn extract_table_stat(html: &str, section_marker: &str, stat_name: &str) -> Option<String> {
+    let sec_start = html.find(section_marker)?;
+    let section = &html[sec_start..html.len().min(sec_start + 8000)];
+    let needle = format!(">{}</td>", stat_name);
+    let label_pos = section.find(&needle)?;
+    let after = &section[label_pos + needle.len()..];
+    let val_start = after.find("<td class=\"statValue\">")? + "<td class=\"statValue\">".len();
+    let val_raw = after[val_start..].split("</td>").next()?;
+    let cleaned = strip_html_tags(val_raw);
+    if cleaned.is_empty() {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
+fn extract_dt_dd(html: &str, key_name: &str) -> Option<String> {
+    let needle = format!(">{}</dt>", key_name);
+    let pos = html.find(&needle)?;
+    let after = &html[pos + needle.len()..];
+    let dd_start = after.find("<dd")?;
+    let dd_content_start = after[dd_start..].find('>')? + dd_start + 1;
+    let dd_end = after[dd_content_start..].find("</dd>")? + dd_content_start;
+    let cleaned = strip_html_tags(&after[dd_content_start..dd_end]);
+    if cleaned.is_empty() || cleaned == "-" {
+        None
+    } else {
+        Some(cleaned)
+    }
+}
+
+fn rank_color_for_hypixel(rank: &str) -> &'static str {
+    let upper = rank.to_ascii_uppercase();
+    if upper.contains("YOUTUBE") || upper.contains("ADMIN") || upper.contains("OWNER") {
+        "#EF4444"
+    } else if upper.contains("MVP++") || upper.contains("MOD") || upper.contains("GM") {
+        "#F59E0B"
+    } else if upper.contains("MVP") {
+        "#38BDF8"
+    } else if upper.contains("VIP") {
+        "#22C55E"
+    } else if upper.contains("PIG") {
+        "#F472B6"
+    } else {
+        "#94A3B8"
+    }
+}
+
+/// Parses public Hypixel web profile HTML (`https://hypixel.net/player/<name>/`) without requiring an API key.
+pub fn parse_hypixel_web_profile(html: &str) -> ServerStatCard {
+    // Extract rank badges (class="rank-badge ...">Label<)
+    let mut rank: Option<String> = None;
+    let mut scan = html;
+    while let Some(pos) = scan.find("class=\"rank-badge") {
+        let rest = &scan[pos..];
+        if let (Some(gt), Some(lt)) = (rest.find('>'), rest.find("</span>").or_else(|| rest.find('<'))) {
+            let after_gt = &rest[gt + 1..];
+            if let Some(close) = after_gt.find('<') {
+                let candidate = after_gt[..close].trim();
+                let upper = candidate.to_ascii_uppercase();
+                let is_known_rank = matches!(
+                    upper.as_str(),
+                    "VIP" | "VIP+" | "MVP" | "MVP+" | "MVP++" | "YOUTUBER" | "ADMIN" | "OWNER" | "GM" | "PIG+++"
+                );
+                if is_known_rank {
+                    rank = Some(candidate.to_string());
+                    break;
+                } else if rank.is_none() && !candidate.is_empty() && candidate.len() <= 20 && lt > 0 {
+                    rank = Some(candidate.to_string());
+                }
+            }
+        }
+        scan = &rest[16..];
+    }
+
+    let rank_color = rank.as_deref().map(|r| rank_color_for_hypixel(r).to_string());
+
+    let level = extract_between(html, "title=\"Player's Network Level\" style=\"display: none;\">", "</div>")
+        .or_else(|| extract_between(html, "data-xf-init=\"levelChart\"", "</div>").and_then(|s| s.split('>').nth(1)))
+        .map(strip_html_tags)
+        .filter(|s| !s.is_empty() && s.chars().any(|c| c.is_ascii_digit()));
+
+    let bw_wins = extract_table_stat(html, "Bed Wars - Stats", "Wins");
+    let bw_level = extract_table_stat(html, "Bed Wars - Stats", "Level");
+    let sw_wins = extract_table_stat(html, "SkyWars - Stats", "Wins");
+    let karma = extract_dt_dd(html, "Karma");
+    let guild = extract_dt_dd(html, "Guild");
+    let ap = extract_dt_dd(html, "Achievement Points");
+
+    let mut metrics = Vec::new();
+    if let Some(l) = level {
+        metrics.push(ServerStatMetric { label: "Level".to_string(), value: l });
+    }
+    if let Some(bw) = bw_wins.filter(|v| v != "0").or(bw_level.filter(|v| v != "0")) {
+        metrics.push(ServerStatMetric { label: "BedWars".to_string(), value: bw });
+    }
+    if let Some(sw) = sw_wins.filter(|v| v != "0") {
+        metrics.push(ServerStatMetric { label: "SkyWars".to_string(), value: sw });
+    }
+    if metrics.len() < 4 {
+        if let Some(g) = guild {
+            metrics.push(ServerStatMetric { label: "Guild".to_string(), value: g });
+        }
+    }
+    if metrics.len() < 4 {
+        if let Some(k) = karma {
+            metrics.push(ServerStatMetric { label: "Karma".to_string(), value: k });
+        }
+    }
+    if metrics.len() < 4 {
+        if let Some(p) = ap {
+            metrics.push(ServerStatMetric { label: "AP".to_string(), value: p });
         }
     }
 
-    if found_sources.is_empty() {
+    if rank.is_none() && metrics.is_empty() {
         return ServerStatCard {
-            server_id: "capes".to_string(),
-            server_name: "Capes & Badges".to_string(),
+            server_id: "hypixel".to_string(),
+            server_name: "Hypixel".to_string(),
             status: "not_found".to_string(),
             rank: None,
             rank_color: None,
             online: None,
             metrics: Vec::new(),
-            note: Some("Chưa có áo choàng công khai".to_string()),
+            note: Some("Chưa có dữ liệu Hypixel".to_string()),
         };
     }
 
-    let count = found_sources.len();
     ServerStatCard {
-        server_id: "capes".to_string(),
-        server_name: "Capes & Badges".to_string(),
+        server_id: "hypixel".to_string(),
+        server_name: "Hypixel".to_string(),
         status: "found".to_string(),
-        rank: Some(format!("{} cape", count)),
-        rank_color: Some("#38BDF8".to_string()),
+        rank,
+        rank_color,
         online: None,
-        metrics: vec![ServerStatMetric {
-            label: "Sources".to_string(),
-            value: found_sources.join(", "),
-        }],
+        metrics,
         note: None,
     }
+}
+
+fn stats_cache() -> &'static Mutex<HashMap<String, (Instant, PlayerServerStatsReport)>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, (Instant, PlayerServerStatsReport)>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn format_dashed_uuid(raw: &str) -> Option<String> {
@@ -556,37 +676,61 @@ async fn fetch_2b2t(uuid_dashed: Option<&str>) -> ServerStatCard {
     }
 }
 
-async fn fetch_capes_dev(username: &str) -> ServerStatCard {
-    let url = format!("https://api.capes.dev/load/{}", username);
+async fn fetch_hypixel_web(username: &str) -> ServerStatCard {
+    let url = format!("https://hypixel.net/player/{}/", username);
     let resp = shared_http_client()
         .get(&url)
-        .header("User-Agent", "AetheriumLauncher/0.9.2")
-        .timeout(Duration::from_secs(7))
+        .header(
+            "User-Agent",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+        )
+        .header("Accept", "text/html,application/xhtml+xml")
+        .timeout(Duration::from_secs(8))
         .send()
         .await;
     match resp {
-        Ok(r) if r.status().is_success() => match r.json::<Value>().await {
-            Ok(val) => parse_capes_dev_stats(&val),
+        Ok(r) if r.status().is_success() => match r.text().await {
+            Ok(html) => parse_hypixel_web_profile(&html),
             Err(_) => ServerStatCard {
-                server_id: "capes".to_string(),
-                server_name: "Capes & Badges".to_string(),
+                server_id: "hypixel".to_string(),
+                server_name: "Hypixel".to_string(),
                 status: "error".to_string(),
                 rank: None,
                 rank_color: None,
                 online: None,
                 metrics: Vec::new(),
-                note: Some("Lỗi đọc dữ liệu".to_string()),
+                note: Some("Lỗi đọc trang Hypixel".to_string()),
             },
         },
-        _ => ServerStatCard {
-            server_id: "capes".to_string(),
-            server_name: "Capes & Badges".to_string(),
+        Ok(r) if r.status().as_u16() == 404 => ServerStatCard {
+            server_id: "hypixel".to_string(),
+            server_name: "Hypixel".to_string(),
             status: "not_found".to_string(),
             rank: None,
             rank_color: None,
             online: None,
             metrics: Vec::new(),
-            note: Some("Chưa có dữ liệu".to_string()),
+            note: Some("Chưa từng vào máy chủ".to_string()),
+        },
+        Ok(r) if r.status().as_u16() == 429 => ServerStatCard {
+            server_id: "hypixel".to_string(),
+            server_name: "Hypixel".to_string(),
+            status: "error".to_string(),
+            rank: None,
+            rank_color: None,
+            online: None,
+            metrics: Vec::new(),
+            note: Some("Tạm giới hạn tốc độ, thử lại sau".to_string()),
+        },
+        _ => ServerStatCard {
+            server_id: "hypixel".to_string(),
+            server_name: "Hypixel".to_string(),
+            status: "error".to_string(),
+            rank: None,
+            rank_color: None,
+            online: None,
+            metrics: Vec::new(),
+            note: Some("Không thể kết nối".to_string()),
         },
     }
 }
@@ -594,28 +738,45 @@ async fn fetch_capes_dev(username: &str) -> ServerStatCard {
 pub async fn fetch_player_server_stats(
     username: &str,
     uuid_opt: Option<&str>,
+    force_refresh: bool,
 ) -> AppResult<PlayerServerStatsReport> {
     let clean = username.trim();
     if clean.is_empty() {
         return Err("Username is required".into());
     }
 
+    let cache_key = clean.to_ascii_lowercase();
+    if !force_refresh {
+        if let Some((ts, cached)) = stats_cache().lock().unwrap().get(&cache_key).cloned() {
+            if ts.elapsed() < Duration::from_secs(300) {
+                return Ok(cached);
+            }
+        }
+    }
+
     let (resolved_name, resolved_uuid) = resolve_player_identity(clean, uuid_opt).await;
     let uuid_ref = resolved_uuid.as_deref();
 
-    let (capes, wynncraft, minehut, anarchy) = tokio::join!(
-        fetch_capes_dev(&resolved_name),
+    let (hypixel, wynncraft, minehut, anarchy) = tokio::join!(
+        fetch_hypixel_web(&resolved_name),
         fetch_wynncraft(&resolved_name),
         fetch_minehut(uuid_ref),
         fetch_2b2t(uuid_ref),
     );
 
-    Ok(PlayerServerStatsReport {
+    let report = PlayerServerStatsReport {
         username: resolved_name,
         uuid: resolved_uuid,
         fetched_at: Utc::now().to_rfc3339(),
-        servers: vec![capes, wynncraft, minehut, anarchy],
-    })
+        servers: vec![hypixel, wynncraft, minehut, anarchy],
+    };
+
+    stats_cache()
+        .lock()
+        .unwrap()
+        .insert(cache_key, (Instant::now(), report.clone()));
+
+    Ok(report)
 }
 
 #[cfg(test)]
@@ -681,15 +842,22 @@ mod tests {
         assert_eq!(t_card.status, "found");
         assert_eq!(t_card.rank.as_deref(), Some("Priority"));
 
-        let capes = serde_json::json!({
-            "minecraft": { "exists": true },
-            "optifine": { "exists": true },
-            "labymod": { "exists": false }
-        });
-        let c_card = parse_capes_dev_stats(&capes);
-        assert_eq!(c_card.status, "found");
-        assert_eq!(c_card.rank.as_deref(), Some("2 cape"));
-        assert!(c_card.metrics.iter().any(|m| m.label == "Sources" && m.value == "Minecraft, OptiFine"));
-        assert_eq!(parse_capes_dev_stats(&serde_json::json!({})).status, "not_found");
+        let hyp_html = r#"
+            <span class="rank-badge rank-badge-youtuber">YouTuber</span>
+            <div class="level" title="Player's Network Level" style="display: none;">296</div>
+            <dt>Karma</dt><dd>151,277,505</dd>
+            <dt>Guild</dt><dd>technoclan</dd>
+            <h3>Bed Wars - Stats</h3><table class="generalStats"><tr><td class="statName">Wins</td><td class="statValue">1,842</td></tr></table>
+            <h3>SkyWars - Stats</h3><table class="generalStats"><tr><td class="statName">Wins</td><td class="statValue">7,398</td></tr></table>
+        "#;
+        let h_card = parse_hypixel_web_profile(hyp_html);
+        assert_eq!(h_card.status, "found");
+        assert_eq!(h_card.rank.as_deref(), Some("YouTuber"));
+        assert_eq!(h_card.rank_color.as_deref(), Some("#EF4444"));
+        assert!(h_card.metrics.iter().any(|m| m.label == "Level" && m.value == "296"));
+        assert!(h_card.metrics.iter().any(|m| m.label == "BedWars" && m.value == "1,842"));
+        assert!(h_card.metrics.iter().any(|m| m.label == "SkyWars" && m.value == "7,398"));
+        assert!(h_card.metrics.iter().any(|m| m.label == "Guild" && m.value == "technoclan"));
+        assert_eq!(parse_hypixel_web_profile("<html><body>empty</body></html>").status, "not_found");
     }
 }

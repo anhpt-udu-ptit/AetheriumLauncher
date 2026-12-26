@@ -108,12 +108,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   }, [refreshActivity, instances.length, settings.total_sessions, runningPid]);
 
   const fetchStatsFor = useCallback(
-    async (username: string, uuid?: string | null) => {
+    async (username: string, uuid?: string | null, forceRefresh = false) => {
       const clean = username.trim();
       if (!clean) return;
       setLoadingStats(true);
       try {
-        const report = await tauriClient.getPlayerServerStats(clean, uuid);
+        const report = await tauriClient.getPlayerServerStats(clean, uuid, forceRefresh);
         setStatsReport(report);
       } catch {
         // leave previous report intact on transient errors
@@ -819,7 +819,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                fetchStatsFor(statsQuery);
+                fetchStatsFor(statsQuery, undefined, true);
               }}
               className="flex items-center gap-1.5"
             >
@@ -859,7 +859,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {(statsReport?.servers ?? [
-              { server_id: 'capes', server_name: 'Capes & Badges', status: 'not_found', metrics: [] },
+              { server_id: 'hypixel', server_name: 'Hypixel', status: 'not_found', metrics: [] },
               { server_id: 'wynncraft', server_name: 'Wynncraft', status: 'not_found', metrics: [] },
               { server_id: 'minehut', server_name: 'Minehut', status: 'not_found', metrics: [] },
               { server_id: '2b2t', server_name: '2b2t', status: 'not_found', metrics: [] },

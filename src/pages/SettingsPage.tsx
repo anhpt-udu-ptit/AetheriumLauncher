@@ -1255,7 +1255,7 @@ export const SettingsPage: React.FC = () => {
               {language === 'vi' ? 'Cập nhật Launcher' : 'Launcher Updates'}
             </h3>
             <UiverseBadge tone="neutral">
-              v{updateInfo?.current_version || '0.9.3'}
+              v{updateInfo?.current_version || '0.9.4'}
             </UiverseBadge>
           </div>
           <div className="flex items-center gap-2">
@@ -1454,7 +1454,7 @@ export const SettingsPage: React.FC = () => {
 
         <div className="hidden md:flex flex-col gap-0.5 px-2 pt-3 text-[11px]" style={{ color: 'var(--ui-text-muted)' }}>
           <span className="font-semibold">
-            Aetherium v{updateInfo?.current_version || '0.9.3'}
+            Aetherium v{updateInfo?.current_version || '0.9.4'}
           </span>
           <span>
             {language === 'vi' ? 'Mã nguồn mở • Không quảng cáo' : 'Open source • Zero ads'}

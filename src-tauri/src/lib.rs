@@ -2598,8 +2598,14 @@ async fn get_player_activity(
 async fn get_player_server_stats(
     username: String,
     uuid: Option<String>,
+    force_refresh: Option<bool>,
 ) -> AppResult<services::player_stats::PlayerServerStatsReport> {
-    services::player_stats::fetch_player_server_stats(&username, uuid.as_deref()).await
+    services::player_stats::fetch_player_server_stats(
+        &username,
+        uuid.as_deref(),
+        force_refresh.unwrap_or(false),
+    )
+    .await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

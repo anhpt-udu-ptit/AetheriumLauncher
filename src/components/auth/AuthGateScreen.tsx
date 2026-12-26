@@ -16,6 +16,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { AetheriumLogo } from '../common/AetheriumLogo';
+import mcAuthBanner from '../../assets/mc-auth-banner.jpg';
 import { isTauriRuntime, tauriClient } from '../../services/tauriClient';
 import { useLauncherStore } from '../../store/useLauncherStore';
 import type { DeviceCodeResponse } from '../../types';
@@ -136,83 +137,21 @@ export const AuthGateScreen: React.FC = () => {
       className="relative flex h-screen w-screen overflow-hidden select-none"
       style={{ background: '#0B0D12', color: '#F3F5F8' }}
     >
-      {/* LEFT SHOWCASE ARTWORK (Self-contained voxel landscape, 100% offline) */}
+      {/* LEFT OFFICIAL MINECRAFT KEY ART BANNER (bundled offline) */}
       <div
         data-tauri-drag-region
         onMouseDown={handleDragMouseDown}
-        className="relative hidden lg:flex flex-1 flex-col justify-between overflow-hidden p-10"
-        style={{
-          background:
-            'linear-gradient(165deg, #0D2235 0%, #103A4F 34%, #0E4A3E 68%, #071915 100%)',
-        }}
+        className="relative hidden lg:flex flex-1 flex-col justify-between overflow-hidden p-10 bg-[#0B0D12]"
       >
-        {/* Subtle sky rays & stars */}
+        <img
+          src={mcAuthBanner}
+          alt="Minecraft Java Edition"
+          className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+        />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0"
-          style={{
-            background:
-              'radial-gradient(circle at 22% 18%, rgba(125,211,252,0.28) 0%, transparent 45%), radial-gradient(circle at 76% 68%, rgba(16,185,129,0.34) 0%, transparent 50%)',
-          }}
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/15"
         />
-        {/* Crisp Voxel Horizon Grid */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 opacity-[0.1]"
-          style={{
-            backgroundImage:
-              'linear-gradient(rgba(255,255,255,0.45) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.45) 1px, transparent 1px)',
-            backgroundSize: '40px 40px',
-            maskImage:
-              'radial-gradient(ellipse 85% 75% at 50% 50%, black 20%, transparent 100%)',
-            WebkitMaskImage:
-              'radial-gradient(ellipse 85% 75% at 50% 50%, black 20%, transparent 100%)',
-          }}
-        />
-
-        {/* Decorative floating voxel blocks */}
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0">
-          <div
-            className="absolute top-[16%] left-[12%] h-24 w-24 rounded-2xl rotate-12 opacity-20"
-            style={{
-              background: 'linear-gradient(135deg, #38BDF8, #0284C7)',
-              border: '1px solid rgba(255,255,255,0.35)',
-              boxShadow: '0 20px 60px rgba(56,189,248,0.25)',
-            }}
-          />
-          <div
-            className="absolute top-[42%] right-[14%] h-32 w-32 rounded-3xl -rotate-6 opacity-22"
-            style={{
-              background: 'linear-gradient(135deg, #34D399, #059669)',
-              border: '1px solid rgba(255,255,255,0.3)',
-              boxShadow: '0 24px 80px rgba(16,185,129,0.3)',
-            }}
-          />
-          <div
-            className="absolute bottom-[22%] left-[24%] h-16 w-16 rounded-xl rotate-45 opacity-18"
-            style={{
-              background: 'linear-gradient(135deg, #818CF8, #4F46E5)',
-              border: '1px solid rgba(255,255,255,0.3)',
-            }}
-          />
-          {/* Stylized voxel ground silhouettes */}
-          <div className="absolute inset-x-0 bottom-0 h-44 bg-gradient-to-t from-[#050C0A] via-[#091F19]/80 to-transparent" />
-          <div className="absolute bottom-0 left-0 right-0 flex items-end justify-between px-4 opacity-35">
-            {[72, 112, 88, 140, 96, 68, 124, 84, 152, 108, 76, 132, 92, 64].map((h, i) => (
-              <div
-                key={i}
-                className="flex-1 mx-0.5 rounded-t-sm"
-                style={{
-                  height: `${h}px`,
-                  background:
-                    i % 3 === 0
-                      ? 'linear-gradient(180deg, #10B981 0%, #064E3B 16%, #0B1914 100%)'
-                      : 'linear-gradient(180deg, #0EA5E9 0%, #0C4A6E 14%, #09131C 100%)',
-                }}
-              />
-            ))}
-          </div>
-        </div>
 
         {/* Top-left emblem */}
         <div className="relative z-10 inline-flex items-center gap-2.5 self-start rounded-full px-3.5 py-1.5 text-xs font-semibold backdrop-blur-md"

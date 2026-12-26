@@ -74,3 +74,12 @@ npm run tauri build
 ## Đóng góp và Giấy phép
 
 Mọi đóng góp qua Pull Request đều được hoan nghênh. Dự án được phân phối dưới giấy phép MIT.
+
+## Code Signing Policy (SignPath Foundation)
+
+Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- **Project Roles / Approvers**: Repository maintainer (`anhpt-udu-ptit`).
+- **Build Integrity**: All release installers (`.exe`, `.msi`, `.zip`) are built strictly on GitHub-hosted runners via [`.github/workflows/release.yml`](.github/workflows/release.yml) from public tagged commits.
+- **Privacy Policy**: Aetherium Launcher does not collect, sell, or transmit personal telemetry or user credentials to any third-party server. Authentication uses official Microsoft OAuth2 directly, and all profiles/logs stay locally on the user's machine.
+- **Security**: No ads, PUPs, malware, or closed-source proprietary payloads are included.
