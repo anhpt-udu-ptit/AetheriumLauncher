@@ -3,18 +3,16 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Download,
   ExternalLink,
   Eye,
   Heart,
   Layers,
-  Package,
   Plus,
-  RefreshCw,
   RotateCcw,
   Sparkles,
   X,
 } from 'lucide-react';
+import { AetheriumIcon } from '../components/common/AetheriumIcon';
 import { translate } from '../i18n';
 import { tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
@@ -948,7 +946,7 @@ export const ContentBrowserPage: React.FC = () => {
               color: 'var(--ui-text-secondary)',
             }}
           >
-            <RefreshCw className={`h-4 w-4 ${batchChecking ? 'animate-spin' : ''}`} />
+            <AetheriumIcon name="refresh" className={`h-4 w-4 ${batchChecking ? 'animate-spin' : ''}`} />
           </button>
 
           <div className="w-[152px] shrink-0">
@@ -1263,7 +1261,7 @@ export const ContentBrowserPage: React.FC = () => {
                       style={{ color: 'var(--ui-text-secondary)' }}
                     >
                       <span className="inline-flex items-center gap-1">
-                        <Download className="h-3 w-3 opacity-70" />
+                        <AetheriumIcon name="download" className="h-3 w-3 opacity-80" />
                         {formatCompactCount(item.downloads)}
                       </span>
                       {(item.follows ?? 0) > 0 && (
@@ -1333,7 +1331,7 @@ export const ContentBrowserPage: React.FC = () => {
                             item.project_type === 'modpack' && modpackMode === 'new' ? (
                               <Plus className="h-3.5 w-3.5" />
                             ) : (
-                              <Download className="h-3.5 w-3.5" />
+                              <AetheriumIcon name="download" className="h-3.5 w-3.5" />
                             )
                           }
                         >
@@ -1360,7 +1358,7 @@ export const ContentBrowserPage: React.FC = () => {
               border: '1px solid var(--ui-border-color)',
             }}
           >
-            <Package className="h-9 w-9" style={{ color: 'var(--ui-text-muted)' }} />
+            <AetheriumIcon name="mods" className="h-9 w-9" />
             <p className="text-sm font-medium" style={{ color: 'var(--ui-text-secondary)' }}>
               {hiddenInstalledCount > 0
                 ? language === 'vi'

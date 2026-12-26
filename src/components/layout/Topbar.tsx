@@ -1,7 +1,8 @@
 import React, { useEffect, useRef } from 'react';
-import { Globe, Menu, ShieldCheck, WifiOff } from 'lucide-react';
+import { Globe, Menu } from 'lucide-react';
 import { translate } from '../../i18n';
 import { useLauncherStore } from '../../store/useLauncherStore';
+import { AetheriumIcon } from '../common/AetheriumIcon';
 import { QuestSearchInput, UiverseBadge } from '../common/UiverseComponents';
 
 export const Topbar: React.FC = () => {
@@ -43,13 +44,13 @@ export const Topbar: React.FC = () => {
       return {
         label: language === 'vi' ? 'Đăng nhập Microsoft' : 'Sign In (Microsoft)',
         tone: 'warning' as const,
-        icon: <WifiOff className="h-3 w-3" />,
+        icon: <AetheriumIcon name="offline" className="h-3.5 w-3.5" />,
       };
     }
     return {
       label: `${activeAccount.username} • Verified`,
       tone: 'success' as const,
-      icon: <ShieldCheck className="h-3 w-3" />,
+      icon: <AetheriumIcon name="verified" className="h-3.5 w-3.5" />,
     };
   })();
 

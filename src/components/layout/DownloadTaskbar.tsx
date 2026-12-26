@@ -1,13 +1,8 @@
 import React from 'react';
-import {
-  Activity,
-  AlertTriangle,
-  CheckCircle2,
-  DownloadCloud,
-  Terminal,
-} from 'lucide-react';
+import { Activity, CheckCircle2 } from 'lucide-react';
 import { translate } from '../../i18n';
 import { useLauncherStore } from '../../store/useLauncherStore';
+import { AetheriumIcon } from '../common/AetheriumIcon';
 
 function formatSpeed(bps: number): string {
   if (bps <= 0) return '0 B/s';
@@ -68,10 +63,7 @@ export const DownloadTaskbar: React.FC = () => {
               style={{ color: 'var(--ui-success)' }}
             />
           ) : (
-            <DownloadCloud
-              className="h-4 w-4 shrink-0 animate-pulse"
-              style={{ color: 'var(--ui-play-to)' }}
-            />
+            <AetheriumIcon name="download" className="h-4 w-4 animate-pulse" />
           )}
           <div className="flex flex-col gap-1 min-w-0 flex-1">
             <div className="flex items-center justify-between gap-2">
@@ -125,13 +117,13 @@ export const DownloadTaskbar: React.FC = () => {
           className="flex items-center gap-2 font-semibold hover:underline"
           style={{ color: 'var(--ui-danger)' }}
         >
-          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <AetheriumIcon name="alert" className="h-4 w-4" />
           <span className="truncate">
             {language === 'vi'
               ? `Phát hiện Crash: ${latestCrash.category}`
               : `Crash Detected: ${latestCrash.category}`}
           </span>
-          <Terminal className="h-3.5 w-3.5 shrink-0 ml-1" />
+          <AetheriumIcon name="console" className="h-3.5 w-3.5 ml-1" />
         </button>
       ) : null}
     </div>

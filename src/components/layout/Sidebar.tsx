@@ -1,33 +1,24 @@
 import React, { useEffect } from 'react';
 import clsx from 'clsx';
-import {
-  Gamepad2,
-  Globe,
-  Package,
-  PlusCircle,
-  Rocket,
-  Settings,
-  Terminal,
-  User,
-  X,
-} from 'lucide-react';
+import { X } from 'lucide-react';
 import { translate } from '../../i18n';
 import { useLauncherStore } from '../../store/useLauncherStore';
 import type { NavTabId } from '../../types';
+import { AetheriumIcon, type AetheriumIconName } from '../common/AetheriumIcon';
 
 const NAV_ITEMS: Array<{
   id: NavTabId;
   labelKey: string;
   labelVi: string;
   labelEn: string;
-  icon: React.ComponentType<{ className?: string }>;
+  iconName: AetheriumIconName;
 }> = [
-  { id: 'dashboard', labelKey: 'nav.dashboard', labelVi: 'Launchpad', labelEn: 'Launchpad', icon: Rocket },
-  { id: 'instances', labelKey: 'nav.instances', labelVi: 'Instances', labelEn: 'Instances', icon: Gamepad2 },
-  { id: 'content', labelKey: 'nav.content', labelVi: 'Mods & Modpacks', labelEn: 'Mods & Modpacks', icon: Package },
-  { id: 'servers', labelKey: 'nav.servers', labelVi: 'Máy chủ', labelEn: 'Servers', icon: Globe },
-  { id: 'accounts', labelKey: 'nav.accounts', labelVi: 'Tài khoản & Skin', labelEn: 'Accounts & Skin', icon: User },
-  { id: 'console', labelKey: 'nav.console', labelVi: 'Console & Crash', labelEn: 'Console & Crash', icon: Terminal },
+  { id: 'dashboard', labelKey: 'nav.dashboard', labelVi: 'Launchpad', labelEn: 'Launchpad', iconName: 'launchpad' },
+  { id: 'instances', labelKey: 'nav.instances', labelVi: 'Instances', labelEn: 'Instances', iconName: 'instances' },
+  { id: 'content', labelKey: 'nav.content', labelVi: 'Mods & Modpacks', labelEn: 'Mods & Modpacks', iconName: 'mods' },
+  { id: 'servers', labelKey: 'nav.servers', labelVi: 'Máy chủ', labelEn: 'Servers', iconName: 'servers' },
+  { id: 'accounts', labelKey: 'nav.accounts', labelVi: 'Tài khoản & Skin', labelEn: 'Accounts & Skin', iconName: 'accounts' },
+  { id: 'console', labelKey: 'nav.console', labelVi: 'Console & Crash', labelEn: 'Console & Crash', iconName: 'console' },
 ];
 
 export interface SidebarProps {
@@ -59,7 +50,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCreateModal }) => {
   const renderDesktopRailButton = (
     id: NavTabId | 'create',
     label: string,
-    Icon: React.ComponentType<{ className?: string }>,
+    iconName: AetheriumIconName,
     isActive: boolean,
     onClick: () => void,
     showDot = false,
@@ -109,7 +100,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCreateModal }) => {
             : undefined,
         }}
       >
-        <Icon className="h-[19px] w-[19px]" />
+        <AetheriumIcon name={iconName} className="h-5 w-5" />
         {showDot && (
           <span
             className="absolute top-2 right-2 h-2 w-2 rounded-full animate-pulse"
@@ -145,7 +136,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCreateModal }) => {
             renderDesktopRailButton(
               item.id,
               language === 'vi' ? item.labelVi : item.labelEn,
-              item.icon,
+              item.iconName,
               activeTab === item.id,
               () => setActiveTab(item.id),
               item.id === 'console' && latestCrash !== null,
@@ -157,7 +148,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCreateModal }) => {
           {renderDesktopRailButton(
             'create',
             language === 'vi' ? 'Tạo hồ sơ mới' : 'Create Profile',
-            PlusCircle,
+            'create',
             false,
             () => {
               if (onOpenCreateModal) onOpenCreateModal();
@@ -167,7 +158,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCreateModal }) => {
           {renderDesktopRailButton(
             'settings',
             language === 'vi' ? 'Cài đặt' : 'Settings',
-            Settings,
+            'settings',
             activeTab === 'settings',
             () => setActiveTab('settings'),
           )}
@@ -207,7 +198,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCreateModal }) => {
               </div>
               <nav className="flex flex-col gap-1">
                 {NAV_ITEMS.map((item) => {
-                  const Icon = item.icon;
                   const isActive = activeTab === item.id;
                   return (
                     <button
@@ -220,7 +210,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCreateModal }) => {
                         color: isActive ? 'var(--ui-text-primary)' : 'var(--ui-text-secondary)',
                       }}
                     >
-                      <Icon className="h-4 w-4 shrink-0" />
+                      <AetheriumIcon name={item.iconName} className="h-[18px] w-[18px]" />
                       <span className="truncate">{translate(language, item.labelKey)}</span>
                     </button>
                   );
@@ -239,7 +229,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCreateModal }) => {
                 className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium hover:bg-[var(--ui-bg-hover)]"
                 style={{ color: 'var(--ui-text-secondary)' }}
               >
-                <PlusCircle className="h-4 w-4 shrink-0" />
+                <AetheriumIcon name="create" className="h-[18px] w-[18px]" />
                 <span>{language === 'vi' ? 'Tạo hồ sơ mới' : 'Create Profile'}</span>
               </button>
               <button
@@ -251,7 +241,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCreateModal }) => {
                   color: activeTab === 'settings' ? 'var(--ui-text-primary)' : 'var(--ui-text-secondary)',
                 }}
               >
-                <Settings className="h-4 w-4 shrink-0" />
+                <AetheriumIcon name="settings" className="h-[18px] w-[18px]" />
                 <span>{translate(language, 'nav.settings')}</span>
               </button>
             </div>

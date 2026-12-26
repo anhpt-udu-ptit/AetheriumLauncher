@@ -1,16 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  Download,
   FolderInput,
   Layers,
   Loader2,
   Plus,
-  Search,
   Sparkles,
   X,
 } from 'lucide-react';
 import { tauriClient } from '../../services/tauriClient';
 import { useLauncherStore } from '../../store/useLauncherStore';
+import { AetheriumIcon } from '../common/AetheriumIcon';
 
 export interface CreateProfileModalProps {
   open: boolean;
@@ -102,7 +101,8 @@ export const CreateProfileModal: React.FC<CreateProfileModalProps> = ({
     },
     {
       id: 'modpack',
-      icon: Download,
+      icon: null,
+      customIcon: 'download' as const,
       title: language === 'vi' ? 'Cài Modpack (5 nguồn)' : 'Install Modpack',
       desc:
         language === 'vi'
@@ -198,7 +198,7 @@ export const CreateProfileModal: React.FC<CreateProfileModalProps> = ({
             </span>
           </label>
           <div className="ui-search-quest">
-            <Search className="h-4 w-4 shrink-0" style={{ color: 'var(--ui-text-muted)' }} />
+            <AetheriumIcon name="search" className="h-4 w-4" />
             <input
               ref={inputRef}
               id="create-profile-search"
@@ -251,7 +251,11 @@ export const CreateProfileModal: React.FC<CreateProfileModalProps> = ({
                     color: 'var(--ui-text-primary)',
                   }}
                 >
-                  <Icon className={`h-5 w-5 ${tile.spin ? 'animate-spin' : ''}`} />
+                  {tile.customIcon ? (
+                    <AetheriumIcon name={tile.customIcon} className="h-5 w-5" />
+                  ) : Icon ? (
+                    <Icon className={`h-5 w-5 ${tile.spin ? 'animate-spin' : ''}`} />
+                  ) : null}
                 </div>
                 <div
                   className="text-sm font-bold"

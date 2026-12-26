@@ -1,31 +1,15 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  AlertTriangle,
-  ArrowUpCircle,
   Check,
   CheckCircle2,
   ChevronDown,
-  CloudOff,
-  Copy,
-  Cpu,
-  Download,
-  Flower2,
-  FolderOpen,
-  Gamepad2,
-  Gauge,
-  HardDrive,
-  Leaf,
   Monitor,
-  Palette,
-  RefreshCw,
   RotateCcw,
-  Search,
-  Snowflake,
   Sparkles,
-  Terminal,
   X,
   Zap,
 } from 'lucide-react';
+import { AetheriumIcon, type AetheriumIconName } from '../components/common/AetheriumIcon';
 import { tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
 import type {
@@ -338,13 +322,13 @@ export const SettingsPage: React.FC = () => {
     id: SettingsTab;
     labelVi: string;
     labelEn: string;
-    icon: React.ComponentType<{ className?: string }>;
+    iconName: AetheriumIconName;
   }> = [
-    { id: 'game', labelVi: 'Trò chơi', labelEn: 'Game', icon: Gamepad2 },
-    { id: 'performance', labelVi: 'Hiệu năng & FPS', labelEn: 'Performance', icon: Gauge },
-    { id: 'java', labelVi: 'Java Runtime', labelEn: 'Java Runtime', icon: Cpu },
-    { id: 'appearance', labelVi: 'Giao diện', labelEn: 'Appearance', icon: Palette },
-    { id: 'network', labelVi: 'Cập nhật', labelEn: 'Updates', icon: ArrowUpCircle },
+    { id: 'game', labelVi: 'Trò chơi', labelEn: 'Game', iconName: 'instances' },
+    { id: 'performance', labelVi: 'Hiệu năng & FPS', labelEn: 'Performance', iconName: 'ram-cpu' },
+    { id: 'java', labelVi: 'Java Runtime', labelEn: 'Java Runtime', iconName: 'ram-cpu' },
+    { id: 'appearance', labelVi: 'Giao diện', labelEn: 'Appearance', iconName: 'palette' },
+    { id: 'network', labelVi: 'Cập nhật', labelEn: 'Updates', iconName: 'update' },
   ];
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -382,7 +366,7 @@ export const SettingsPage: React.FC = () => {
       <section className="pb-6 mb-6 border-b border-[var(--ui-border-color)] flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <HardDrive className="h-4 w-4" style={{ color: 'var(--ui-text-secondary)' }} />
+            <AetheriumIcon name="storage" className="h-4 w-4" />
             <h3 className="text-sm font-bold">
               {language === 'vi' ? 'Cấp phát bộ nhớ (RAM)' : 'Memory Allocation'}
             </h3>
@@ -412,7 +396,7 @@ export const SettingsPage: React.FC = () => {
               border: '1px solid var(--ui-border-strong)',
             }}
           >
-            <HardDrive className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-text-muted)' }} />
+            <AetheriumIcon name="storage" className="h-3.5 w-3.5" />
             <input
               type="number"
               min={512}
@@ -640,7 +624,7 @@ export const SettingsPage: React.FC = () => {
       {/* Storage & Downloads */}
       <section className="flex flex-col gap-4">
         <div className="flex items-center gap-2">
-          <FolderOpen className="h-4 w-4" style={{ color: 'var(--ui-text-secondary)' }} />
+          <AetheriumIcon name="folder" className="h-4 w-4" />
           <h3 className="text-sm font-bold">
             {language === 'vi' ? 'Lưu trữ & Tải xuống' : 'Storage & Downloads'}
           </h3>
@@ -695,7 +679,7 @@ export const SettingsPage: React.FC = () => {
       <section className="pb-6 mb-6 border-b border-[var(--ui-border-color)] flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Gauge className="h-4 w-4" style={{ color: 'var(--ui-text-secondary)' }} />
+            <AetheriumIcon name="ram-cpu" className="h-4 w-4" />
             <h3 className="text-sm font-bold">
               {language === 'vi' ? 'Phần cứng & Auto-Tune FPS' : 'Hardware & FPS Auto-Tune'}
             </h3>
@@ -704,7 +688,7 @@ export const SettingsPage: React.FC = () => {
             variant="secondary"
             size="sm"
             loading={scanningHw}
-            icon={<RefreshCw className="h-3.5 w-3.5" />}
+            icon={<AetheriumIcon name="refresh" className="h-3.5 w-3.5" />}
             onClick={async () => {
               setScanningHw(true);
               await scanHardwareProfile(true);
@@ -823,7 +807,7 @@ export const SettingsPage: React.FC = () => {
       <section className="pb-6 mb-6 border-b border-[var(--ui-border-color)] flex flex-col gap-3.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Terminal className="h-4 w-4" style={{ color: 'var(--ui-text-secondary)' }} />
+            <AetheriumIcon name="console" className="h-4 w-4" />
             <h3 className="text-sm font-bold">
               {language === 'vi' ? 'Cấu hình JVM & GC Flags' : 'JVM & GC Flags'}
             </h3>
@@ -834,7 +818,7 @@ export const SettingsPage: React.FC = () => {
             className="inline-flex items-center gap-1.5 text-xs font-medium hover:underline"
             style={{ color: 'var(--ui-accent)' }}
           >
-            {copiedFlags ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            {copiedFlags ? <Check className="h-3.5 w-3.5" /> : <AetheriumIcon name="copy" className="h-3.5 w-3.5" />}
             <span>{copiedFlags ? (language === 'vi' ? 'Đã chép' : 'Copied') : (language === 'vi' ? 'Sao chép flags' : 'Copy flags')}</span>
           </button>
         </div>
@@ -880,7 +864,7 @@ export const SettingsPage: React.FC = () => {
             <div className="flex flex-col gap-1.5 text-[11px]">
               {jvmValidation.warnings.map((w, i) => (
                 <div key={`w-${i}`} className="flex items-start gap-2" style={{ color: 'var(--ui-warning)' }}>
-                  <AlertTriangle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                  <AetheriumIcon name="alert" className="h-3.5 w-3.5 mt-0.5" />
                   <span>{w}</span>
                 </div>
               ))}
@@ -1028,7 +1012,7 @@ export const SettingsPage: React.FC = () => {
               color: 'var(--ui-warning)',
             }}
           >
-            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <AetheriumIcon name="alert" className="h-4 w-4" />
             <span>
               {language === 'vi'
                 ? `Ứng dụng nền có thể ảnh hưởng FPS: ${osBoostStatus.background_fps_hogs.join(', ')}.`
@@ -1049,7 +1033,7 @@ export const SettingsPage: React.FC = () => {
             size="sm"
             loading={scanningJava}
             onClick={handleScanJava}
-            icon={<RefreshCw className="h-3.5 w-3.5" />}
+            icon={<AetheriumIcon name="refresh" className="h-3.5 w-3.5" />}
           >
             {language === 'vi' ? 'Quét máy' : 'Scan Local'}
           </TactileButton>
@@ -1066,7 +1050,7 @@ export const SettingsPage: React.FC = () => {
                   hasMajor ? (
                     <CheckCircle2 className="h-3.5 w-3.5" style={{ color: 'var(--ui-success)' }} />
                   ) : (
-                    <Download className="h-3.5 w-3.5" />
+                    <AetheriumIcon name="download" className="h-3.5 w-3.5" />
                   )
                 }
               >
@@ -1267,14 +1251,14 @@ export const SettingsPage: React.FC = () => {
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
           {(
             [
-              { id: 'auto' as SeasonalEffectMode, vi: 'Tự động', en: 'Auto', subVi: 'Theo tháng', subEn: 'By month', Icon: Sparkles, color: 'var(--ui-accent)' },
-              { id: 'spring' as SeasonalEffectMode, vi: 'Xuân', en: 'Spring', subVi: 'Hoa đào rơi', subEn: 'Sakura', Icon: Flower2, color: '#F472B6' },
-              { id: 'summer' as SeasonalEffectMode, vi: 'Hạ', en: 'Summer', subVi: 'Đom đóm', subEn: 'Fireflies', Icon: Sparkles, color: '#FBBF24' },
-              { id: 'autumn' as SeasonalEffectMode, vi: 'Thu', en: 'Autumn', subVi: 'Lá vàng rơi', subEn: 'Maple', Icon: Leaf, color: '#F97316' },
-              { id: 'winter' as SeasonalEffectMode, vi: 'Đông', en: 'Winter', subVi: 'Tuyết rơi', subEn: 'Snow', Icon: Snowflake, color: '#38BDF8' },
-              { id: 'off' as SeasonalEffectMode, vi: 'Tắt', en: 'Off', subVi: 'Thuần nền', subEn: 'Disabled', Icon: CloudOff, color: 'var(--ui-text-muted)' },
+              { id: 'auto' as SeasonalEffectMode, vi: 'Tự động', en: 'Auto', subVi: 'Theo tháng', subEn: 'By month', iconName: null as AetheriumIconName | null },
+              { id: 'spring' as SeasonalEffectMode, vi: 'Xuân', en: 'Spring', subVi: 'Hoa đào rơi', subEn: 'Sakura', iconName: 'season-spring' as AetheriumIconName | null },
+              { id: 'summer' as SeasonalEffectMode, vi: 'Hạ', en: 'Summer', subVi: 'Đom đóm', subEn: 'Fireflies', iconName: 'season-summer' as AetheriumIconName | null },
+              { id: 'autumn' as SeasonalEffectMode, vi: 'Thu', en: 'Autumn', subVi: 'Lá vàng rơi', subEn: 'Maple', iconName: 'season-autumn' as AetheriumIconName | null },
+              { id: 'winter' as SeasonalEffectMode, vi: 'Đông', en: 'Winter', subVi: 'Tuyết rơi', subEn: 'Snow', iconName: 'season-winter' as AetheriumIconName | null },
+              { id: 'off' as SeasonalEffectMode, vi: 'Tắt', en: 'Off', subVi: 'Thuần nền', subEn: 'Disabled', iconName: 'offline' as AetheriumIconName | null },
             ]
-          ).map(({ id, vi, en, subVi, subEn, Icon, color }) => {
+          ).map(({ id, vi, en, subVi, subEn, iconName }) => {
             const active = (settings.seasonal_effect ?? 'auto') === id;
             return (
               <button
@@ -1287,7 +1271,11 @@ export const SettingsPage: React.FC = () => {
                   border: `2px solid ${active ? 'var(--ui-success)' : 'var(--ui-border-color)'}`,
                 }}
               >
-                <Icon className="h-4 w-4" style={{ color }} />
+                {iconName ? (
+                  <AetheriumIcon name={iconName} className="h-5 w-5" />
+                ) : (
+                  <Sparkles className="h-4 w-4" style={{ color: 'var(--ui-accent)' }} />
+                )}
                 <div className="text-xs font-bold">{language === 'vi' ? vi : en}</div>
                 <div className="text-[10px]" style={{ color: 'var(--ui-text-muted)' }}>
                   {language === 'vi' ? subVi : subEn}
@@ -1333,12 +1321,12 @@ export const SettingsPage: React.FC = () => {
       <section className="pb-6 mb-6 border-b border-[var(--ui-border-color)] flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <ArrowUpCircle className="h-4 w-4" style={{ color: 'var(--ui-text-secondary)' }} />
+            <AetheriumIcon name="update" className="h-4 w-4" />
             <h3 className="text-sm font-bold">
               {language === 'vi' ? 'Cập nhật Launcher' : 'Launcher Updates'}
             </h3>
             <UiverseBadge tone="neutral">
-              v{updateInfo?.current_version || '0.9.6'}
+              v{updateInfo?.current_version || '0.9.7'}
             </UiverseBadge>
           </div>
           <div className="flex items-center gap-2">
@@ -1347,7 +1335,7 @@ export const SettingsPage: React.FC = () => {
                 variant="install"
                 size="sm"
                 onClick={() => setUpdateModalOpen(true)}
-                icon={<ArrowUpCircle className="h-3.5 w-3.5" />}
+                icon={<AetheriumIcon name="update" className="h-3.5 w-3.5" />}
               >
                 {language === 'vi' ? 'Cập nhật ngay' : 'Install Update'}
               </TactileButton>
@@ -1357,7 +1345,7 @@ export const SettingsPage: React.FC = () => {
               size="sm"
               loading={checkingUpdate}
               onClick={() => checkForUpdate(true)}
-              icon={<RefreshCw className="h-3.5 w-3.5" />}
+              icon={<AetheriumIcon name="refresh" className="h-3.5 w-3.5" />}
             >
               {language === 'vi' ? 'Kiểm tra' : 'Check Now'}
             </TactileButton>
@@ -1440,7 +1428,7 @@ export const SettingsPage: React.FC = () => {
             className="shrink-0 inline-flex items-center gap-1 font-sans font-semibold hover:underline"
             style={{ color: 'var(--ui-accent)' }}
           >
-            <Copy className="h-3 w-3" />
+            <AetheriumIcon name="copy" className="h-3.5 w-3.5" />
             <span>{language === 'vi' ? 'Chép' : 'Copy'}</span>
           </button>
         </div>
@@ -1483,7 +1471,7 @@ export const SettingsPage: React.FC = () => {
               border: '1px solid var(--ui-border-color)',
             }}
           >
-            <Search className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-text-muted)' }} />
+            <AetheriumIcon name="search" className="h-3.5 w-3.5" />
             <input
               type="text"
               value={searchQuery}
@@ -1507,7 +1495,6 @@ export const SettingsPage: React.FC = () => {
 
           <nav className="flex md:flex-col gap-1 overflow-x-auto md:overflow-visible" aria-label="Settings Categories">
             {navItems.map((item) => {
-              const Icon = item.icon;
               const isSelected = !normalizedQuery && activeTab === item.id;
               const matchesSearch = normalizedQuery && visibleTabs.includes(item.id);
               return (
@@ -1527,7 +1514,7 @@ export const SettingsPage: React.FC = () => {
                         : 'var(--ui-text-secondary)',
                   }}
                 >
-                  <Icon className="h-4 w-4 shrink-0" />
+                  <AetheriumIcon name={item.iconName} className="h-[18px] w-[18px]" />
                   <span>{language === 'vi' ? item.labelVi : item.labelEn}</span>
                 </button>
               );
@@ -1537,7 +1524,7 @@ export const SettingsPage: React.FC = () => {
 
         <div className="hidden md:flex flex-col gap-0.5 px-2 pt-3 text-[11px]" style={{ color: 'var(--ui-text-muted)' }}>
           <span className="font-semibold">
-            Aetherium v{updateInfo?.current_version || '0.9.6'}
+            Aetherium v{updateInfo?.current_version || '0.9.7'}
           </span>
           <span>
             {language === 'vi' ? 'Mã nguồn mở • Không quảng cáo' : 'Open source • Zero ads'}

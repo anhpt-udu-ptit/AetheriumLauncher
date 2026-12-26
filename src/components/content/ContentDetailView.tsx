@@ -8,7 +8,6 @@ import {
   ChevronRight,
   ChevronUp,
   Code2,
-  Download,
   ExternalLink,
   FileArchive,
   Heart,
@@ -17,15 +16,14 @@ import {
   Loader2,
   MessageSquare,
   Monitor,
-  Package,
   Plus,
   Scale,
-  Server,
   ShieldAlert,
   Sparkles,
   Tag,
   X,
 } from 'lucide-react';
+import { AetheriumIcon } from '../common/AetheriumIcon';
 import { tauriClient } from '../../services/tauriClient';
 import type {
   ContentItem,
@@ -857,7 +855,7 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
               >
                 <span>by {item.author}</span>
                 <span className="inline-flex items-center gap-1">
-                  <Download className="h-3.5 w-3.5" />
+                  <AetheriumIcon name="download" className="h-3.5 w-3.5" />
                   {formatCompactCount(projectDownloads)}
                 </span>
                 {projectFollowers > 0 && (
@@ -899,7 +897,7 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
                 isModpack && modpackMode === 'new' ? (
                   <Plus className="h-4 w-4" />
                 ) : (
-                  <Download className="h-4 w-4" />
+                  <AetheriumIcon name="download" className="h-4 w-4" />
                 )
               }
             >
@@ -1188,7 +1186,7 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
                                 {formatDate(ver.date_published, language)}
                               </span>
                               <span className="inline-flex items-center gap-1">
-                                <Download className="h-3 w-3" />
+                                <AetheriumIcon name="download" className="h-3 w-3" />
                                 {formatCompactCount(ver.downloads)}
                               </span>
                               {requiredDeps.length > 0 && (
@@ -1253,7 +1251,7 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
                                   isModpack && modpackMode === 'new' ? (
                                     <Plus className="h-3.5 w-3.5" />
                                   ) : (
-                                    <Download className="h-3.5 w-3.5" />
+                                    <AetheriumIcon name="download" className="h-3.5 w-3.5" />
                                   )
                                 }
                               >
@@ -1378,7 +1376,7 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
                   {projectServer && projectServer !== 'unsupported' && (
                     <UiverseBadge
                       tone="secondary"
-                      icon={<Server className="h-3 w-3" />}
+                      icon={<AetheriumIcon name="servers" className="h-3 w-3" />}
                     >
                       Server ({projectServer})
                     </UiverseBadge>
@@ -1481,7 +1479,7 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
                 className="inline-flex items-center gap-1"
                 style={{ color: 'var(--ui-text-muted)' }}
               >
-                <Package className="h-3.5 w-3.5" />
+                <AetheriumIcon name="mods" className="h-3.5 w-3.5" />
                 Project ID:
               </span>
               <span className="font-mono-tech truncate">

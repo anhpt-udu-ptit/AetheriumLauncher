@@ -3,20 +3,14 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Copy,
-  Globe,
   Info,
   Loader2,
-  Play,
   Plus,
-  RefreshCw,
-  Search,
-  Server,
-  Trash2,
   Users,
   Wifi,
   X,
 } from 'lucide-react';
+import { AetheriumIcon } from '../components/common/AetheriumIcon';
 import { tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
 import type {
@@ -170,7 +164,7 @@ const ServerArtworkCard: React.FC<{
           </>
         ) : (
           <div className="absolute inset-0 flex items-center justify-center">
-            <Server className="h-10 w-10 text-white/30" />
+            <AetheriumIcon name="servers" className="h-10 w-10" />
           </div>
         )}
 
@@ -202,7 +196,7 @@ const ServerArtworkCard: React.FC<{
                 className="h-full w-full object-cover"
               />
             ) : (
-              <Server className="h-4 w-4" style={{ color: 'var(--ui-text-muted)' }} />
+              <AetheriumIcon name="servers" className="h-4 w-4" />
             )}
           </div>
           <div className="min-w-0">
@@ -238,7 +232,7 @@ const ServerArtworkCard: React.FC<{
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-[var(--ui-bg-hover)]"
             style={{ color: copied ? 'var(--ui-success)' : 'var(--ui-text-muted)' }}
           >
-            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? <Check className="h-3.5 w-3.5" /> : <AetheriumIcon name="copy" className="h-3.5 w-3.5" />}
           </button>
           <button
             type="button"
@@ -262,7 +256,7 @@ const ServerArtworkCard: React.FC<{
               color: 'var(--ui-install-text)',
             }}
           >
-            <Play className="h-3.5 w-3.5 fill-current" />
+            <AetheriumIcon name="play" className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
@@ -510,7 +504,7 @@ export const ServersPage: React.FC = () => {
                 border: '1px solid var(--ui-border-color)',
               }}
             >
-              <Search className="h-4 w-4 shrink-0" style={{ color: 'var(--ui-text-muted)' }} />
+              <AetheriumIcon name="search" className="h-4 w-4" />
               <input
                 type="text"
                 value={query}
@@ -585,7 +579,7 @@ export const ServersPage: React.FC = () => {
           size="md"
           loading={pinging}
           onClick={handlePingVisible}
-          icon={<RefreshCw className="h-3.5 w-3.5" />}
+          icon={<AetheriumIcon name="refresh" className="h-3.5 w-3.5" />}
         >
           Ping
         </TactileButton>
@@ -734,7 +728,7 @@ export const ServersPage: React.FC = () => {
                             className="h-full w-full object-cover"
                           />
                         ) : (
-                          <Globe className="h-4 w-4" style={{ color: 'var(--ui-text-muted)' }} />
+                          <AetheriumIcon name="servers" className="h-4 w-4" />
                         )}
                       </div>
                       <div className="min-w-0">
@@ -752,14 +746,14 @@ export const ServersPage: React.FC = () => {
                       <TactileButton
                         variant="ghost"
                         size="sm"
-                        icon={<Trash2 className="h-3.5 w-3.5" />}
+                        icon={<AetheriumIcon name="trash" className="h-3.5 w-3.5" />}
                         onClick={() => handleRemoveSaved(srv.address)}
                       />
                       <TactileButton
                         variant="play"
                         size="sm"
                         disabled={!canJoin}
-                        icon={<Play className="h-3.5 w-3.5 fill-current" />}
+                        icon={<AetheriumIcon name="play" className="h-3.5 w-3.5" />}
                         onClick={() => handleJoin(srv.address)}
                       >
                         {language === 'vi' ? 'Vào' : 'Join'}
@@ -875,7 +869,7 @@ export const ServersPage: React.FC = () => {
                 <TactileButton
                   variant="secondary"
                   size="md"
-                  icon={<Copy className="h-4 w-4" />}
+                  icon={<AetheriumIcon name="copy" className="h-4 w-4" />}
                   onClick={() => handleCopyIp(detailServer.address)}
                 >
                   {copiedAddr === detailServer.address ? 'Copied' : 'Copy IP'}
@@ -894,7 +888,7 @@ export const ServersPage: React.FC = () => {
                   size="md"
                   fullWidth
                   disabled={!canJoin}
-                  icon={<Play className="h-4 w-4 fill-current" />}
+                  icon={<AetheriumIcon name="play" className="h-4 w-4" />}
                   onClick={() => {
                     handleJoin(detailServer.address);
                     setDetailServer(null);

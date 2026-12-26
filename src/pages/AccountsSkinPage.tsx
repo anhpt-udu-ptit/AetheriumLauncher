@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
   Check,
-  Copy,
   ExternalLink,
   EyeOff,
   Feather,
@@ -11,13 +10,12 @@ import {
   Pencil,
   Plus,
   RotateCcw,
-  Search,
   Sparkles,
-  Trash2,
   Upload,
   UserPlus,
   X,
 } from 'lucide-react';
+import { AetheriumIcon } from '../components/common/AetheriumIcon';
 import { tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
 import type {
@@ -504,7 +502,7 @@ export const AccountsSkinPage: React.FC = () => {
                   border: '1px solid var(--ui-border-strong)',
                 }}
               >
-                <Search className="h-4 w-4 shrink-0" style={{ color: 'var(--ui-text-muted)' }} />
+                <AetheriumIcon name="search" className="h-4 w-4" />
                 <Link2 className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-text-muted)' }} />
                 <input
                   type="text"
@@ -881,7 +879,7 @@ export const AccountsSkinPage: React.FC = () => {
                         className="inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors hover:bg-red-500/15 hover:text-red-400"
                         style={{ color: 'var(--ui-text-muted)' }}
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <AetheriumIcon name="trash" className="h-3.5 w-3.5" />
                       </button>
                     </div>
                   </div>
@@ -1112,7 +1110,7 @@ export const AccountsSkinPage: React.FC = () => {
                       style={{ color: 'var(--ui-text-muted)' }}
                       aria-label={`Remove ${acc.username}`}
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <AetheriumIcon name="trash" className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 );
@@ -1140,7 +1138,7 @@ export const AccountsSkinPage: React.FC = () => {
                   <TactileButton
                     variant="secondary"
                     size="sm"
-                    icon={msCopiedCode ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                    icon={msCopiedCode ? <Check className="h-3.5 w-3.5" /> : <AetheriumIcon name="copy" className="h-3.5 w-3.5" />}
                     onClick={() => {
                       navigator.clipboard?.writeText(msDeviceData.user_code).catch(() => {});
                       setMsCopiedCode(true);

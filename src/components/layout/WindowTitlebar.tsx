@@ -1,31 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowUpCircle,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  CloudOff,
   Copy,
   ExternalLink,
-  Flower2,
   Layers,
-  Leaf,
   Link2,
   Loader2,
   LogOut,
   Menu,
   Minus,
-  Moon,
-  PlusCircle,
-  Search,
-  Settings,
-  Snowflake,
   Sparkles,
   Square,
-  Sun,
-  Terminal,
-  User,
   Users,
   X,
 } from 'lucide-react';
@@ -37,6 +25,7 @@ import type {
   SeasonalEffectIntensity,
   SeasonalEffectMode,
 } from '../../types';
+import { AetheriumIcon, type AetheriumIconName } from '../common/AetheriumIcon';
 import { AetheriumLogo } from '../common/AetheriumLogo';
 import { CommandPaletteModal } from './CommandPaletteModal';
 import { resolveActiveSeason } from './SeasonalAmbientCanvas';
@@ -88,7 +77,7 @@ export const PlayerHeadAvatar: React.FC<{
         color: 'var(--ui-text-secondary)',
       }}
     >
-      {username ? username.slice(0, 1) : <User className="h-3 w-3" />}
+      {username ? username.slice(0, 1) : <AetheriumIcon name="accounts" className="h-3.5 w-3.5" />}
     </span>
   );
 });
@@ -227,26 +216,16 @@ export const WindowTitlebar: React.FC = () => {
   const seasonalIntensity: SeasonalEffectIntensity =
     settings.seasonal_intensity ?? 'balanced';
   const resolvedSeason = resolveActiveSeason(seasonalMode);
-  const SeasonIcon =
+  const seasonIconName: AetheriumIconName =
     resolvedSeason === 'spring'
-      ? Flower2
+      ? 'season-spring'
       : resolvedSeason === 'summer'
-        ? Sparkles
+        ? 'season-summer'
         : resolvedSeason === 'autumn'
-          ? Leaf
+          ? 'season-autumn'
           : resolvedSeason === 'winter'
-            ? Snowflake
-            : CloudOff;
-  const seasonIconColor =
-    resolvedSeason === 'spring'
-      ? '#F472B6'
-      : resolvedSeason === 'summer'
-        ? '#FBBF24'
-        : resolvedSeason === 'autumn'
-          ? '#F97316'
-          : resolvedSeason === 'winter'
-            ? '#38BDF8'
-            : 'var(--ui-text-muted)';
+            ? 'season-winter'
+            : 'offline';
 
   return (
     <header
@@ -308,7 +287,7 @@ export const WindowTitlebar: React.FC = () => {
               color: 'var(--ui-accent)',
             }}
           >
-            <ArrowUpCircle className="h-3 w-3" />
+            <AetheriumIcon name="update" className="h-3.5 w-3.5" />
             <span>v{updateInfo.latest_version}</span>
           </button>
         )}
@@ -325,7 +304,7 @@ export const WindowTitlebar: React.FC = () => {
           className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-[var(--ui-bg-hover)]"
           style={{ color: 'var(--ui-text-secondary)' }}
         >
-          <Search className="h-4 w-4" />
+          <AetheriumIcon name="search" className="h-4 w-4" />
         </button>
 
         {/* 4-Season Ambient Effect Quick Switcher */}
@@ -338,10 +317,9 @@ export const WindowTitlebar: React.FC = () => {
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-[var(--ui-bg-hover)]"
             style={{
               background: seasonMenuOpen ? 'var(--ui-bg-hover)' : undefined,
-              color: seasonIconColor,
             }}
           >
-            <SeasonIcon className="h-4 w-4" />
+            <AetheriumIcon name={seasonIconName} className="h-4 w-4" />
           </button>
 
           {seasonMenuOpen && (
@@ -360,14 +338,14 @@ export const WindowTitlebar: React.FC = () => {
               </div>
               {(
                 [
-                  { id: 'auto' as const, vi: 'Tự động theo tháng', en: 'Auto by month', Icon: Sparkles, color: 'var(--ui-accent)' },
-                  { id: 'spring' as const, vi: 'Xuân • Hoa đào rơi', en: 'Spring • Sakura', Icon: Flower2, color: '#F472B6' },
-                  { id: 'summer' as const, vi: 'Hạ • Đom đóm', en: 'Summer • Fireflies', Icon: Sparkles, color: '#FBBF24' },
-                  { id: 'autumn' as const, vi: 'Thu • Lá vàng rơi', en: 'Autumn • Maple', Icon: Leaf, color: '#F97316' },
-                  { id: 'winter' as const, vi: 'Đông • Tuyết rơi', en: 'Winter • Snow', Icon: Snowflake, color: '#38BDF8' },
-                  { id: 'off' as const, vi: 'Tắt hiệu ứng', en: 'Off', Icon: CloudOff, color: 'var(--ui-text-muted)' },
+                  { id: 'auto' as const, vi: 'Tự động theo tháng', en: 'Auto by month', iconName: null as AetheriumIconName | null },
+                  { id: 'spring' as const, vi: 'Xuân • Hoa đào rơi', en: 'Spring • Sakura', iconName: 'season-spring' as AetheriumIconName | null },
+                  { id: 'summer' as const, vi: 'Hạ • Đom đóm', en: 'Summer • Fireflies', iconName: 'season-summer' as AetheriumIconName | null },
+                  { id: 'autumn' as const, vi: 'Thu • Lá vàng rơi', en: 'Autumn • Maple', iconName: 'season-autumn' as AetheriumIconName | null },
+                  { id: 'winter' as const, vi: 'Đông • Tuyết rơi', en: 'Winter • Snow', iconName: 'season-winter' as AetheriumIconName | null },
+                  { id: 'off' as const, vi: 'Tắt hiệu ứng', en: 'Off', iconName: 'offline' as AetheriumIconName | null },
                 ]
-              ).map(({ id, vi, en, Icon, color }) => {
+              ).map(({ id, vi, en, iconName }) => {
                 const active = seasonalMode === id;
                 return (
                   <button
@@ -381,7 +359,11 @@ export const WindowTitlebar: React.FC = () => {
                     }}
                   >
                     <span className="flex items-center gap-2 min-w-0">
-                      <Icon className="h-3.5 w-3.5 shrink-0" style={{ color }} />
+                      {iconName ? (
+                        <AetheriumIcon name={iconName} className="h-4 w-4" />
+                      ) : (
+                        <Sparkles className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-accent)' }} />
+                      )}
                       <span className="truncate">{language === 'vi' ? vi : en}</span>
                     </span>
                     {active && <Check className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-success)' }} />}
@@ -443,7 +425,7 @@ export const WindowTitlebar: React.FC = () => {
           className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-[var(--ui-bg-hover)]"
           style={{ color: 'var(--ui-text-secondary)' }}
         >
-          {isLight ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+          <AetheriumIcon name={isLight ? 'moon' : 'sun'} className="h-4 w-4" />
         </button>
 
         {/* Language Toggle */}
@@ -659,7 +641,7 @@ export const WindowTitlebar: React.FC = () => {
                         {addingPopup ? (
                           <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
                         ) : (
-                          <PlusCircle className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-text-muted)' }} />
+                          <AetheriumIcon name="create" className="h-4 w-4" />
                         )}
                         <span>{language === 'vi' ? 'Thêm tài khoản' : 'Add account'}</span>
                       </button>
@@ -705,7 +687,7 @@ export const WindowTitlebar: React.FC = () => {
                   className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors hover:bg-[var(--ui-bg-hover)]"
                   style={{ color: 'var(--ui-text-primary)' }}
                 >
-                  <User className="h-3.5 w-3.5" style={{ color: 'var(--ui-text-muted)' }} />
+                  <AetheriumIcon name="accounts" className="h-4 w-4" />
                   <span>
                     {language === 'vi'
                       ? 'Đổi skin / áo choàng'
@@ -721,7 +703,7 @@ export const WindowTitlebar: React.FC = () => {
                   className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors hover:bg-[var(--ui-bg-hover)]"
                   style={{ color: 'var(--ui-text-primary)' }}
                 >
-                  <Layers className="h-3.5 w-3.5" style={{ color: 'var(--ui-text-muted)' }} />
+                  <AetheriumIcon name="instances" className="h-4 w-4" />
                   <span>
                     {language === 'vi' ? 'Quản lý Instances' : 'Manage Instances'}
                   </span>
@@ -735,7 +717,7 @@ export const WindowTitlebar: React.FC = () => {
                   className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors hover:bg-[var(--ui-bg-hover)]"
                   style={{ color: 'var(--ui-text-primary)' }}
                 >
-                  <Terminal className="h-3.5 w-3.5" style={{ color: 'var(--ui-text-muted)' }} />
+                  <AetheriumIcon name="console" className="h-4 w-4" />
                   <span>
                     {language === 'vi' ? 'Console & Crash' : 'Console & Crash'}
                   </span>
@@ -749,7 +731,7 @@ export const WindowTitlebar: React.FC = () => {
                   className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium transition-colors hover:bg-[var(--ui-bg-hover)]"
                   style={{ color: 'var(--ui-text-primary)' }}
                 >
-                  <Settings className="h-3.5 w-3.5" style={{ color: 'var(--ui-text-muted)' }} />
+                  <AetheriumIcon name="settings" className="h-4 w-4" />
                   <span>
                     {language === 'vi' ? 'Cài đặt launcher' : 'Launcher Settings'}
                   </span>
@@ -875,7 +857,7 @@ export const WindowTitlebar: React.FC = () => {
                 className="h-11 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1"
                 style={{ background: 'var(--ui-bg-elevated)', color: 'var(--ui-text-primary)' }}
               >
-                {deviceCopied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {deviceCopied ? <Check className="h-3.5 w-3.5" /> : <AetheriumIcon name="copy" className="h-3.5 w-3.5" />}
                 <span>{deviceCopied ? 'OK' : language === 'vi' ? 'Chép' : 'Copy'}</span>
               </button>
             </div>

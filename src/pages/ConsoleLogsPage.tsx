@@ -1,19 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   Check,
   CheckCircle2,
-  Copy,
-  Cpu,
-  HardDrive,
   Layers,
   PackageSearch,
-  RefreshCw,
-  Search,
   ShieldAlert,
-  Terminal,
-  Trash2,
 } from 'lucide-react';
+import { AetheriumIcon } from '../components/common/AetheriumIcon';
 import { translate } from '../i18n';
 import { tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
@@ -199,7 +192,7 @@ export const ConsoleLogsPage: React.FC = () => {
       {/* Header */}
       <div className="flex shrink-0 flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
-          <Terminal className="h-5 w-5" style={{ color: 'var(--ui-accent)' }} />
+          <AetheriumIcon name="console" className="h-5 w-5" />
           <h1 className="font-display text-lg font-bold">
             {translate(language, 'console.title')}
           </h1>
@@ -211,7 +204,7 @@ export const ConsoleLogsPage: React.FC = () => {
             size="sm"
             loading={analyzing}
             onClick={handleAnalyzeLogs}
-            icon={<RefreshCw className="h-3.5 w-3.5" />}
+            icon={<AetheriumIcon name="refresh" className="h-3.5 w-3.5" />}
           >
             {language === 'vi' ? 'Phân tích Log hiện tại' : 'Analyze Current Logs'}
           </TactileButton>
@@ -223,7 +216,7 @@ export const ConsoleLogsPage: React.FC = () => {
               copiedLogs ? (
                 <Check className="h-3.5 w-3.5" />
               ) : (
-                <Copy className="h-3.5 w-3.5" />
+                <AetheriumIcon name="copy" className="h-3.5 w-3.5" />
               )
             }
           >
@@ -236,7 +229,7 @@ export const ConsoleLogsPage: React.FC = () => {
               clearLogs();
               setManualReport(null);
             }}
-            icon={<Trash2 className="h-3.5 w-3.5" />}
+            icon={<AetheriumIcon name="trash" className="h-3.5 w-3.5" />}
           >
             {translate(language, 'console.clearLogs')}
           </TactileButton>
@@ -276,7 +269,7 @@ export const ConsoleLogsPage: React.FC = () => {
           </div>
 
           <div className="ui-search-quest">
-            <Search className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-accent)' }} />
+            <AetheriumIcon name="search" className="h-3.5 w-3.5" />
             <input
               id="console-log-filter"
               name="logSearch"
@@ -443,7 +436,7 @@ export const ConsoleLogsPage: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2">
                 <UiverseBadge
                   tone="danger"
-                  icon={<AlertTriangle className="h-3.5 w-3.5" />}
+                  icon={<AetheriumIcon name="alert" className="h-3.5 w-3.5" />}
                 >
                   {activeReport.category}
                 </UiverseBadge>
@@ -530,7 +523,7 @@ export const ConsoleLogsPage: React.FC = () => {
                         activeReport.offending_mods,
                       )
                     }
-                    icon={<Cpu className="h-3.5 w-3.5" />}
+                    icon={<AetheriumIcon name="ram-cpu" className="h-3.5 w-3.5" />}
                   >
                     {language === 'vi'
                       ? 'Cài & Chuyển sang Java 21'
@@ -547,7 +540,7 @@ export const ConsoleLogsPage: React.FC = () => {
                         activeReport.offending_mods,
                       )
                     }
-                    icon={<HardDrive className="h-3.5 w-3.5" />}
+                    icon={<AetheriumIcon name="storage" className="h-3.5 w-3.5" />}
                   >
                     {language === 'vi'
                       ? 'Tăng RAM (+2048 MB)'
@@ -581,7 +574,7 @@ export const ConsoleLogsPage: React.FC = () => {
                         activeReport.offending_mods,
                       )
                     }
-                    icon={<Terminal className="h-3.5 w-3.5" />}
+                    icon={<AetheriumIcon name="console" className="h-3.5 w-3.5" />}
                   >
                     {language === 'vi'
                       ? 'Đặt lại cờ JVM an toàn'

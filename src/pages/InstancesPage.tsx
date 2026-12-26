@@ -1,37 +1,25 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   Archive,
-  Camera,
   Check,
   CheckCircle2,
-  Copy,
-  Database,
-  Download,
-  FolderOpen,
-  Gamepad2,
   Globe,
   Image as ImageIcon,
   Languages,
   Maximize2,
   Minimize2,
-  Package,
   Pencil,
-  Play,
   Plus,
   Power,
   PowerOff,
-  RefreshCw,
   RotateCcw,
-  Server,
   SlidersHorizontal,
   Sparkles,
-  Square,
-  Trash2,
   Upload,
   X,
   Zap,
 } from 'lucide-react';
+import { AetheriumIcon, type AetheriumIconName } from '../components/common/AetheriumIcon';
 import { translate } from '../i18n';
 import { tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
@@ -1409,9 +1397,9 @@ export const InstancesPage: React.FC = () => {
                         }
                       >
                         {isRunningThis ? (
-                          <Square className="h-2.5 w-2.5 fill-current" />
+                          <AetheriumIcon name="stop" tone="cta" className="h-3 w-3" />
                         ) : (
-                          <Play className="h-3 w-3 fill-current ml-0.5" />
+                          <AetheriumIcon name="play" tone="cta" className="h-3.5 w-3.5" />
                         )}
                       </button>
                     </div>
@@ -1427,7 +1415,7 @@ export const InstancesPage: React.FC = () => {
                 border: '1px solid var(--ui-border-color)',
               }}
             >
-              <Gamepad2 className="h-10 w-10" style={{ color: 'var(--ui-text-muted)' }} />
+              <AetheriumIcon name="instances" className="h-10 w-10" />
               <p className="text-sm font-medium" style={{ color: 'var(--ui-text-secondary)' }}>
                 {instances.length === 0
                   ? language === 'vi'
@@ -1546,7 +1534,7 @@ export const InstancesPage: React.FC = () => {
                     title={language === 'vi' ? 'Nhân bản' : 'Duplicate'}
                     className="flex h-7 w-7 items-center justify-center rounded-lg bg-black/40 text-white/80 hover:bg-black/65 hover:text-white transition-colors"
                   >
-                    <Copy className="h-3.5 w-3.5" />
+                    <AetheriumIcon name="copy" className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
@@ -1570,7 +1558,7 @@ export const InstancesPage: React.FC = () => {
                     title={language === 'vi' ? 'Xuất .mrpack' : 'Export .mrpack'}
                     className="flex h-7 w-7 items-center justify-center rounded-lg bg-black/40 text-white/80 hover:bg-black/65 hover:text-white transition-colors"
                   >
-                    <Download className="h-3.5 w-3.5" />
+                    <AetheriumIcon name="download" className="h-3.5 w-3.5" />
                   </button>
                   {confirmDeleteId === selectedInstance.id ? (
                     <button
@@ -1590,7 +1578,7 @@ export const InstancesPage: React.FC = () => {
                       title={language === 'vi' ? 'Xóa hồ sơ' : 'Delete profile'}
                       className="flex h-7 w-7 items-center justify-center rounded-lg bg-black/40 text-white/80 hover:bg-red-600/80 hover:text-white transition-colors"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
+                      <AetheriumIcon name="trash" className="h-3.5 w-3.5" />
                     </button>
                   )}
                 </div>
@@ -1633,7 +1621,7 @@ export const InstancesPage: React.FC = () => {
                       label: 'Mods',
                       fullLabel: `Mods (${mods.length})`,
                       count: mods.length,
-                      icon: Package,
+                      customIcon: 'mods' as AetheriumIconName,
                     },
                     {
                       id: 'worlds',
@@ -1651,13 +1639,13 @@ export const InstancesPage: React.FC = () => {
                       id: 'screenshots',
                       label: language === 'vi' ? 'Ảnh' : 'Shots',
                       fullLabel: language === 'vi' ? 'Ảnh chụp màn hình' : 'Screenshots',
-                      icon: Camera,
+                      customIcon: 'screenshots' as AetheriumIconName,
                     },
                     {
                       id: 'servers',
                       label: language === 'vi' ? 'Server' : 'Servers',
                       fullLabel: language === 'vi' ? 'Máy chủ (Servers)' : 'Servers',
-                      icon: Server,
+                      customIcon: 'servers' as AetheriumIconName,
                     },
                     {
                       id: 'options',
@@ -1676,7 +1664,8 @@ export const InstancesPage: React.FC = () => {
                     label: string;
                     fullLabel: string;
                     count?: number;
-                    icon: React.ComponentType<{ className?: string }>;
+                    icon?: React.ComponentType<{ className?: string }>;
+                    customIcon?: AetheriumIconName;
                   }>
                 ).map((tab) => {
                   const Icon = tab.icon;
@@ -1695,7 +1684,11 @@ export const InstancesPage: React.FC = () => {
                       }}
                     >
                       <span className="inline-flex items-center justify-center gap-0.5">
-                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        {tab.customIcon ? (
+                          <AetheriumIcon name={tab.customIcon} className="h-3.5 w-3.5" />
+                        ) : Icon ? (
+                          <Icon className="h-3.5 w-3.5 shrink-0" />
+                        ) : null}
                         {tab.count !== undefined && (
                           <span
                             className="font-mono-tech text-[9px] font-bold leading-none px-1 py-0.5 rounded-full"
@@ -1728,7 +1721,7 @@ export const InstancesPage: React.FC = () => {
                         variant="primary"
                         size="sm"
                         onClick={() => setActiveTab('content')}
-                        icon={<Package className="h-3.5 w-3.5" />}
+                        icon={<AetheriumIcon name="mods" className="h-3.5 w-3.5" />}
                       >
                         {language === 'vi' ? 'Tìm & Cài Mod' : 'Browse Mods'}
                       </TactileButton>
@@ -1738,7 +1731,7 @@ export const InstancesPage: React.FC = () => {
                         size="sm"
                         loading={checkingModUpdates}
                         onClick={handleCheckModUpdates}
-                        icon={<RefreshCw className="h-3.5 w-3.5" />}
+                        icon={<AetheriumIcon name="refresh" className="h-3.5 w-3.5" />}
                       >
                         {translate(language, 'instances.checkUpdates')}
                       </TactileButton>
@@ -1773,7 +1766,7 @@ export const InstancesPage: React.FC = () => {
                         variant="secondary"
                         size="sm"
                         onClick={handleScanMods}
-                        icon={<AlertTriangle className="h-3.5 w-3.5" />}
+                        icon={<AetheriumIcon name="alert" className="h-3.5 w-3.5" />}
                       >
                         {language === 'vi' ? 'Quét Xung đột' : 'Scan Conflicts'}
                       </TactileButton>
@@ -1786,7 +1779,7 @@ export const InstancesPage: React.FC = () => {
                           copiedFolder ? (
                             <Check className="h-3.5 w-3.5" />
                           ) : (
-                            <FolderOpen className="h-3.5 w-3.5" />
+                            <AetheriumIcon name="folder" className="h-3.5 w-3.5" />
                           )
                         }
                       >
@@ -1874,7 +1867,7 @@ export const InstancesPage: React.FC = () => {
                             size="sm"
                             loading={updatingMods}
                             onClick={handleBulkUpdateMods}
-                            icon={<Download className="h-3.5 w-3.5" />}
+                            icon={<AetheriumIcon name="download" className="h-3.5 w-3.5" />}
                           >
                             {language === 'vi'
                               ? `Cập nhật (${
@@ -1918,7 +1911,7 @@ export const InstancesPage: React.FC = () => {
                               variant="danger"
                               size="sm"
                               onClick={handleBulkDeleteMods}
-                              icon={<Trash2 className="h-3.5 w-3.5" />}
+                              icon={<AetheriumIcon name="trash" className="h-3.5 w-3.5" />}
                             >
                               {language === 'vi'
                                 ? `Xác nhận xóa ${selectedModFiles.length} mod?`
@@ -1929,7 +1922,7 @@ export const InstancesPage: React.FC = () => {
                               variant="danger"
                               size="sm"
                               onClick={() => setConfirmBatchDelete(true)}
-                              icon={<Trash2 className="h-3.5 w-3.5" />}
+                              icon={<AetheriumIcon name="trash" className="h-3.5 w-3.5" />}
                             >
                               {language === 'vi'
                                 ? `Xóa đã chọn (${selectedModFiles.length})`
@@ -1983,10 +1976,7 @@ export const InstancesPage: React.FC = () => {
                                   className="h-full w-full object-cover"
                                 />
                               ) : (
-                                <Package
-                                  className="h-5 w-5"
-                                  style={{ color: 'var(--ui-accent)' }}
-                                />
+                                <AetheriumIcon name="mods" className="h-5 w-5" />
                               )}
                             </div>
 
@@ -2053,7 +2043,7 @@ export const InstancesPage: React.FC = () => {
                                 disabled={updatingMods}
                                 loading={updatingMods}
                                 onClick={() => runModUpdates([mod.file_name])}
-                                icon={<Download className="h-3.5 w-3.5" />}
+                                icon={<AetheriumIcon name="download" className="h-3.5 w-3.5" />}
                               >
                                 {language === 'vi' ? 'Cập nhật' : 'Update'}
                               </TactileButton>
@@ -2074,7 +2064,7 @@ export const InstancesPage: React.FC = () => {
                                 setMods((prev) => prev.filter((m) => m.file_name !== mod.file_name));
                                 setSelectedModFiles((prev) => prev.filter((f) => f !== mod.file_name));
                               }}
-                              icon={<Trash2 className="h-3.5 w-3.5" />}
+                              icon={<AetheriumIcon name="trash" className="h-3.5 w-3.5" />}
                             />
                           </div>
                         </div>
@@ -2200,7 +2190,7 @@ export const InstancesPage: React.FC = () => {
                                     identifier: w.folder_name,
                                   })
                                 }
-                                icon={<Play className="h-3.5 w-3.5 fill-current" />}
+                                icon={<AetheriumIcon name="play" className="h-3.5 w-3.5" />}
                               >
                                 {translate(language, 'instances.quickPlayWorld')}
                               </TactileButton>
@@ -2365,7 +2355,7 @@ export const InstancesPage: React.FC = () => {
                                 );
                                 await loadInspectorData();
                               }}
-                              icon={<Trash2 className="h-3.5 w-3.5" />}
+                              icon={<AetheriumIcon name="trash" className="h-3.5 w-3.5" />}
                             />
                           </div>
                         </div>
@@ -2426,10 +2416,7 @@ export const InstancesPage: React.FC = () => {
                     </div>
                   ) : (
                     <div className="flex flex-col items-center justify-center py-10 gap-2 text-center">
-                      <Camera
-                        className="h-9 w-9"
-                        style={{ color: 'var(--ui-text-muted)' }}
-                      />
+                      <AetheriumIcon name="screenshots" className="h-9 w-9" />
                       <span
                         className="text-xs"
                         style={{ color: 'var(--ui-text-muted)' }}
@@ -2525,7 +2512,7 @@ export const InstancesPage: React.FC = () => {
                             size="sm"
                             loading={pingingAddr === srv.address}
                             onClick={() => handlePingServer(srv.address)}
-                            icon={<RefreshCw className="h-3.5 w-3.5" />}
+                            icon={<AetheriumIcon name="refresh" className="h-3.5 w-3.5" />}
                           >
                             {translate(language, 'instances.pingServer')}
                           </TactileButton>
@@ -2539,7 +2526,7 @@ export const InstancesPage: React.FC = () => {
                                 identifier: srv.address,
                               })
                             }
-                            icon={<Gamepad2 className="h-3.5 w-3.5" />}
+                            icon={<AetheriumIcon name="instances" className="h-3.5 w-3.5" />}
                           >
                             {translate(language, 'instances.quickPlayServer')}
                           </TactileButton>
@@ -2628,7 +2615,7 @@ export const InstancesPage: React.FC = () => {
                                   identifier: srv.address,
                                 })
                               }
-                              icon={<Play className="h-3 w-3 fill-current" />}
+                              icon={<AetheriumIcon name="play" className="h-3.5 w-3.5" />}
                             />
                           </div>
                         </div>
@@ -3266,7 +3253,7 @@ export const InstancesPage: React.FC = () => {
                       loading={scanningTranslate}
                       disabled={translating}
                       onClick={() => handleScanTranslate()}
-                      icon={<RefreshCw className="h-3.5 w-3.5" />}
+                      icon={<AetheriumIcon name="refresh" className="h-3.5 w-3.5" />}
                     >
                       {language === 'vi' ? 'Quét lại' : 'Rescan'}
                     </TactileButton>
@@ -3276,7 +3263,7 @@ export const InstancesPage: React.FC = () => {
                       size="sm"
                       disabled={translating}
                       onClick={handleClearTranslateCache}
-                      icon={<Database className="h-3.5 w-3.5" />}
+                      icon={<AetheriumIcon name="storage" className="h-3.5 w-3.5" />}
                     >
                       {language === 'vi' ? 'Xóa Cache Dịch' : 'Clear Cache'}
                     </TactileButton>
@@ -3290,7 +3277,7 @@ export const InstancesPage: React.FC = () => {
                           'resourcepacks',
                         )
                       }
-                      icon={<FolderOpen className="h-3.5 w-3.5" />}
+                      icon={<AetheriumIcon name="folder" className="h-3.5 w-3.5" />}
                     >
                       {language === 'vi'
                         ? 'Mở thư mục Resource Packs'
@@ -3413,7 +3400,7 @@ export const InstancesPage: React.FC = () => {
                               className="flex items-center gap-1.5 text-[11px]"
                               style={{ color: 'var(--ui-warning)' }}
                             >
-                              <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                              <AetheriumIcon name="alert" className="h-3.5 w-3.5" />
                               <span className="truncate">{w}</span>
                             </div>
                           ))}
@@ -3464,7 +3451,7 @@ export const InstancesPage: React.FC = () => {
                         color: 'var(--ui-text-secondary)',
                       }}
                     >
-                      <FolderOpen className="h-3.5 w-3.5" />
+                      <AetheriumIcon name="folder" className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
@@ -3477,7 +3464,7 @@ export const InstancesPage: React.FC = () => {
                         border: '1px solid var(--ui-accent)',
                       }}
                     >
-                      <Package className="h-3.5 w-3.5 shrink-0" />
+                      <AetheriumIcon name="mods" className="h-3.5 w-3.5" />
                       <span>{language === 'vi' ? 'Tìm Mod' : 'Browse Mods'}</span>
                     </button>
                   </div>
@@ -3511,7 +3498,7 @@ export const InstancesPage: React.FC = () => {
                       onClick={() => stopRunningInstance()}
                       className="ui-btn ui-btn-danger h-10 flex-1 rounded-xl text-sm font-bold"
                     >
-                      <Square className="h-3.5 w-3.5 fill-current" />
+                      <AetheriumIcon name="stop" tone="cta" className="h-3.5 w-3.5" />
                       <span>{language === 'vi' ? 'Dừng game' : 'Stop Game'}</span>
                     </button>
                   ) : (
@@ -3521,7 +3508,7 @@ export const InstancesPage: React.FC = () => {
                       onClick={() => launchInstance(selectedInstance.id)}
                       className="ui-btn ui-btn-play h-10 flex-1 rounded-xl text-sm font-bold"
                     >
-                      <Play className="h-4 w-4 fill-current" />
+                      <AetheriumIcon name="play" tone="cta" className="h-4 w-4" />
                       <span>
                         {isLaunching
                           ? language === 'vi'

@@ -2,14 +2,10 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Clock,
-  Copy,
   Flame,
-  Gamepad2,
-  RefreshCw,
-  Search,
   Trophy,
-  User,
 } from 'lucide-react';
+import { AetheriumIcon } from '../components/common/AetheriumIcon';
 import { tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
 import type {
@@ -235,7 +231,7 @@ export const ProfilePage: React.FC = () => {
                   {copiedUuid ? (
                     <Check className="h-3 w-3 text-emerald-400" />
                   ) : (
-                    <Copy className="h-3 w-3" />
+                    <AetheriumIcon name="copy" className="h-3 w-3" />
                   )}
                 </button>
               )}
@@ -250,7 +246,7 @@ export const ProfilePage: React.FC = () => {
                   border: '1px solid var(--ui-border-color)',
                 }}
               >
-                <User className="h-3 w-3" />
+                <AetheriumIcon name="accounts" className="h-3.5 w-3.5" />
                 <span>{vi ? 'Đổi skin / áo choàng' : 'Skin & Cape Studio'}</span>
               </button>
             </div>
@@ -312,7 +308,7 @@ export const ProfilePage: React.FC = () => {
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Gamepad2 className="h-4 w-4 text-emerald-400" />
+            <AetheriumIcon name="instances" className="h-4 w-4" />
             <h2 className="font-display text-sm font-bold" style={{ color: 'var(--ui-text-primary)' }}>
               {vi
                 ? 'Biểu đồ giờ chơi theo ngày (53 tuần)'
@@ -566,7 +562,7 @@ export const ProfilePage: React.FC = () => {
                   border: '1px solid var(--ui-border-color)',
                 }}
               >
-                <Search className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-text-muted)' }} />
+                <AetheriumIcon name="search" className="h-3.5 w-3.5" />
                 <input
                   type="text"
                   value={statsQuery}
@@ -588,7 +584,7 @@ export const ProfilePage: React.FC = () => {
                   color: 'var(--ui-text-secondary)',
                 }}
               >
-                <RefreshCw className={`h-3.5 w-3.5 ${loadingStats ? 'animate-spin' : ''}`} />
+                <AetheriumIcon name="refresh" className={`h-3.5 w-3.5 ${loadingStats ? 'animate-spin' : ''}`} />
               </button>
             </form>
           </div>

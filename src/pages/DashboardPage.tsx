@@ -5,14 +5,7 @@ import {
   ChevronDown,
   Film,
   Flame,
-  FolderOpen,
-  Play,
   Plus,
-  Server,
-  Settings,
-  Square,
-  Terminal,
-  Trash2,
 } from 'lucide-react';
 import { isTauriRuntime, tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
@@ -21,6 +14,7 @@ import type {
   ModLoaderType,
   PlayActivitySummary,
 } from '../types';
+import { AetheriumIcon, getLoaderIconName } from '../components/common/AetheriumIcon';
 import { TactileButton } from '../components/common/UiverseComponents';
 import { PlayerHeadAvatar } from '../components/layout/WindowTitlebar';
 
@@ -276,7 +270,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     className="h-full w-full object-cover"
                   />
                 ) : (
-                  <Server className="h-3.5 w-3.5" style={{ color: 'var(--ui-text-muted)' }} />
+                  <AetheriumIcon name="servers" className="h-4 w-4" />
                 )}
               </button>
             ))}
@@ -313,7 +307,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     className="ui-input text-xs min-h-[34px] py-1 flex-1"
                   />
                   <TactileButton variant="play" size="sm" type="submit" disabled={!selectedInstance || !activeAccount}>
-                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <AetheriumIcon name="play" tone="cta" className="h-3.5 w-3.5" />
                   </TactileButton>
                 </form>
               )}
@@ -389,7 +383,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   className="ui-btn ui-btn-danger h-[64px] sm:h-[74px] min-w-[230px] sm:min-w-[310px] flex-col justify-center gap-0.5 rounded-l-xl rounded-r-none px-6 sm:px-8"
                 >
                   <span className="flex items-center gap-2 font-display text-lg sm:text-xl font-extrabold tracking-wide">
-                    <Square className="h-4 w-4 fill-current" />
+                    <AetheriumIcon name="stop" tone="cta" className="h-4 w-4" />
                     {vi ? 'DỪNG GAME' : 'STOP GAME'}
                   </span>
                   <span className="text-xs font-medium text-white/85 truncate max-w-[220px] sm:max-w-[260px]">
@@ -410,7 +404,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   className="ui-btn ui-btn-play h-[64px] sm:h-[74px] min-w-[230px] sm:min-w-[310px] flex-col justify-center gap-0.5 rounded-l-xl rounded-r-none px-6 sm:px-8"
                 >
                   <span className="flex items-center gap-2.5 font-display text-lg sm:text-xl font-extrabold tracking-wide">
-                    <Play className="h-5 w-5 fill-current" />
+                    <AetheriumIcon name="play" tone="cta" className="h-5 w-5" />
                     {isLaunching
                       ? vi
                         ? 'ĐANG MỞ...'
@@ -473,10 +467,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                             />
                           ) : (
                             <span
-                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[10px] font-bold"
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md"
                               style={{ background: lm.bg, color: lm.color }}
                             >
-                              {lm.short}
+                              <AetheriumIcon name={getLoaderIconName(inst.loader)} className="h-4 w-4" />
                             </span>
                           )}
                           <div className="min-w-0">
@@ -540,7 +534,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               aria-label={vi ? 'Xóa nền tùy chỉnh' : 'Reset background'}
               className="flex h-9 w-9 items-center justify-center rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-red-300 transition-colors hover:bg-red-600/80 hover:text-white"
             >
-              <Trash2 className="h-4 w-4" />
+              <AetheriumIcon name="trash" className="h-4 w-4" />
             </button>
           )}
 
@@ -553,7 +547,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   title="Console"
                   className="flex h-9 w-9 items-center justify-center rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-white/85 transition-colors hover:bg-black/70 hover:text-white"
                 >
-                  <Terminal className="h-4 w-4" />
+                  <AetheriumIcon name="console" className="h-4 w-4" />
                 </button>
               )}
               <button
@@ -562,7 +556,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 title={vi ? 'Mở thư mục' : 'Open Folder'}
                 className="flex h-9 w-9 items-center justify-center rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-white/85 transition-colors hover:bg-black/70 hover:text-white"
               >
-                <FolderOpen className="h-4 w-4" />
+                <AetheriumIcon name="folder" className="h-4 w-4" />
               </button>
               <button
                 type="button"
@@ -570,7 +564,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 title={vi ? 'Tùy chỉnh' : 'Configure'}
                 className="flex h-9 w-9 items-center justify-center rounded-full bg-black/45 backdrop-blur-md border border-white/15 text-white/85 transition-colors hover:bg-black/70 hover:text-white"
               >
-                <Settings className="h-4 w-4" />
+                <AetheriumIcon name="settings" className="h-4 w-4" />
               </button>
             </>
           )}
@@ -628,10 +622,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       />
                     ) : (
                       <span
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-bold"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg"
                         style={{ background: lm.bg, color: lm.color }}
                       >
-                        {lm.short}
+                        <AetheriumIcon name={getLoaderIconName(inst.loader)} className="h-5 w-5" />
                       </span>
                     )}
                     <div className="min-w-0">
@@ -658,7 +652,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       color: 'var(--ui-install-text)',
                     }}
                   >
-                    <Play className="h-3.5 w-3.5 fill-current" />
+                    <AetheriumIcon name="play" className="h-3.5 w-3.5" />
                   </button>
                 </div>
               );

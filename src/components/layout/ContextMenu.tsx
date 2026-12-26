@@ -1,27 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ArrowUpCircle,
   Clipboard,
   ClipboardCopy,
-  Copy,
   ExternalLink,
-  FolderOpen,
-  Gamepad2,
   Globe,
-  Home,
   Layers,
-  Package,
-  Palette,
-  Play,
   Scissors,
-  Server,
-  Settings,
-  UserCheck,
 } from 'lucide-react';
 import { tauriClient } from '../../services/tauriClient';
 import { UIVERSE_KIT_PRESETS } from '../../services/themeEngine';
 import { useLauncherStore } from '../../store/useLauncherStore';
 import type { NavTabId, UiverseKitId } from '../../types';
+import { AetheriumIcon } from '../common/AetheriumIcon';
 
 const KIT_ORDER: UiverseKitId[] = [
   'aether-prismatic',
@@ -274,7 +264,7 @@ export const ContextMenu: React.FC = () => {
       {
         id: 'copy-project-title',
         label: isVi ? 'Sao chép tên dự án' : 'Copy Project Name',
-        icon: <Copy className="h-3.5 w-3.5" />,
+        icon: <AetheriumIcon name="copy" className="h-3.5 w-3.5" />,
         onClick: () => {
           navigator.clipboard?.writeText(title).catch(() => {});
         },
@@ -290,7 +280,7 @@ export const ContextMenu: React.FC = () => {
         label: isVi
           ? `Chơi ngay: ${targetInstance.name}`
           : `Play: ${targetInstance.name}`,
-        icon: <Play className="h-3.5 w-3.5 fill-current" />,
+        icon: <AetheriumIcon name="play" className="h-3.5 w-3.5" />,
         accent: true,
         disabled: !activeAccount,
         onClick: () => {
@@ -301,13 +291,13 @@ export const ContextMenu: React.FC = () => {
       {
         id: 'open-mc-folder',
         label: isVi ? 'Mở thư mục .minecraft' : 'Open .minecraft Folder',
-        icon: <FolderOpen className="h-3.5 w-3.5" />,
+        icon: <AetheriumIcon name="folder" className="h-3.5 w-3.5" />,
         onClick: () => tauriClient.openInstanceFolder(targetInstance.id),
       },
       {
         id: 'manage-instance-mods',
         label: isVi ? 'Quản lý Mods của Instance' : 'Manage Instance Mods',
-        icon: <Package className="h-3.5 w-3.5" />,
+        icon: <AetheriumIcon name="mods" className="h-3.5 w-3.5" />,
         onClick: () => {
           selectInstance(targetInstance.id);
           setActiveTab('instances');
@@ -318,7 +308,7 @@ export const ContextMenu: React.FC = () => {
       instGroup.push({
         id: 'duplicate-instance',
         label: isVi ? 'Nhân bản Instance' : 'Duplicate Instance',
-        icon: <Copy className="h-3.5 w-3.5" />,
+        icon: <AetheriumIcon name="copy" className="h-3.5 w-3.5" />,
         onClick: () => duplicateInstance(targetInstance.id),
       });
     }
@@ -327,12 +317,12 @@ export const ContextMenu: React.FC = () => {
 
   // 4. Quick Navigation
   const navItems: Array<{ tab: NavTabId; vi: string; en: string; icon: React.ReactNode }> = [
-    { tab: 'dashboard', vi: 'Trang chủ', en: 'Dashboard', icon: <Home className="h-3.5 w-3.5" /> },
-    { tab: 'instances', vi: 'Instances', en: 'Instances', icon: <Gamepad2 className="h-3.5 w-3.5" /> },
-    { tab: 'servers', vi: 'Danh bạ Máy chủ', en: 'Servers', icon: <Server className="h-3.5 w-3.5" /> },
-    { tab: 'content', vi: 'Kho Mods & Modpack', en: 'Mods & Modpacks', icon: <Package className="h-3.5 w-3.5" /> },
-    { tab: 'accounts', vi: 'Tài khoản & Skin 3D', en: 'Accounts & Skins', icon: <UserCheck className="h-3.5 w-3.5" /> },
-    { tab: 'settings', vi: 'Cài đặt', en: 'Settings', icon: <Settings className="h-3.5 w-3.5" /> },
+    { tab: 'dashboard', vi: 'Trang chủ', en: 'Dashboard', icon: <AetheriumIcon name="launchpad" className="h-3.5 w-3.5" /> },
+    { tab: 'instances', vi: 'Instances', en: 'Instances', icon: <AetheriumIcon name="instances" className="h-3.5 w-3.5" /> },
+    { tab: 'servers', vi: 'Danh bạ Máy chủ', en: 'Servers', icon: <AetheriumIcon name="servers" className="h-3.5 w-3.5" /> },
+    { tab: 'content', vi: 'Kho Mods & Modpack', en: 'Mods & Modpacks', icon: <AetheriumIcon name="mods" className="h-3.5 w-3.5" /> },
+    { tab: 'accounts', vi: 'Tài khoản & Skin 3D', en: 'Accounts & Skins', icon: <AetheriumIcon name="accounts" className="h-3.5 w-3.5" /> },
+    { tab: 'settings', vi: 'Cài đặt', en: 'Settings', icon: <AetheriumIcon name="settings" className="h-3.5 w-3.5" /> },
   ];
   groups.push(
     navItems.map((n) => ({
@@ -352,13 +342,13 @@ export const ContextMenu: React.FC = () => {
       label: isVi
         ? `Đổi Theme → ${UIVERSE_KIT_PRESETS[nextKit].name}`
         : `Switch Theme → ${UIVERSE_KIT_PRESETS[nextKit].name}`,
-      icon: <Palette className="h-3.5 w-3.5" />,
+      icon: <AetheriumIcon name="palette" className="h-3.5 w-3.5" />,
       onClick: () => setUiKit(nextKit),
     },
     {
       id: 'check-updates',
       label: isVi ? 'Kiểm tra cập nhật Launcher' : 'Check Launcher Updates',
-      icon: <ArrowUpCircle className="h-3.5 w-3.5" />,
+      icon: <AetheriumIcon name="update" className="h-3.5 w-3.5" />,
       onClick: () => {
         checkForUpdate(true);
       },

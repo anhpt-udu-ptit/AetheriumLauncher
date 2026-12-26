@@ -1,18 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  CornerDownLeft,
-  Gamepad2,
-  Globe,
-  Package,
-  Rocket,
-  Search,
-  Settings,
-  Terminal,
-  User,
-  X,
-} from 'lucide-react';
+import { CornerDownLeft, X } from 'lucide-react';
 import { useLauncherStore } from '../../store/useLauncherStore';
 import type { NavTabId } from '../../types';
+import { AetheriumIcon, type AetheriumIconName } from '../common/AetheriumIcon';
 
 interface PaletteItem {
   id: string;
@@ -20,7 +10,7 @@ interface PaletteItem {
   title: string;
   subtitle: string;
   meta?: string;
-  icon: React.ComponentType<{ className?: string }>;
+  iconName: AetheriumIconName;
   onSelect: () => void;
   onSecondary?: () => void;
 }
@@ -74,7 +64,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           ? `Khởi chạy ${inst.mc_version} với ${inst.loader}`
           : `Launch ${inst.mc_version} with ${inst.loader}`,
         meta: inst.mc_version,
-        icon: Rocket,
+        iconName: 'launchpad',
         onSelect: () => {
           selectInstance(inst.id);
           launchInstance(inst.id);
@@ -91,63 +81,63 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       id: NavTabId;
       title: string;
       subtitle: string;
-      icon: React.ComponentType<{ className?: string }>;
+      iconName: AetheriumIconName;
       kw: string;
     }> = [
       {
         id: 'dashboard',
         title: 'Launchpad',
         subtitle: vi ? 'Màn hình chính & khởi chạy nhanh' : 'Home screen & quick launch',
-        icon: Rocket,
+        iconName: 'launchpad',
         kw: 'home dashboard launchpad trang chu',
       },
       {
         id: 'profile',
         title: vi ? 'Hồ sơ & Thống kê' : 'Profile & Stats',
         subtitle: vi ? 'Chuỗi ngày chơi, biểu đồ nhiệt & rank máy chủ' : 'Play streak, heatmap & server stats',
-        icon: User,
+        iconName: 'accounts',
         kw: 'profile stats streak heatmap rank ho so thong ke chuoi ngay',
       },
       {
         id: 'instances',
         title: vi ? 'Phiên bản / Instances' : 'Versions / Instances',
         subtitle: vi ? 'Quản lý hồ sơ, mod, thế giới & Việt hóa' : 'Manage profiles, mods, worlds & translate',
-        icon: Gamepad2,
+        iconName: 'instances',
         kw: 'instances versions profiles mods worlds ho so phien ban',
       },
       {
         id: 'content',
         title: vi ? 'Khám phá Mod & Modpack' : 'Explore Mods & Modpacks',
         subtitle: vi ? 'Tìm từ Modrinth, CurseForge, FTB, Technic, ATLauncher' : 'Browse 5 mod and modpack sources',
-        icon: Package,
+        iconName: 'mods',
         kw: 'explore mods modpacks shaders resource packs kham pha',
       },
       {
         id: 'servers',
         title: vi ? 'Máy chủ' : 'Servers',
         subtitle: vi ? 'Danh bạ 1.500+ máy chủ Minecraft toàn cầu' : 'Browse 1,500+ global Minecraft servers',
-        icon: Globe,
+        iconName: 'servers',
         kw: 'servers multiplayer may chu hypixel',
       },
       {
         id: 'accounts',
         title: vi ? 'Tài khoản & Skin 3D' : 'Accounts & Skin Studio',
         subtitle: vi ? 'Đổi skin, áo choàng & quản lý tài khoản' : 'Change skins, capes & accounts',
-        icon: User,
+        iconName: 'accounts',
         kw: 'accounts skin cape tai khoan ao choang',
       },
       {
         id: 'console',
         title: 'Console & Crash',
         subtitle: vi ? 'Theo dõi log trực tiếp & phân tích crash' : 'Live game logs & crash analyzer',
-        icon: Terminal,
+        iconName: 'console',
         kw: 'console logs crash debug',
       },
       {
         id: 'settings',
         title: vi ? 'Cài đặt' : 'Settings',
         subtitle: vi ? 'RAM, độ phân giải, Java, FPS & giao diện' : 'RAM, resolution, Java, FPS & theme',
-        icon: Settings,
+        iconName: 'settings',
         kw: 'settings config ram java theme cai dat giao dien',
       },
     ];
@@ -165,7 +155,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         group: 'suggestions',
         title: n.title,
         subtitle: n.subtitle,
-        icon: n.icon,
+        iconName: n.iconName,
         onSelect: () => {
           setActiveTab(n.id);
           onClose();
@@ -179,7 +169,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             group: 'search',
             title: vi ? `Tìm "${query.trim()}" trong Mods & Modpacks` : `Search "${query.trim()}" in Mods & Modpacks`,
             subtitle: 'Modrinth / CurseForge / FTB / Technic / ATLauncher',
-            icon: Package,
+            iconName: 'mods',
             onSelect: () => {
               setGlobalSearchQuery(query.trim());
               setActiveTab('content');
@@ -191,7 +181,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             group: 'search',
             title: vi ? `Tìm "${query.trim()}" trong Máy chủ` : `Search "${query.trim()}" in Servers`,
             subtitle: vi ? 'Mở danh bạ máy chủ' : 'Open server browser',
-            icon: Globe,
+            iconName: 'servers',
             onSelect: () => {
               setActiveTab('servers');
               onClose();
@@ -238,7 +228,6 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   const searches = items.filter((i) => i.group === 'search');
 
   const renderRow = (item: PaletteItem, idx: number) => {
-    const Icon = item.icon;
     const active = idx === selectedIndex;
     return (
       <button
@@ -252,7 +241,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         }}
       >
         <div className="flex items-center gap-3 min-w-0">
-          <Icon className="h-4 w-4 shrink-0" />
+          <AetheriumIcon name={item.iconName} className="h-[18px] w-[18px]" />
           <div className="min-w-0">
             <div className="text-[13px] font-bold truncate" style={{ color: 'var(--ui-text-primary)' }}>
               {item.title}
@@ -300,7 +289,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           className="flex items-center gap-3 px-4 h-12 border-b shrink-0"
           style={{ borderColor: 'var(--ui-border-color)' }}
         >
-          <Search className="h-4 w-4 shrink-0" style={{ color: 'var(--ui-text-muted)' }} />
+          <AetheriumIcon name="search" className="h-4 w-4" />
           <input
             ref={inputRef}
             type="text"

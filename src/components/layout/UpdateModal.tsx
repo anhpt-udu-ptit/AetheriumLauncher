@@ -1,14 +1,12 @@
 import React, { useState } from 'react';
 import {
   AlertCircle,
-  ArrowUpCircle,
   CheckCircle2,
   Loader2,
-  Package,
-  RefreshCw,
   Sparkles,
   X,
 } from 'lucide-react';
+import { AetheriumIcon } from '../common/AetheriumIcon';
 import { TactileButton, UiverseBadge, UiverseCard } from '../common/UiverseComponents';
 import { useLauncherStore } from '../../store/useLauncherStore';
 import type { UpdateAssetInfo } from '../../types';
@@ -106,7 +104,7 @@ export const UpdateModal: React.FC = () => {
               }}
             >
               {updateInfo?.update_available ? (
-                <ArrowUpCircle className="w-5 h-5" />
+                <AetheriumIcon name="update" className="w-5 h-5" />
               ) : (
                 <Sparkles className="w-5 h-5" />
               )}
@@ -256,7 +254,7 @@ export const UpdateModal: React.FC = () => {
                         }
                       >
                         <div className="flex items-center gap-2 min-w-0">
-                          <Package className="w-4 h-4 shrink-0" />
+                          <AetheriumIcon name="mods" className="w-4 h-4" />
                           <div className="min-w-0">
                             <div className="font-bold text-xs truncate">
                               {isMsi ? 'MSI Installer' : 'NSIS Setup (.exe)'}
@@ -379,7 +377,7 @@ export const UpdateModal: React.FC = () => {
               size="sm"
               disabled={installingUpdate}
               onClick={() => checkForUpdate(true)}
-              icon={checkingUpdate ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+              icon={checkingUpdate ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <AetheriumIcon name="refresh" className="w-3.5 h-3.5" />}
             >
               {isVietnamese ? 'Kiểm tra lại' : 'Check Again'}
             </TactileButton>
@@ -391,7 +389,7 @@ export const UpdateModal: React.FC = () => {
                 loading={installingUpdate}
                 disabled={!currentAsset || installingUpdate}
                 onClick={handleInstall}
-                icon={<ArrowUpCircle className="w-4 h-4" />}
+                icon={<AetheriumIcon name="update" className="w-4 h-4" />}
               >
                 {isVietnamese ? 'Cập nhật & Khởi động lại' : 'Update & Restart'}
               </TactileButton>

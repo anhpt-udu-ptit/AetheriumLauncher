@@ -2,18 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import {
-  Anvil,
-  Box,
   Check,
   ChevronDown,
-  Feather,
-  Flame,
   Loader2,
-  Search,
-  Sparkles,
   X,
 } from 'lucide-react';
 import type { ModLoaderType } from '../../types';
+import { AetheriumIcon, getLoaderIconName } from './AetheriumIcon';
 
 export interface TactileButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement> {
@@ -143,7 +138,7 @@ export const QuestSearchInput = React.forwardRef<
           className="shrink-0 inline-flex items-center"
           style={{ color: 'var(--ui-text-muted)' }}
         >
-          {icon ?? <Search className="h-4 w-4" />}
+          {icon ?? <AetheriumIcon name="search" className="h-4 w-4" />}
         </span>
         <input
           ref={ref}
@@ -458,39 +453,28 @@ export const LoaderBadge: React.FC<LoaderBadgeProps> = ({
   version,
   className,
 }) => {
-  const meta = (() => {
+  const tone = (() => {
     switch (loader) {
       case 'Fabric':
-        return {
-          icon: <Feather className="h-3 w-3" />,
-          tone: 'accent' as const,
-        };
+        return 'accent' as const;
       case 'Quilt':
-        return {
-          icon: <Sparkles className="h-3 w-3" />,
-          tone: 'secondary' as const,
-        };
+        return 'secondary' as const;
       case 'Forge':
-        return {
-          icon: <Anvil className="h-3 w-3" />,
-          tone: 'warning' as const,
-        };
+        return 'warning' as const;
       case 'NeoForge':
-        return {
-          icon: <Flame className="h-3 w-3" />,
-          tone: 'danger' as const,
-        };
+        return 'danger' as const;
       case 'Vanilla':
       default:
-        return {
-          icon: <Box className="h-3 w-3" />,
-          tone: 'success' as const,
-        };
+        return 'success' as const;
     }
   })();
 
   return (
-    <UiverseBadge tone={meta.tone} icon={meta.icon} className={className}>
+    <UiverseBadge
+      tone={tone}
+      icon={<AetheriumIcon name={getLoaderIconName(loader)} className="h-3.5 w-3.5" />}
+      className={className}
+    >
       {loader}
       {version ? ` ${version}` : ''}
     </UiverseBadge>
