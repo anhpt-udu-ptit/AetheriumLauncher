@@ -241,6 +241,69 @@ async fn list_accounts(state: State<'_, AppState>) -> AppResult<Vec<AccountProfi
 }
 
 #[tauri::command]
+async fn login_microsoft_popup(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> AppResult<AccountProfile> {
+    if let Some(existing) = app.get_webview_window("ms-auth-popup") {
+        let _ = existing.close();
+    }
+
+    let (tx, rx) = tokio::sync::oneshot::channel::<Result<String, String>>();
+    let sender_arc = std::sync::Arc::new(std::sync::Mutex::new(Some(tx)));
+
+    let auth_url: tauri::Url = crate::services::auth::microsoft::MS_LIVE_DESKTOP_AUTH_URL
+        .parse()
+        .map_err(|e| AppError::from(format!("Invalid Microsoft auth URL: {}", e)))?;
+
+    let app_for_nav = app.clone();
+    let tx_for_nav = sender_arc.clone();
+    let popup = tauri::WebviewWindowBuilder::new(
+        &app,
+        "ms-auth-popup",
+        tauri::WebviewUrl::External(auth_url),
+    )
+    .title("Đăng nhập tài khoản Microsoft — Aetherium Launcher")
+    .inner_size(500.0, 680.0)
+    .center()
+    .resizable(true)
+    .on_navigation(move |url| {
+        if let Some(result) =
+            crate::services::auth::microsoft::parse_live_desktop_callback(url.as_str())
+        {
+            if let Some(sender) = tx_for_nav.lock().unwrap().take() {
+                let _ = sender.send(result);
+            }
+            if let Some(win) = app_for_nav.get_webview_window("ms-auth-popup") {
+                let _ = win.close();
+            }
+            return false;
+        }
+        true
+    })
+    .build()
+    .map_err(|e| AppError::from(format!("Không thể mở cửa sổ đăng nhập Microsoft: {}", e)))?;
+
+    let tx_for_close = sender_arc;
+    popup.on_window_event(move |event| {
+        if matches!(event, tauri::WindowEvent::Destroyed) {
+            if let Some(sender) = tx_for_close.lock().unwrap().take() {
+                let _ = sender.send(Err("Đã đóng cửa sổ đăng nhập Microsoft.".to_string()));
+            }
+        }
+    });
+
+    let code = tokio::time::timeout(std::time::Duration::from_secs(300), rx)
+        .await
+        .map_err(|_| AppError::from("Hết thời gian chờ đăng nhập Microsoft."))?
+        .map_err(|_| AppError::from("Đã hủy đăng nhập Microsoft."))?
+        .map_err(AppError::from)?;
+
+    let profile = crate::services::auth::microsoft::exchange_live_desktop_code(&code).await?;
+    upsert_account(&state, profile).map(|p| p.redacted_for_ipc())
+}
+
+#[tauri::command]
 async fn start_microsoft_device_login(
     state: State<'_, AppState>,
     client_id: Option<String>,
@@ -1090,6 +1153,15 @@ async fn launch_instance(
             if let Some(inst) = instances.iter_mut().find(|i| i.id == instance_id) {
                 inst.last_played = Some(chrono::Utc::now().to_rfc3339());
             }
+        }
+        {
+            let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+            let mut settings = state.settings.lock().unwrap();
+            if !settings.play_dates.contains(&today) {
+                settings.play_dates.push(today);
+                settings.play_dates.sort();
+            }
+            settings.total_sessions = settings.total_sessions.saturating_add(1);
         }
         let _ = state.save_all();
 
@@ -2394,10 +2466,150 @@ async fn clear_translation_cache(state: State<'_, AppState>) -> AppResult<usize>
 }
 
 #[tauri::command]
-async fn get_minecraft_news(
-    limit: Option<usize>,
-) -> AppResult<Vec<services::content::extra_providers::NewsArticleItem>> {
-    services::content::extra_providers::fetch_minecraft_news(limit.unwrap_or(6)).await
+async fn pick_hero_background(
+    state: State<'_, AppState>,
+) -> AppResult<Option<LauncherSettings>> {
+    #[cfg(target_os = "windows")]
+    let picked: Option<PathBuf> = tokio::task::spawn_blocking(|| {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        let script = r#"
+Add-Type -AssemblyName System.Windows.Forms
+$dlg = New-Object System.Windows.Forms.OpenFileDialog
+$dlg.Title = 'Chon video hoac anh nen (Hero Background)'
+$dlg.Filter = 'Video & Images (*.mp4;*.webm;*.mov;*.mkv;*.png;*.jpg;*.jpeg;*.webp)|*.mp4;*.webm;*.mov;*.mkv;*.png;*.jpg;*.jpeg;*.webp|All Files (*.*)|*.*'
+if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+    [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+    Write-Output $dlg.FileName
+}
+"#;
+        let output = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-STA", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output()
+            .ok()?;
+        let path_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
+        if path_str.is_empty() {
+            None
+        } else {
+            Some(PathBuf::from(path_str))
+        }
+    })
+    .await
+    .map_err(|e| AppError::from(format!("Dialog task failed: {}", e)))?;
+
+    #[cfg(not(target_os = "windows"))]
+    let picked: Option<PathBuf> = None;
+
+    let Some(src_path) = picked else {
+        return Ok(None);
+    };
+    if !src_path.is_file() {
+        return Err(AppError::from("Selected file does not exist"));
+    }
+
+    let ext = src_path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_lowercase();
+    let kind = match ext.as_str() {
+        "mp4" | "webm" | "mov" | "mkv" => "video",
+        "png" | "jpg" | "jpeg" | "webp" => "image",
+        _ => {
+            return Err(AppError::from(
+                "Unsupported file format. Choose mp4, webm, mov, mkv, png, jpg, jpeg, or webp.",
+            ))
+        }
+    };
+
+    let data_root = state.data_root();
+    let bg_dir = data_root.join("shared").join("backgrounds");
+    std::fs::create_dir_all(&bg_dir)?;
+
+    // Clean up old hero_* files before copying new selection
+    if let Ok(entries) = std::fs::read_dir(&bg_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("hero_") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+
+    let ts = chrono::Utc::now().timestamp_millis();
+    let dest_path = bg_dir.join(format!("hero_{}.{}", ts, ext));
+    std::fs::copy(&src_path, &dest_path)?;
+
+    let updated = {
+        let mut settings = state.settings.lock().unwrap();
+        settings.hero_background_path = Some(dest_path.to_string_lossy().to_string());
+        settings.hero_background_kind = Some(kind.to_string());
+        settings.clone()
+    };
+    state.save_all()?;
+    Ok(Some(updated))
+}
+
+#[tauri::command]
+async fn clear_hero_background(state: State<'_, AppState>) -> AppResult<LauncherSettings> {
+    let data_root = state.data_root();
+    let bg_dir = data_root.join("shared").join("backgrounds");
+    if let Ok(entries) = std::fs::read_dir(&bg_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("hero_") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+    let updated = {
+        let mut settings = state.settings.lock().unwrap();
+        settings.hero_background_path = None;
+        settings.hero_background_kind = None;
+        settings.clone()
+    };
+    state.save_all()?;
+    Ok(updated)
+}
+
+#[tauri::command]
+async fn get_player_activity(
+    state: State<'_, AppState>,
+) -> AppResult<services::player_stats::PlayActivitySummary> {
+    let (play_dates, total_sessions) = {
+        let s = state.settings.lock().unwrap();
+        (s.play_dates.clone(), s.total_sessions)
+    };
+    let total_play_time_seconds: u64 = {
+        let instances = state.instances.lock().unwrap();
+        instances.iter().map(|i| i.play_time_seconds).sum()
+    };
+    let today = chrono::Local::now().date_naive();
+    Ok(services::player_stats::compute_play_activity(
+        &play_dates,
+        total_sessions,
+        total_play_time_seconds,
+        today,
+    ))
+}
+
+#[tauri::command]
+async fn get_player_server_stats(
+    state: State<'_, AppState>,
+    username: String,
+    uuid: Option<String>,
+) -> AppResult<services::player_stats::PlayerServerStatsReport> {
+    let hypixel_key = {
+        let s = state.settings.lock().unwrap();
+        s.hypixel_api_key.clone()
+    };
+    services::player_stats::fetch_player_server_stats(
+        &username,
+        uuid.as_deref(),
+        hypixel_key.as_deref(),
+    )
+    .await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -2464,6 +2676,7 @@ pub fn run() {
             get_settings,
             update_settings,
             list_accounts,
+            login_microsoft_popup,
             start_microsoft_device_login,
             poll_microsoft_device_login,
             remove_account,
@@ -2536,7 +2749,10 @@ pub fn run() {
             scan_instance_translatables,
             translate_instance_mods,
             clear_translation_cache,
-            get_minecraft_news,
+            pick_hero_background,
+            clear_hero_background,
+            get_player_activity,
+            get_player_server_stats,
             get_mojang_cosmetics,
             lookup_mojang_skin,
             apply_mojang_skin,

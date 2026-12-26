@@ -43,6 +43,16 @@ pub struct LauncherSettings {
     pub hibernation_mode: HibernationMode,
     #[serde(default)]
     pub preferred_java_vendor: JavaVendorSource,
+    #[serde(default)]
+    pub hero_background_path: Option<String>,
+    #[serde(default)]
+    pub hero_background_kind: Option<String>,
+    #[serde(default)]
+    pub play_dates: Vec<String>,
+    #[serde(default)]
+    pub total_sessions: u32,
+    #[serde(default)]
+    pub hypixel_api_key: Option<String>,
 }
 
 impl Default for LauncherSettings {
@@ -70,6 +80,11 @@ impl Default for LauncherSettings {
             os_boost: OsBoostConfig::default(),
             hibernation_mode: HibernationMode::default(),
             preferred_java_vendor: JavaVendorSource::default(),
+            hero_background_path: None,
+            hero_background_kind: None,
+            play_dates: Vec::new(),
+            total_sessions: 0,
+            hypixel_api_key: None,
         }
     }
 }

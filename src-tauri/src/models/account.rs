@@ -27,6 +27,8 @@ pub struct AccountProfile {
     #[serde(default)]
     pub cape_url: Option<String>,
     pub skin_variant: SkinVariant,
+    #[serde(default)]
+    pub auth_flow: Option<String>,
 }
 
 impl AccountProfile {
@@ -104,6 +106,7 @@ mod tests {
             skin_url: Some("https://example.com/skin.png".to_string()),
             cape_url: None,
             skin_variant: SkinVariant::Slim,
+            auth_flow: None,
         };
 
         let safe = profile.redacted_for_ipc();

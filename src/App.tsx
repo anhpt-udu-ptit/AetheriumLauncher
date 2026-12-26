@@ -1,5 +1,6 @@
 import React, { Suspense, useEffect, useState } from 'react';
 import { AetheriumBootSplash } from './components/common/AetheriumLogo';
+import { AuthGateScreen } from './components/auth/AuthGateScreen';
 import { ContextMenu } from './components/layout/ContextMenu';
 import { CreateProfileModal } from './components/layout/CreateProfileModal';
 import { DownloadTaskbar } from './components/layout/DownloadTaskbar';
@@ -49,6 +50,8 @@ const PageFallback: React.FC = () => (
 );
 
 export const App: React.FC = () => {
+  const initialized = useLauncherStore((s) => s.initialized);
+  const accounts = useLauncherStore((s) => s.accounts);
   const activeTab = useLauncherStore((s) => s.activeTab);
   const language = useLauncherStore((s) => s.language);
   const initialize = useLauncherStore((s) => s.initialize);
@@ -83,6 +86,15 @@ export const App: React.FC = () => {
         return <DashboardPage onOpenCreateModal={() => setCreateModalOpen(true)} />;
     }
   };
+
+  if (initialized && accounts.length === 0) {
+    return (
+      <div className="ui-grid-bg relative h-screen w-screen overflow-hidden">
+        <AetheriumBootSplash />
+        <AuthGateScreen />
+      </div>
+    );
+  }
 
   return (
     <div className="ui-grid-bg relative flex h-screen w-screen flex-col overflow-hidden">

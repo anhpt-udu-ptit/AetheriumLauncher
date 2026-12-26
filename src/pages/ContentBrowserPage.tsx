@@ -5,16 +5,14 @@ import {
   ChevronRight,
   Download,
   ExternalLink,
-  Filter,
+  Eye,
   Heart,
   KeyRound,
   Layers,
-  Monitor,
   Package,
   Plus,
   RefreshCw,
   RotateCcw,
-  Server,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -927,165 +925,28 @@ export const ContentBrowserPage: React.FC = () => {
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <Package className="h-5 w-5" style={{ color: 'var(--ui-accent)' }} />
-          <h1 className="font-display text-lg font-bold">
-            {translate(language, 'content.title')}
-          </h1>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <TactileButton
-            variant="secondary"
-            size="sm"
-            loading={batchChecking}
-            disabled={!targetInstance}
-            onClick={handleBatchCheck}
-            icon={<RefreshCw className="h-3.5 w-3.5" />}
-          >
-            {translate(language, 'content.batchUpdate')}
-          </TactileButton>
-          {outdatedMods.length > 0 && (
-            <TactileButton
-              variant="primary"
-              size="sm"
-              loading={batchUpdating}
-              onClick={handleBatchUpdateOutdated}
-              icon={<Download className="h-3.5 w-3.5" />}
-            >
-              {language === 'vi'
-                ? `Cập nhật ${outdatedMods.length} Mod`
-                : `Update ${outdatedMods.length} Outdated`}
-            </TactileButton>
-          )}
-        </div>
-      </div>
-
-      {/* Top Project Type Tabs + Target Instance & Source */}
-      <UiverseCard padding="md" className="flex flex-col gap-3.5">
-        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3">
-          {/* 4 Modrinth Project Type Tabs */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {projectTypes.map((pt) => (
-              <TactileButton
-                key={pt.id}
-                variant={category === pt.id ? 'primary' : 'secondary'}
-                size="sm"
-                fullWidth
-                onClick={() => handleCategorySwitch(pt.id)}
-              >
-                {pt.label}
-              </TactileButton>
-            ))}
-          </div>
-
-          {/* Target Instance + Auto-sync toggle + Modpack Mode */}
-          <div className="flex flex-wrap items-center gap-3">
-            {category === 'modpack' && (
-              <div className="flex items-center gap-1.5">
-                <TactileButton
-                  variant={modpackMode === 'new' ? 'primary' : 'secondary'}
-                  size="sm"
-                  onClick={() => setModpackMode('new')}
-                  icon={<Plus className="h-3.5 w-3.5" />}
-                >
-                  {language === 'vi' ? 'Tạo Instance mới' : 'New Instance'}
-                </TactileButton>
-                <TactileButton
-                  variant={modpackMode === 'existing' ? 'primary' : 'secondary'}
-                  size="sm"
-                  disabled={instances.length === 0}
-                  onClick={() => setModpackMode('existing')}
-                >
-                  {language === 'vi' ? 'Cài vào Instance có sẵn' : 'Existing Instance'}
-                </TactileButton>
-              </div>
-            )}
-
-            {(category !== 'modpack' || modpackMode === 'existing') && (
-              <div className="flex items-center gap-2 min-w-[200px]">
-                <Layers
-                  className="h-4 w-4 shrink-0"
-                  style={{ color: 'var(--ui-accent)' }}
-                />
-                <UiverseSelect
-                  ariaLabel={translate(language, 'content.targetInstance')}
-                  value={targetInstance?.id ?? ''}
-                  onChange={(val) => setTargetInstanceId(val)}
-                  options={instances.map((inst) => ({
-                    value: inst.id,
-                    label: `${inst.name} (${inst.mc_version})`,
-                  }))}
-                  placeholder={language === 'vi' ? 'Chọn Instance...' : 'Select instance...'}
-                  className="flex-1 min-w-[180px]"
-                />
-              </div>
-            )}
-
-            <UiverseToggle
-              checked={autoFilterByInstance}
-              onChange={handleToggleAutoFilter}
-              label={
-                language === 'vi'
-                  ? 'Đồng bộ theo Instance'
-                  : 'Sync to Instance'
-              }
+    <div className="flex flex-col lg:flex-row gap-6 items-start">
+      {/* MAIN LEFT COLUMN: CLEAN SINGLE BAR + HORIZONTAL LUNAR-STYLE ROWS */}
+      <div className="flex-1 min-w-0 w-full flex flex-col gap-4">
+        {/* Single Clean Top Bar */}
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="w-[148px] shrink-0">
+            <UiverseSelect
+              ariaLabel={language === 'vi' ? 'Loại nội dung' : 'Content type'}
+              value={category}
+              onChange={(val) => handleCategorySwitch(val as ContentCategory)}
+              options={projectTypes
+                .filter((pt) =>
+                  source === 'FTB' || source === 'Technic' || source === 'ATLauncher'
+                    ? pt.id === 'modpack'
+                    : true,
+                )
+                .map((pt) => ({ value: pt.id, label: pt.label }))}
+              className="w-full"
             />
-
-            {category === 'mod' && targetInstance && (
-              <UiverseToggle
-                checked={hideInstalledMods}
-                onChange={setHideInstalledMods}
-                label={
-                  language === 'vi' ? 'Ẩn mod đã cài' : 'Hide installed'
-                }
-              />
-            )}
-
-            <div
-              className="flex flex-wrap items-center gap-0.5 rounded-xl p-1"
-              style={{
-                background: 'var(--ui-bg-elevated)',
-                border: '1px solid var(--ui-border-color)',
-              }}
-            >
-              {(['Modrinth', 'CurseForge', 'FTB', 'Technic', 'ATLauncher'] as const).map((src) => {
-                const active = source === src;
-                return (
-                  <button
-                    key={src}
-                    type="button"
-                    onClick={() => {
-                      if (source === src) return;
-                      setSource(src);
-                      if (src === 'FTB' || src === 'Technic' || src === 'ATLauncher') {
-                        setCategory('modpack');
-                      }
-                      setSelectedCategories([]);
-                      setSearchError(null);
-                      setPageIndex(0);
-                    }}
-                    className="rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all whitespace-nowrap"
-                    style={{
-                      background: active ? 'var(--ui-bg-surface)' : 'transparent',
-                      color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-secondary)',
-                      boxShadow: active ? '0 1px 4px rgba(0,0,0,0.22)' : 'none',
-                    }}
-                  >
-                    {src}
-                  </button>
-                );
-              })}
-            </div>
           </div>
-        </div>
 
-        {/* Search + Sort + Per Page */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-center pt-3 border-t border-[var(--ui-border-color)]">
-          <div className="lg:col-span-7">
+          <div className="flex-1 min-w-[200px]">
             <QuestSearchInput
               value={query}
               onChange={(val) => {
@@ -1093,21 +954,31 @@ export const ContentBrowserPage: React.FC = () => {
                 setPageIndex(0);
               }}
               placeholder={
-                source === 'CurseForge'
-                  ? translate(language, 'content.searchPlaceholderCurseForge')
-                  : translate(language, 'content.searchPlaceholder')
+                language === 'vi'
+                  ? `Tìm kiếm trên ${source}...`
+                  : `Search on ${source}...`
               }
-              shortcutHint="Enter"
+              shortcutHint=""
             />
           </div>
 
-          <div className="lg:col-span-3 flex items-center gap-2">
-            <span
-              className="text-xs font-semibold shrink-0"
-              style={{ color: 'var(--ui-text-secondary)' }}
-            >
-              {language === 'vi' ? 'Sắp xếp:' : 'Sort:'}
-            </span>
+          <button
+            type="button"
+            disabled={!targetInstance || batchChecking}
+            onClick={handleBatchCheck}
+            title={translate(language, 'content.batchUpdate')}
+            aria-label={translate(language, 'content.batchUpdate')}
+            className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-[var(--ui-bg-hover)] disabled:opacity-40"
+            style={{
+              background: 'var(--ui-bg-elevated)',
+              border: '1px solid var(--ui-border-color)',
+              color: 'var(--ui-text-secondary)',
+            }}
+          >
+            <RefreshCw className={`h-4 w-4 ${batchChecking ? 'animate-spin' : ''}`} />
+          </button>
+
+          <div className="w-[162px] shrink-0">
             <UiverseSelect
               ariaLabel="Sort results"
               value={sortBy}
@@ -1119,51 +990,22 @@ export const ContentBrowserPage: React.FC = () => {
                 value: opt.id,
                 label: language === 'vi' ? opt.labelVi : opt.labelEn,
               }))}
-              className="flex-1"
-            />
-          </div>
-
-          <div className="lg:col-span-2 flex items-center gap-2">
-            <span
-              className="text-xs font-semibold shrink-0"
-              style={{ color: 'var(--ui-text-secondary)' }}
-            >
-              {language === 'vi' ? 'Hiện:' : 'View:'}
-            </span>
-            <UiverseSelect
-              ariaLabel="Results per page"
-              value={String(pageSize)}
-              onChange={(val) => {
-                setPageSize(Number(val));
-                setPageIndex(0);
-              }}
-              options={[12, 24, 48].map((n) => ({
-                value: String(n),
-                label: String(n),
-              }))}
-              className="flex-1"
+              className="w-full"
             />
           </div>
         </div>
 
-        {/* Active Filter Chips */}
+        {/* Active Filter Chips (only visible when filtering) */}
         {hasActiveFilters && (
-          <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--ui-border-color)]">
-            <span
-              className="font-mono-tech text-[11px] uppercase tracking-wider mr-1"
-              style={{ color: 'var(--ui-text-muted)' }}
-            >
-              {language === 'vi' ? 'Đang lọc:' : 'Active:'}
-            </span>
-
+          <div className="flex flex-wrap items-center gap-1.5">
             {selectedVersions.map((ver) => (
               <button
                 key={`ver-${ver}`}
                 type="button"
                 onClick={() => toggleVersionFacet(ver)}
-                className="ui-badge cursor-pointer hover:border-[var(--ui-danger)] transition-colors"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors"
                 style={{
-                  borderColor: 'var(--ui-accent)',
+                  background: 'var(--ui-accent-soft)',
                   color: 'var(--ui-accent)',
                 }}
               >
@@ -1177,10 +1019,10 @@ export const ContentBrowserPage: React.FC = () => {
                 key={`ldr-${ldr}`}
                 type="button"
                 onClick={() => toggleLoaderFacet(ldr)}
-                className="ui-badge cursor-pointer hover:border-[var(--ui-danger)] transition-colors"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors"
                 style={{
-                  borderColor: 'var(--ui-accent-secondary)',
-                  color: 'var(--ui-accent-secondary)',
+                  background: 'var(--ui-bg-elevated)',
+                  color: 'var(--ui-text-primary)',
                 }}
               >
                 <span>{allCategoryLabelMap.get(ldr) ?? ldr}</span>
@@ -1193,9 +1035,9 @@ export const ContentBrowserPage: React.FC = () => {
                 key={`cat-${cat}`}
                 type="button"
                 onClick={() => toggleCategoryFacet(cat)}
-                className="ui-badge cursor-pointer hover:border-[var(--ui-danger)] transition-colors"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-colors"
                 style={{
-                  borderColor: 'var(--ui-accent)',
+                  background: 'var(--ui-bg-elevated)',
                   color: 'var(--ui-text-primary)',
                 }}
               >
@@ -1211,10 +1053,10 @@ export const ContentBrowserPage: React.FC = () => {
                   setEnvironment('all');
                   setPageIndex(0);
                 }}
-                className="ui-badge cursor-pointer hover:border-[var(--ui-danger)] transition-colors"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium"
                 style={{
-                  borderColor: 'var(--ui-success)',
-                  color: 'var(--ui-success)',
+                  background: 'var(--ui-install-bg)',
+                  color: 'var(--ui-install-text)',
                 }}
               >
                 <span>
@@ -1229,337 +1071,719 @@ export const ContentBrowserPage: React.FC = () => {
             <button
               type="button"
               onClick={clearAllFilters}
-              className="ml-auto inline-flex items-center gap-1 text-xs font-mono-tech hover:underline"
+              className="ml-1 inline-flex items-center gap-1 text-[11px] font-semibold hover:underline"
               style={{ color: 'var(--ui-danger)' }}
             >
               <RotateCcw className="h-3 w-3" />
-              <span>{language === 'vi' ? 'Xóa bộ lọc' : 'Clear all'}</span>
+              <span>{language === 'vi' ? 'Xóa lọc' : 'Clear'}</span>
             </button>
           </div>
         )}
-      </UiverseCard>
 
-      {statusBanner && (
-        <UiverseCard
-          padding="sm"
-          className="flex flex-wrap items-center justify-between gap-3"
-          style={{
-            borderColor:
-              statusBanner.type === 'err'
-                ? 'var(--ui-danger)'
-                : statusBanner.type === 'info'
-                  ? 'var(--ui-accent)'
-                  : 'var(--ui-success)',
-          }}
-        >
-          <span className="text-xs font-medium">{statusBanner.text}</span>
-          <div className="flex items-center gap-2">
-            {statusBanner.instanceId && (
-              <TactileButton
-                variant="primary"
-                size="sm"
-                onClick={() => {
-                  selectInstance(statusBanner.instanceId!);
-                  setActiveTab('instances');
-                }}
+        {statusBanner && (
+          <div
+            className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-xs font-medium"
+            style={{
+              background:
+                statusBanner.type === 'err'
+                  ? 'rgba(239,68,68,0.12)'
+                  : statusBanner.type === 'info'
+                    ? 'var(--ui-accent-soft)'
+                    : 'rgba(16,185,129,0.12)',
+              border: `1px solid ${
+                statusBanner.type === 'err'
+                  ? 'rgba(239,68,68,0.35)'
+                  : statusBanner.type === 'info'
+                    ? 'var(--ui-accent)'
+                    : 'rgba(16,185,129,0.35)'
+              }`,
+            }}
+          >
+            <span>{statusBanner.text}</span>
+            <div className="flex items-center gap-2">
+              {statusBanner.instanceId && (
+                <TactileButton
+                  variant="install"
+                  size="sm"
+                  onClick={() => {
+                    selectInstance(statusBanner.instanceId!);
+                    setActiveTab('instances');
+                  }}
+                >
+                  {language === 'vi' ? 'Mở hồ sơ' : 'Open Profile'}
+                </TactileButton>
+              )}
+              <button
+                type="button"
+                onClick={() => setStatusBanner(null)}
+                className="opacity-70 hover:opacity-100"
+                aria-label="Dismiss"
               >
-                {language === 'vi' ? 'Mở Instance vừa cài →' : 'Open Instance →'}
-              </TactileButton>
-            )}
-            <button
-              type="button"
-              onClick={() => setStatusBanner(null)}
-              className="text-xs font-mono-tech underline"
-            >
-              OK
-            </button>
-          </div>
-        </UiverseCard>
-      )}
-
-      {source === 'CurseForge' && !hasCurseForgeKey && (
-        <UiverseCard
-          padding="md"
-          className="flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-          style={{ borderColor: 'var(--ui-warning)' }}
-        >
-          <div className="flex items-start gap-2.5 min-w-0">
-            <KeyRound
-              className="h-4 w-4 shrink-0 mt-0.5"
-              style={{ color: 'var(--ui-warning)' }}
-            />
-            <div className="text-xs leading-relaxed" style={{ color: 'var(--ui-text-secondary)' }}>
-              {language === 'vi'
-                ? 'CurseForge yêu cầu CurseForge Core API Key (x-api-key) miễn phí từ console.curseforge.com. Nhập API Key trong Cài đặt để tìm kiếm và cài đặt mod/modpack từ CurseForge.'
-                : 'CurseForge requires a free CurseForge Core API Key (x-api-key) from console.curseforge.com. Add your key in Settings to browse and install from CurseForge.'}
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
-          <TactileButton
-            variant="primary"
-            size="sm"
-            className="shrink-0"
-            onClick={() => setActiveTab('settings')}
-            icon={<KeyRound className="h-3.5 w-3.5" />}
-          >
-            {language === 'vi' ? 'Mở Cài đặt API Key' : 'Open API Key Settings'}
-          </TactileButton>
-        </UiverseCard>
-      )}
+        )}
 
-      {searchError && (
-        <UiverseCard padding="md" style={{ borderColor: 'var(--ui-danger)' }}>
-          <div className="text-xs" style={{ color: 'var(--ui-danger)' }}>
+        {source === 'CurseForge' && !hasCurseForgeKey && (
+          <div
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl p-4"
+            style={{
+              background: 'rgba(245,158,11,0.08)',
+              border: '1px solid rgba(245,158,11,0.35)',
+            }}
+          >
+            <div className="flex items-start gap-2.5 min-w-0">
+              <KeyRound className="h-4 w-4 shrink-0 mt-0.5" style={{ color: 'var(--ui-warning)' }} />
+              <p className="text-xs leading-relaxed" style={{ color: 'var(--ui-text-secondary)' }}>
+                {language === 'vi'
+                  ? 'CurseForge yêu cầu API Key miễn phí từ console.curseforge.com.'
+                  : 'CurseForge requires a free API Key from console.curseforge.com.'}
+              </p>
+            </div>
+            <TactileButton
+              variant="secondary"
+              size="sm"
+              className="shrink-0"
+              onClick={() => setActiveTab('settings')}
+              icon={<KeyRound className="h-3.5 w-3.5" />}
+            >
+              {language === 'vi' ? 'Mở Cài đặt' : 'Settings'}
+            </TactileButton>
+          </div>
+        )}
+
+        {searchError && (
+          <div
+            className="rounded-xl px-4 py-3 text-xs"
+            style={{
+              background: 'rgba(239,68,68,0.1)',
+              border: '1px solid rgba(239,68,68,0.35)',
+              color: 'var(--ui-danger)',
+            }}
+          >
             {searchError}
           </div>
-        </UiverseCard>
-      )}
+        )}
 
-      {/* Main 2-Column Layout: Facet Sidebar (3 cols) + Results (9 cols) */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        {/* Left 3 Cols: Facet Filter Sidebar */}
-        <UiverseCard
-          padding="md"
-          className="lg:col-span-3 flex flex-col gap-4 min-w-0"
-        >
-          <div className="flex items-center justify-between pb-2 border-b border-[var(--ui-border-color)]">
-            <div className="flex items-center gap-2">
-              <Filter
-                className="h-4 w-4"
-                style={{ color: 'var(--ui-accent)' }}
-              />
-              <h2 className="font-display text-xs font-bold uppercase tracking-wide">
-                {source === 'CurseForge'
-                  ? language === 'vi'
-                    ? 'Bộ lọc CurseForge'
-                    : 'CurseForge Filters'
-                  : language === 'vi'
-                    ? 'Bộ lọc Modrinth'
-                    : 'Modrinth Filters'}
-              </h2>
+        {hiddenInstalledCount > 0 && (
+          <div
+            className="flex items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-xs"
+            style={{
+              background: 'var(--ui-bg-surface)',
+              color: 'var(--ui-text-secondary)',
+            }}
+          >
+            <span>
+              {language === 'vi'
+                ? `Đã ẩn ${hiddenInstalledCount} mod đã cài trong "${targetInstance?.name}"`
+                : `Hidden ${hiddenInstalledCount} installed mod(s)`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setHideInstalledMods(false)}
+              className="font-semibold hover:underline"
+              style={{ color: 'var(--ui-accent)' }}
+            >
+              {language === 'vi' ? 'Hiện lại' : 'Show'}
+            </button>
+          </div>
+        )}
+
+        {/* HORIZONTAL LUNAR-STYLE RESULT ROWS */}
+        {loadingSearch ? (
+          <div className="flex flex-col divide-y divide-[var(--ui-border-color)]">
+            {Array.from({ length: 7 }).map((_, idx) => (
+              <div key={idx} className="flex items-center gap-4 py-4 animate-pulse">
+                <div className="h-14 w-14 sm:h-16 sm:w-16 rounded-xl shrink-0" style={{ background: 'var(--ui-bg-elevated)' }} />
+                <div className="flex-1 flex flex-col gap-2">
+                  <div className="h-4 w-48 rounded" style={{ background: 'var(--ui-bg-elevated)' }} />
+                  <div className="h-3 w-3/4 rounded" style={{ background: 'var(--ui-bg-elevated)' }} />
+                  <div className="h-3 w-40 rounded" style={{ background: 'var(--ui-bg-elevated)' }} />
+                </div>
+                <div className="h-8 w-28 rounded-lg shrink-0" style={{ background: 'var(--ui-bg-elevated)' }} />
+              </div>
+            ))}
+          </div>
+        ) : visibleResults.length > 0 ? (
+          <div className="flex flex-col divide-y divide-[var(--ui-border-color)]">
+            {visibleResults.map((item) => {
+              const installed = isItemInstalled(item);
+              const envLabel = formatEnvBadge(item.client_side, item.server_side);
+              const extUrl = buildExternalProjectUrl(item);
+              return (
+                <div
+                  key={`${item.source}-${item.id}`}
+                  data-context-content-id={item.id}
+                  data-context-content-slug={item.slug}
+                  data-context-content-type={item.project_type}
+                  data-context-content-title={item.title}
+                  className="group flex items-center gap-3.5 sm:gap-4 py-3.5 px-2.5 -mx-2.5 rounded-xl transition-colors hover:bg-[var(--ui-bg-surface)]"
+                >
+                  {/* 64x64 Rounded Icon */}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedProject(item)}
+                    aria-label={item.title}
+                    className="h-14 w-14 sm:h-16 sm:w-16 shrink-0 rounded-xl overflow-hidden flex items-center justify-center transition-transform group-hover:scale-[1.03]"
+                    style={{
+                      background: 'var(--ui-bg-elevated)',
+                      border: '1px solid var(--ui-border-color)',
+                    }}
+                  >
+                    {item.icon_url ? (
+                      <img
+                        src={item.icon_url}
+                        alt={item.title}
+                        className="h-full w-full object-cover"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <Sparkles className="h-6 w-6" style={{ color: 'var(--ui-accent)' }} />
+                    )}
+                  </button>
+
+                  {/* Center: Title + 1-line Summary + Flat Metadata (ZERO badge soup) */}
+                  <div className="flex-1 min-w-0 flex flex-col gap-1">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedProject(item)}
+                        className="text-[15px] font-bold truncate text-left hover:underline transition-colors"
+                        style={{ color: 'var(--ui-text-primary)' }}
+                      >
+                        {item.title}
+                      </button>
+                      {item.source !== source && (
+                        <span className="text-[10px] font-semibold uppercase" style={{ color: 'var(--ui-text-muted)' }}>
+                          {item.source}
+                        </span>
+                      )}
+                    </div>
+
+                    <p
+                      className="text-xs truncate leading-relaxed"
+                      style={{ color: 'var(--ui-text-secondary)' }}
+                    >
+                      {item.description}
+                    </p>
+
+                    <div
+                      className="flex items-center gap-1.5 text-[11px] truncate"
+                      style={{ color: 'var(--ui-text-muted)' }}
+                    >
+                      <span className="font-medium truncate" style={{ color: 'var(--ui-text-secondary)' }}>
+                        {item.author}
+                      </span>
+                      {(item.loaders ?? []).length > 0 && (
+                        <>
+                          <span>•</span>
+                          <span className="capitalize truncate">
+                            {(item.loaders ?? []).slice(0, 2).join(', ')}
+                          </span>
+                        </>
+                      )}
+                      {item.categories.slice(0, 2).map((cat) => {
+                        const catLower = cat.toLowerCase();
+                        const activeCat = selectedCategories.includes(catLower);
+                        return (
+                          <React.Fragment key={cat}>
+                            <span>•</span>
+                            <button
+                              type="button"
+                              onClick={() => toggleCategoryFacet(catLower)}
+                              className="hover:underline truncate"
+                              style={{ color: activeCat ? 'var(--ui-accent)' : undefined }}
+                            >
+                              {allCategoryLabelMap.get(catLower) ?? cat}
+                            </button>
+                          </React.Fragment>
+                        );
+                      })}
+                      {envLabel && (
+                        <>
+                          <span className="hidden sm:inline">•</span>
+                          <span className="hidden sm:inline truncate">{envLabel}</span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right: Downloads above Lunar micro-actions [Xem] [Link] [Cài đặt] */}
+                  <div className="shrink-0 flex flex-col items-end gap-2">
+                    <div
+                      className="flex items-center gap-2.5 font-mono-tech text-[11px] tabular-nums"
+                      style={{ color: 'var(--ui-text-secondary)' }}
+                    >
+                      <span className="inline-flex items-center gap-1">
+                        <Download className="h-3 w-3 opacity-70" />
+                        {formatCompactCount(item.downloads)}
+                      </span>
+                      {(item.follows ?? 0) > 0 && (
+                        <span className="hidden sm:inline-flex items-center gap-1">
+                          <Heart className="h-3 w-3 opacity-70" />
+                          {formatCompactCount(item.follows ?? 0)}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedProject(item)}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition-colors hover:bg-[var(--ui-bg-hover)]"
+                        style={{
+                          background: 'var(--ui-bg-elevated)',
+                          border: '1px solid var(--ui-border-color)',
+                          color: 'var(--ui-text-primary)',
+                        }}
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">{language === 'vi' ? 'Xem' : 'View'}</span>
+                      </button>
+
+                      {extUrl && (
+                        <button
+                          type="button"
+                          onClick={() => tauriClient.openExternalUrl(extUrl)}
+                          title={`Open on ${item.source}`}
+                          aria-label={`Open ${item.title} on ${item.source}`}
+                          className="hidden sm:inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-[var(--ui-bg-hover)]"
+                          style={{
+                            background: 'var(--ui-bg-elevated)',
+                            border: '1px solid var(--ui-border-color)',
+                            color: 'var(--ui-text-secondary)',
+                          }}
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+
+                      {installed ? (
+                        <span
+                          className="inline-flex h-8 items-center gap-1 rounded-lg px-3 text-xs font-semibold"
+                          style={{
+                            background: 'var(--ui-install-bg)',
+                            color: 'var(--ui-install-text)',
+                          }}
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">{translate(language, 'content.installed')}</span>
+                        </span>
+                      ) : (
+                        <TactileButton
+                          variant="install"
+                          size="sm"
+                          className="!min-h-[32px] !h-8 !px-3 !rounded-lg"
+                          disabled={
+                            item.project_type === 'modpack'
+                              ? modpackMode === 'existing' && !targetInstance
+                              : !targetInstance
+                          }
+                          loading={installingId === item.id}
+                          onClick={() => handleInstall(item)}
+                          icon={
+                            item.project_type === 'modpack' && modpackMode === 'new' ? (
+                              <Plus className="h-3.5 w-3.5" />
+                            ) : (
+                              <Download className="h-3.5 w-3.5" />
+                            )
+                          }
+                        >
+                          {item.project_type === 'modpack'
+                            ? language === 'vi'
+                              ? 'Cài'
+                              : 'Install'
+                            : language === 'vi'
+                              ? 'Cài đặt'
+                              : 'Install'}
+                        </TactileButton>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div
+            className="rounded-2xl py-16 px-6 text-center flex flex-col items-center gap-3"
+            style={{
+              background: 'var(--ui-bg-surface)',
+              border: '1px solid var(--ui-border-color)',
+            }}
+          >
+            <Package className="h-9 w-9" style={{ color: 'var(--ui-text-muted)' }} />
+            <p className="text-sm font-medium" style={{ color: 'var(--ui-text-secondary)' }}>
+              {hiddenInstalledCount > 0
+                ? language === 'vi'
+                  ? `Tất cả ${hiddenInstalledCount} mod trên trang này đã được cài.`
+                  : `All ${hiddenInstalledCount} mod(s) on this page are installed.`
+                : language === 'vi'
+                  ? 'Không tìm thấy nội dung phù hợp.'
+                  : 'No matching content found.'}
+            </p>
+            {hiddenInstalledCount > 0 ? (
+              <TactileButton variant="secondary" size="sm" onClick={() => setHideInstalledMods(false)}>
+                {language === 'vi' ? 'Hiện mod đã cài' : 'Show installed'}
+              </TactileButton>
+            ) : (
+              hasActiveFilters && (
+                <TactileButton
+                  variant="secondary"
+                  size="sm"
+                  onClick={clearAllFilters}
+                  icon={<RotateCcw className="h-3.5 w-3.5" />}
+                >
+                  {language === 'vi' ? 'Xóa bộ lọc' : 'Clear filters'}
+                </TactileButton>
+              )
+            )}
+          </div>
+        )}
+
+        {/* Minimal Pagination Bar */}
+        {(pageIndex > 0 || results.length >= pageSize) && (
+          <div
+            className="flex items-center justify-between gap-3 pt-4 border-t"
+            style={{ borderColor: 'var(--ui-border-color)' }}
+          >
+            <TactileButton
+              variant="secondary"
+              size="sm"
+              disabled={pageIndex === 0 || loadingSearch}
+              onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
+              icon={<ChevronLeft className="h-3.5 w-3.5" />}
+            >
+              {language === 'vi' ? 'Trước' : 'Prev'}
+            </TactileButton>
+
+            <div className="flex items-center gap-3">
+              <span className="font-mono-tech text-xs font-semibold" style={{ color: 'var(--ui-text-secondary)' }}>
+                {language === 'vi' ? `Trang ${pageIndex + 1}` : `Page ${pageIndex + 1}`}
+              </span>
+              <div className="w-[74px]">
+                <UiverseSelect
+                  ariaLabel="Per page"
+                  value={String(pageSize)}
+                  onChange={(val) => {
+                    setPageSize(Number(val));
+                    setPageIndex(0);
+                  }}
+                  options={[12, 24, 48].map((n) => ({ value: String(n), label: String(n) }))}
+                  className="w-full"
+                />
+              </div>
             </div>
-            {hasActiveFilters && (
+
+            <TactileButton
+              variant="secondary"
+              size="sm"
+              disabled={results.length < pageSize || loadingSearch}
+              onClick={() => setPageIndex((p) => p + 1)}
+              rightIcon={<ChevronRight className="h-3.5 w-3.5" />}
+            >
+              {language === 'vi' ? 'Sau' : 'Next'}
+            </TactileButton>
+          </div>
+        )}
+      </div>
+
+      {/* RIGHT FILTER SIDEBAR (Lunar-style 5-source switcher + Target Instance + 2-col categories) */}
+      <aside className="w-full lg:w-[308px] xl:w-[330px] shrink-0 flex flex-col gap-4 lg:sticky lg:top-0">
+        {/* 5-Source Switcher: 2 primary + 3 modpack providers */}
+        <div className="flex flex-col gap-1.5">
+          <div
+            className="grid grid-cols-2 gap-1 rounded-xl p-1"
+            style={{
+              background: 'var(--ui-bg-surface)',
+              border: '1px solid var(--ui-border-color)',
+            }}
+          >
+            {(['Modrinth', 'CurseForge'] as const).map((src) => {
+              const active = source === src;
+              return (
+                <button
+                  key={src}
+                  type="button"
+                  onClick={() => {
+                    if (source === src) return;
+                    setSource(src);
+                    setSelectedCategories([]);
+                    setSearchError(null);
+                    setPageIndex(0);
+                  }}
+                  className="h-9 rounded-lg text-xs font-bold transition-colors"
+                  style={{
+                    background: active ? 'var(--ui-bg-hover)' : 'transparent',
+                    color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-muted)',
+                  }}
+                >
+                  {src}
+                </button>
+              );
+            })}
+          </div>
+          <div className="grid grid-cols-3 gap-1.5">
+            {(['FTB', 'Technic', 'ATLauncher'] as const).map((src) => {
+              const active = source === src;
+              return (
+                <button
+                  key={src}
+                  type="button"
+                  onClick={() => {
+                    if (source === src) return;
+                    setSource(src);
+                    setCategory('modpack');
+                    setSelectedCategories([]);
+                    setSearchError(null);
+                    setPageIndex(0);
+                  }}
+                  className="h-8 rounded-lg text-[11px] font-semibold transition-colors"
+                  style={{
+                    background: active ? 'var(--ui-accent-soft)' : 'var(--ui-bg-surface)',
+                    color: active ? 'var(--ui-accent)' : 'var(--ui-text-muted)',
+                    border: `1px solid ${active ? 'var(--ui-accent)' : 'var(--ui-border-color)'}`,
+                  }}
+                >
+                  {src}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Target Instance Callout Card (Surpasses Lunar) */}
+        <div
+          className="rounded-xl p-3.5 flex flex-col gap-3"
+          style={{
+            background: 'var(--ui-bg-surface)',
+            border: '1px solid var(--ui-border-color)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider inline-flex items-center gap-1.5" style={{ color: 'var(--ui-text-secondary)' }}>
+              <Layers className="h-3.5 w-3.5" style={{ color: 'var(--ui-accent)' }} />
+              {language === 'vi' ? 'Hồ sơ đích' : 'Target Profile'}
+            </span>
+            {outdatedMods.length > 0 && (
               <button
                 type="button"
-                onClick={clearAllFilters}
-                className="font-mono-tech text-[10px] hover:underline"
-                style={{ color: 'var(--ui-accent)' }}
+                disabled={batchUpdating}
+                onClick={handleBatchUpdateOutdated}
+                className="text-[11px] font-bold hover:underline"
+                style={{ color: 'var(--ui-install-text)' }}
               >
-                Reset
+                {language === 'vi' ? `Cập nhật ${outdatedMods.length}` : `Update ${outdatedMods.length}`}
               </button>
             )}
           </div>
 
-          {/* 1. Game Version Facet */}
-          <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold">
-                {language === 'vi' ? 'Phiên bản Minecraft' : 'Game Version'}
-              </span>
+          {category === 'modpack' && (
+            <div className="grid grid-cols-2 gap-1 rounded-lg p-0.5" style={{ background: 'var(--ui-bg-elevated)' }}>
               <button
                 type="button"
-                onClick={() => setShowAllVersions((v) => !v)}
-                className="font-mono-tech text-[10px] px-1.5 py-0.5 transition-colors"
+                onClick={() => setModpackMode('new')}
+                className="py-1.5 rounded-md text-[11px] font-semibold transition-colors"
                 style={{
-                  background: showAllVersions
-                    ? 'var(--ui-accent)'
-                    : 'var(--ui-bg-elevated)',
-                  color: showAllVersions
-                    ? 'var(--ui-accent-contrast)'
-                    : 'var(--ui-text-secondary)',
-                  border: '1px solid var(--ui-border-color)',
-                  borderRadius: 'var(--ui-radius-control)',
+                  background: modpackMode === 'new' ? 'var(--ui-bg-surface)' : 'transparent',
+                  color: modpackMode === 'new' ? 'var(--ui-text-primary)' : 'var(--ui-text-muted)',
                 }}
               >
-                {showAllVersions
-                  ? language === 'vi'
-                    ? 'Tất cả'
-                    : 'All'
-                  : 'Release'}
+                {language === 'vi' ? 'Tạo mới' : 'New'}
+              </button>
+              <button
+                type="button"
+                disabled={instances.length === 0}
+                onClick={() => setModpackMode('existing')}
+                className="py-1.5 rounded-md text-[11px] font-semibold transition-colors disabled:opacity-40"
+                style={{
+                  background: modpackMode === 'existing' ? 'var(--ui-bg-surface)' : 'transparent',
+                  color: modpackMode === 'existing' ? 'var(--ui-text-primary)' : 'var(--ui-text-muted)',
+                }}
+              >
+                {language === 'vi' ? 'Vào hồ sơ sẵn' : 'Existing'}
               </button>
             </div>
+          )}
 
-            <input
-              id="content-version-search"
-              name="versionSearch"
-              type="text"
-              value={versionSearch}
-              onChange={(e) => setVersionSearch(e.target.value)}
-              placeholder={
-                language === 'vi' ? 'Tìm bản (vd: 1.21.4)...' : 'Filter version...'
-              }
-              aria-label={language === 'vi' ? 'Tìm bản' : 'Filter version'}
-              className="ui-input text-xs font-mono-tech min-h-[34px] py-1"
+          {(category !== 'modpack' || modpackMode === 'existing') && (
+            <UiverseSelect
+              ariaLabel={translate(language, 'content.targetInstance')}
+              value={targetInstance?.id ?? ''}
+              onChange={(val) => setTargetInstanceId(val)}
+              options={instances.map((inst) => ({
+                value: inst.id,
+                label: `${inst.name} (${inst.mc_version})`,
+              }))}
+              placeholder={language === 'vi' ? 'Chọn hồ sơ...' : 'Select profile...'}
+              className="w-full"
             />
-
-            <div className="max-h-40 overflow-y-auto flex flex-col gap-1 pr-1">
-              {availableVersionIds.map((ver) => {
-                const checked = selectedVersions.includes(ver);
-                return (
-                  <label
-                    key={ver}
-                    className="flex items-center gap-2 px-2 py-1 text-xs cursor-pointer transition-colors"
-                    style={{
-                      background: checked
-                        ? 'var(--ui-bg-elevated)'
-                        : 'transparent',
-                      borderRadius: 'var(--ui-radius-control)',
-                      color: checked
-                        ? 'var(--ui-accent)'
-                        : 'var(--ui-text-secondary)',
-                    }}
-                  >
-                    <input
-                      id={`facet-ver-${ver}`}
-                      name="facetVersions"
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleVersionFacet(ver)}
-                      className="accent-[var(--ui-accent)] h-3.5 w-3.5 shrink-0"
-                    />
-                    <span className="font-mono-tech truncate">{ver}</span>
-                  </label>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 2. Loaders Facet (Mod / Modpack / Shader) */}
-          {activeLoaderOptions.length > 0 && (
-            <div className="flex flex-col gap-2 pt-3 border-t border-[var(--ui-border-color)]">
-              <span className="text-xs font-bold">
-                {language === 'vi' ? 'Trình nạp (Loaders)' : 'Loaders'}
-              </span>
-              <div className="grid grid-cols-2 lg:grid-cols-1 gap-1">
-                {activeLoaderOptions.map((ldr) => {
-                  const checked = selectedLoaders.includes(ldr.id);
-                  return (
-                    <label
-                      key={ldr.id}
-                      className="flex items-center gap-2 px-2 py-1 text-xs cursor-pointer transition-colors"
-                      style={{
-                        background: checked
-                          ? 'var(--ui-bg-elevated)'
-                          : 'transparent',
-                        borderRadius: 'var(--ui-radius-control)',
-                        color: checked
-                          ? 'var(--ui-accent)'
-                          : 'var(--ui-text-secondary)',
-                      }}
-                    >
-                      <input
-                        id={`facet-ldr-${ldr.id}`}
-                        name="facetLoaders"
-                        type="checkbox"
-                        checked={checked}
-                        onChange={() => toggleLoaderFacet(ldr.id)}
-                        className="accent-[var(--ui-accent)] h-3.5 w-3.5 shrink-0"
-                      />
-                      <span className="truncate">
-                        {language === 'vi' ? ldr.labelVi : ldr.labelEn}
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
           )}
 
-          {/* 3. Dynamic Categories Facet (Modrinth & CurseForge) */}
-          <div className="flex flex-col gap-2 pt-3 border-t border-[var(--ui-border-color)]">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold">
-                {language === 'vi' ? 'Danh mục (Categories)' : 'Categories'}
-              </span>
-              {source === 'CurseForge' && loadingCfCategories && (
-                <span
-                  className="font-mono-tech text-[10px]"
-                  style={{ color: 'var(--ui-text-muted)' }}
-                >
-                  {language === 'vi' ? 'Đang tải...' : 'Loading...'}
-                </span>
-              )}
-            </div>
-            <div className="max-h-56 overflow-y-auto grid grid-cols-2 lg:grid-cols-1 gap-1 pr-1">
-              {activeCategoryOptions.map((cat) => {
-                const checked = selectedCategories.includes(cat.id);
-                return (
-                  <label
-                    key={cat.id}
-                    className="flex items-center gap-2 px-2 py-1 text-xs cursor-pointer transition-colors"
-                    style={{
-                      background: checked
-                        ? 'var(--ui-bg-elevated)'
-                        : 'transparent',
-                      borderRadius: 'var(--ui-radius-control)',
-                      color: checked
-                        ? 'var(--ui-accent)'
-                        : 'var(--ui-text-secondary)',
-                    }}
-                  >
-                    <input
-                      id={`facet-cat-${cat.id}`}
-                      name="facetCategories"
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleCategoryFacet(cat.id)}
-                      className="accent-[var(--ui-accent)] h-3.5 w-3.5 shrink-0"
-                    />
-                    <span className="truncate">
-                      {language === 'vi' ? cat.labelVi : cat.labelEn}
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
+          <div className="flex flex-col gap-2 pt-1">
+            <UiverseToggle
+              checked={autoFilterByInstance}
+              onChange={handleToggleAutoFilter}
+              label={language === 'vi' ? 'Đồng bộ phiên bản & loader' : 'Sync version & loader'}
+            />
+            {category === 'mod' && targetInstance && (
+              <UiverseToggle
+                checked={hideInstalledMods}
+                onChange={setHideInstalledMods}
+                label={language === 'vi' ? 'Ẩn mod đã cài' : 'Hide installed mods'}
+              />
+            )}
           </div>
+        </div>
 
-          {/* 4. Resolution (ResourcePack) or Performance Impact (Shader) */}
-          {source === 'Modrinth' && extraFacetOptions.length > 0 && (
-            <div className="flex flex-col gap-2 pt-3 border-t border-[var(--ui-border-color)]">
-              <span className="text-xs font-bold">
-                {category === 'resourcepack'
-                  ? language === 'vi'
-                    ? 'Độ phân giải'
-                    : 'Resolution'
-                  : language === 'vi'
-                    ? 'Mức cấu hình'
-                    : 'Performance Impact'}
-              </span>
-              <div className="grid grid-cols-2 gap-1.5">
-                {extraFacetOptions.map((opt) => {
-                  const checked = selectedCategories.includes(opt.id);
-                  return (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => toggleCategoryFacet(opt.id)}
-                      className="px-2 py-1.5 text-xs font-medium text-center transition-colors"
-                      style={{
-                        background: checked
-                          ? 'var(--ui-accent)'
-                          : 'var(--ui-bg-elevated)',
-                        color: checked
-                          ? 'var(--ui-accent-contrast)'
-                          : 'var(--ui-text-secondary)',
-                        border: '1px solid var(--ui-border-color)',
-                        borderRadius: 'var(--ui-radius-control)',
-                      }}
-                    >
-                      {language === 'vi' ? opt.labelVi : opt.labelEn}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-
-          {/* 5. Environment Facet */}
-          {source === 'Modrinth' && (
-          <div className="flex flex-col gap-2 pt-3 border-t border-[var(--ui-border-color)]">
-            <span className="text-xs font-bold">
-              {language === 'vi' ? 'Môi trường chạy' : 'Environment'}
+        {/* 2-Column Compact Categories (Lunar signature style) */}
+        <div className="flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold" style={{ color: 'var(--ui-text-secondary)' }}>
+              {language === 'vi' ? 'Danh mục' : 'Categories'}
             </span>
-            <div className="grid grid-cols-2 lg:grid-cols-1 gap-1.5">
+            {source === 'CurseForge' && loadingCfCategories && (
+              <span className="text-[10px]" style={{ color: 'var(--ui-text-muted)' }}>
+                {language === 'vi' ? 'Đang tải...' : 'Loading...'}
+              </span>
+            )}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {activeCategoryOptions.map((cat) => {
+              const checked = selectedCategories.includes(cat.id);
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => toggleCategoryFacet(cat.id)}
+                  className="h-8 px-2.5 rounded-lg text-[11px] font-medium truncate text-center transition-colors"
+                  style={{
+                    background: checked ? 'var(--ui-accent-soft)' : 'var(--ui-bg-surface)',
+                    color: checked ? 'var(--ui-accent)' : 'var(--ui-text-secondary)',
+                    border: `1px solid ${checked ? 'var(--ui-accent)' : 'var(--ui-border-color)'}`,
+                  }}
+                >
+                  {language === 'vi' ? cat.labelVi : cat.labelEn}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Loaders (2-col pills) */}
+        {activeLoaderOptions.length > 0 && (
+          <div className="flex flex-col gap-2 pt-3 border-t" style={{ borderColor: 'var(--ui-border-color)' }}>
+            <span className="text-xs font-bold" style={{ color: 'var(--ui-text-secondary)' }}>
+              Loaders
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {activeLoaderOptions.map((ldr) => {
+                const checked = selectedLoaders.includes(ldr.id);
+                return (
+                  <button
+                    key={ldr.id}
+                    type="button"
+                    onClick={() => toggleLoaderFacet(ldr.id)}
+                    className="h-8 px-2.5 rounded-lg text-[11px] font-semibold transition-colors"
+                    style={{
+                      background: checked ? 'var(--ui-accent-soft)' : 'var(--ui-bg-surface)',
+                      color: checked ? 'var(--ui-accent)' : 'var(--ui-text-secondary)',
+                      border: `1px solid ${checked ? 'var(--ui-accent)' : 'var(--ui-border-color)'}`,
+                    }}
+                  >
+                    {language === 'vi' ? ldr.labelVi : ldr.labelEn}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Game Version Picker */}
+        <div className="flex flex-col gap-2 pt-3 border-t" style={{ borderColor: 'var(--ui-border-color)' }}>
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold" style={{ color: 'var(--ui-text-secondary)' }}>
+              {language === 'vi' ? 'Phiên bản MC' : 'Game Version'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowAllVersions((v) => !v)}
+              className="text-[10px] font-semibold px-2 py-0.5 rounded-md transition-colors"
+              style={{
+                background: showAllVersions ? 'var(--ui-accent-soft)' : 'var(--ui-bg-surface)',
+                color: showAllVersions ? 'var(--ui-accent)' : 'var(--ui-text-muted)',
+              }}
+            >
+              {showAllVersions ? (language === 'vi' ? 'Tất cả' : 'All') : 'Release'}
+            </button>
+          </div>
+          <input
+            type="text"
+            value={versionSearch}
+            onChange={(e) => setVersionSearch(e.target.value)}
+            placeholder={language === 'vi' ? 'Lọc bản (vd: 1.21.4)...' : 'Filter version...'}
+            className="ui-input text-xs font-mono-tech min-h-[34px] py-1"
+          />
+          <div className="max-h-32 overflow-y-auto flex flex-wrap gap-1 pr-0.5">
+            {availableVersionIds.map((ver) => {
+              const checked = selectedVersions.includes(ver);
+              return (
+                <button
+                  key={ver}
+                  type="button"
+                  onClick={() => toggleVersionFacet(ver)}
+                  className="px-2 py-1 rounded-md font-mono-tech text-[11px] transition-colors"
+                  style={{
+                    background: checked ? 'var(--ui-accent-soft)' : 'var(--ui-bg-surface)',
+                    color: checked ? 'var(--ui-accent)' : 'var(--ui-text-secondary)',
+                    border: `1px solid ${checked ? 'var(--ui-accent)' : 'var(--ui-border-color)'}`,
+                  }}
+                >
+                  {ver}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Extra facets: Resolution / Performance / Environment (Modrinth) */}
+        {source === 'Modrinth' && extraFacetOptions.length > 0 && (
+          <div className="flex flex-col gap-2 pt-3 border-t" style={{ borderColor: 'var(--ui-border-color)' }}>
+            <span className="text-xs font-bold" style={{ color: 'var(--ui-text-secondary)' }}>
+              {category === 'resourcepack'
+                ? language === 'vi' ? 'Độ phân giải' : 'Resolution'
+                : language === 'vi' ? 'Mức cấu hình' : 'Performance'}
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              {extraFacetOptions.map((opt) => {
+                const checked = selectedCategories.includes(opt.id);
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => toggleCategoryFacet(opt.id)}
+                    className="h-8 px-2 rounded-lg text-[11px] font-medium truncate transition-colors"
+                    style={{
+                      background: checked ? 'var(--ui-accent-soft)' : 'var(--ui-bg-surface)',
+                      color: checked ? 'var(--ui-accent)' : 'var(--ui-text-secondary)',
+                      border: `1px solid ${checked ? 'var(--ui-accent)' : 'var(--ui-border-color)'}`,
+                    }}
+                  >
+                    {language === 'vi' ? opt.labelVi : opt.labelEn}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {source === 'Modrinth' && (
+          <div className="flex flex-col gap-2 pt-3 border-t" style={{ borderColor: 'var(--ui-border-color)' }}>
+            <span className="text-xs font-bold" style={{ color: 'var(--ui-text-secondary)' }}>
+              {language === 'vi' ? 'Môi trường' : 'Environment'}
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
               {ENVIRONMENT_OPTIONS.map((envOpt) => {
                 const selected = environment === envOpt.id;
                 return (
@@ -1570,376 +1794,21 @@ export const ContentBrowserPage: React.FC = () => {
                       setEnvironment(envOpt.id);
                       setPageIndex(0);
                     }}
-                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs text-left transition-colors"
+                    className="h-8 px-2 rounded-lg text-[11px] font-medium truncate transition-colors"
                     style={{
-                      background: selected
-                        ? 'var(--ui-bg-elevated)'
-                        : 'transparent',
-                      color: selected
-                        ? 'var(--ui-accent)'
-                        : 'var(--ui-text-secondary)',
-                      border: selected
-                        ? '1px solid var(--ui-accent)'
-                        : '1px solid var(--ui-border-color)',
-                      borderRadius: 'var(--ui-radius-control)',
+                      background: selected ? 'var(--ui-accent-soft)' : 'var(--ui-bg-surface)',
+                      color: selected ? 'var(--ui-accent)' : 'var(--ui-text-secondary)',
+                      border: `1px solid ${selected ? 'var(--ui-accent)' : 'var(--ui-border-color)'}`,
                     }}
                   >
-                    <span>
-                      {language === 'vi' ? envOpt.labelVi : envOpt.labelEn}
-                    </span>
-                    {selected && <Check className="h-3.5 w-3.5 shrink-0" />}
+                    {language === 'vi' ? envOpt.labelVi : envOpt.labelEn}
                   </button>
                 );
               })}
             </div>
           </div>
-          )}
-        </UiverseCard>
-
-        {/* Right 9 Cols: Search Results & Pagination */}
-        <div className="lg:col-span-9 flex flex-col gap-4 min-w-0">
-          {loadingSearch ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {Array.from({ length: 6 }).map((_, idx) => (
-                <UiverseCard key={idx} padding="md" className="h-44 animate-pulse" />
-              ))}
-            </div>
-          ) : visibleResults.length > 0 ? (
-            <>
-              {hiddenInstalledCount > 0 && (
-                <div
-                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-xs border"
-                  style={{
-                    background: 'var(--ui-bg-elevated)',
-                    borderColor: 'var(--ui-border-color)',
-                    borderRadius: 'var(--ui-radius-control)',
-                    color: 'var(--ui-text-secondary)',
-                  }}
-                >
-                  <span>
-                    {language === 'vi'
-                      ? `Đã ẩn ${hiddenInstalledCount} mod đã cài trong "${targetInstance?.name}"`
-                      : `Hidden ${hiddenInstalledCount} installed mod(s) in "${targetInstance?.name}"`}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setHideInstalledMods(false)}
-                    className="font-mono-tech hover:underline"
-                    style={{ color: 'var(--ui-accent)' }}
-                  >
-                    {language === 'vi' ? 'Hiện lại' : 'Show all'}
-                  </button>
-                </div>
-              )}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {visibleResults.map((item) => {
-                const installed = isItemInstalled(item);
-                const envLabel = formatEnvBadge(
-                  item.client_side,
-                  item.server_side,
-                );
-                return (
-                  <UiverseCard
-                    key={`${item.source}-${item.id}`}
-                    interactive
-                    padding="md"
-                    className="flex flex-col justify-between gap-3"
-                    data-context-content-id={item.id}
-                    data-context-content-slug={item.slug}
-                    data-context-content-type={item.project_type}
-                    data-context-content-title={item.title}
-                  >
-                    <div className="flex flex-col gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => setSelectedProject(item)}
-                        className="flex flex-col gap-2.5 text-left w-full cursor-pointer group focus-visible:outline-none"
-                        aria-label={`${language === 'vi' ? 'Xem chi tiết' : 'View details'}: ${item.title}`}
-                      >
-                        <div className="flex items-start gap-3 w-full">
-                          {item.icon_url ? (
-                            <img
-                              src={item.icon_url}
-                              alt={item.title}
-                              className="h-12 w-12 shrink-0 object-cover"
-                              style={{
-                                borderRadius: 'var(--ui-radius-control)',
-                                border: '1px solid var(--ui-border-color)',
-                                background: 'var(--ui-bg-elevated)',
-                              }}
-                            />
-                          ) : (
-                            <div
-                              className="flex h-12 w-12 shrink-0 items-center justify-center"
-                              style={{
-                                borderRadius: 'var(--ui-radius-control)',
-                                border: '1px solid var(--ui-border-color)',
-                                background: 'var(--ui-bg-elevated)',
-                                color: 'var(--ui-accent)',
-                              }}
-                            >
-                              <Sparkles className="h-5 w-5" />
-                            </div>
-                          )}
-                          <div className="min-w-0 flex-1">
-                            <div className="flex items-center justify-between gap-2">
-                              <h3 className="font-semibold text-sm truncate group-hover:text-[var(--ui-accent)] transition-colors">
-                                {item.title}
-                              </h3>
-                              <UiverseBadge tone="secondary">
-                                {item.source}
-                              </UiverseBadge>
-                            </div>
-                            <div
-                              className="font-mono-tech text-[11px] flex flex-wrap items-center gap-2.5 mt-0.5"
-                              style={{ color: 'var(--ui-text-muted)' }}
-                            >
-                              <span className="truncate">by {item.author}</span>
-                              <span className="inline-flex items-center gap-1">
-                                <Download className="h-3 w-3" />
-                                {formatCompactCount(item.downloads)}
-                              </span>
-                              {(item.follows ?? 0) > 0 && (
-                                <span className="inline-flex items-center gap-1">
-                                  <Heart className="h-3 w-3" />
-                                  {formatCompactCount(item.follows ?? 0)}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </div>
-
-                        <p
-                          className="text-xs line-clamp-2 leading-relaxed"
-                          style={{ color: 'var(--ui-text-secondary)' }}
-                        >
-                          {item.description}
-                        </p>
-                      </button>
-
-                      {/* Environment + Loaders + Clickable Category Tags */}
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {envLabel && (
-                          <UiverseBadge
-                            tone="accent"
-                            className="text-[10px] px-1.5 py-0.5"
-                            icon={
-                              envLabel === 'Server' ? (
-                                <Server className="h-2.5 w-2.5" />
-                              ) : (
-                                <Monitor className="h-2.5 w-2.5" />
-                              )
-                            }
-                          >
-                            {envLabel}
-                          </UiverseBadge>
-                        )}
-                        {(item.loaders ?? []).slice(0, 3).map((ldr) => (
-                          <UiverseBadge
-                            key={ldr}
-                            tone="secondary"
-                            className="text-[10px] px-1.5 py-0.5 capitalize"
-                          >
-                            {ldr}
-                          </UiverseBadge>
-                        ))}
-                        {item.categories.slice(0, 4).map((cat) => {
-                          const catLower = cat.toLowerCase();
-                          const activeCat =
-                            selectedCategories.includes(catLower);
-                          return (
-                            <button
-                              key={cat}
-                              type="button"
-                              onClick={() => toggleCategoryFacet(catLower)}
-                              className="ui-badge text-[10px] px-1.5 py-0.5 cursor-pointer hover:border-[var(--ui-accent)] transition-colors"
-                              style={
-                                activeCat
-                                  ? {
-                                      borderColor: 'var(--ui-accent)',
-                                      color: 'var(--ui-accent)',
-                                    }
-                                  : undefined
-                              }
-                            >
-                              {allCategoryLabelMap.get(catLower) ?? cat}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 pt-2.5 border-t border-[var(--ui-border-color)]">
-                      <span
-                        className="font-mono-tech text-[10px] uppercase truncate"
-                        style={{ color: 'var(--ui-text-muted)' }}
-                      >
-                        {item.project_type}
-                        {item.latest_version_id
-                          ? ` • ${item.latest_version_id}`
-                          : ''}
-                      </span>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedProject(item)}
-                          className="inline-flex h-9 w-9 items-center justify-center rounded opacity-75 hover:opacity-100 transition-opacity"
-                          title={
-                            language === 'vi'
-                              ? 'Thông tin & Chọn phiên bản'
-                              : 'Project Info & Versions'
-                          }
-                          aria-label={
-                            language === 'vi'
-                              ? `Xem thông tin và phiên bản ${item.title}`
-                              : `View info and versions for ${item.title}`
-                          }
-                        >
-                          <Layers className="h-3.5 w-3.5" />
-                        </button>
-
-                        {(() => {
-                          const extUrl = buildExternalProjectUrl(item);
-                          if (!extUrl) return null;
-                          return (
-                            <button
-                              type="button"
-                              onClick={() => tauriClient.openExternalUrl(extUrl)}
-                              className="inline-flex h-9 w-9 items-center justify-center rounded opacity-75 hover:opacity-100 transition-opacity"
-                              title={`Open on ${item.source}`}
-                              aria-label={`Open ${item.title} on ${item.source}`}
-                            >
-                              <ExternalLink className="h-3.5 w-3.5" />
-                            </button>
-                          );
-                        })()}
-
-                        {installed ? (
-                          <UiverseBadge
-                            tone="success"
-                            icon={<Check className="h-3 w-3" />}
-                            className="h-9 px-3"
-                          >
-                            {translate(language, 'content.installed')}
-                          </UiverseBadge>
-                        ) : (
-                          <TactileButton
-                            variant="install"
-                            size="sm"
-                            disabled={
-                              item.project_type === 'modpack'
-                                ? modpackMode === 'existing' && !targetInstance
-                                : !targetInstance
-                            }
-                            loading={installingId === item.id}
-                            onClick={() => handleInstall(item)}
-                            icon={
-                              item.project_type === 'modpack' && modpackMode === 'new' ? (
-                                <Plus className="h-3.5 w-3.5" />
-                              ) : (
-                                <Download className="h-3.5 w-3.5" />
-                              )
-                            }
-                          >
-                            {item.project_type === 'modpack'
-                              ? modpackMode === 'new'
-                                ? language === 'vi'
-                                  ? 'Tạo Instance & Tải'
-                                  : 'Create & Install'
-                                : language === 'vi'
-                                  ? 'Cài Modpack'
-                                  : 'Install Modpack'
-                              : translate(language, 'content.install')}
-                          </TactileButton>
-                        )}
-                      </div>
-                    </div>
-                  </UiverseCard>
-                );
-              })}
-              </div>
-            </>
-          ) : (
-            <UiverseCard padding="lg" className="text-center py-12">
-              <Package
-                className="h-10 w-10 mx-auto mb-2"
-                style={{ color: 'var(--ui-text-muted)' }}
-              />
-              <p className="text-sm font-medium">
-                {hiddenInstalledCount > 0
-                  ? language === 'vi'
-                    ? `Tất cả ${hiddenInstalledCount} mod trên trang này đã được cài trong "${targetInstance?.name}".`
-                    : `All ${hiddenInstalledCount} mod(s) on this page are already installed in "${targetInstance?.name}".`
-                  : language === 'vi'
-                    ? 'Không tìm thấy nội dung phù hợp với bộ lọc hiện tại.'
-                    : 'No matching content items found for the current filters.'}
-              </p>
-              {hiddenInstalledCount > 0 ? (
-                <div className="mt-3">
-                  <TactileButton
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setHideInstalledMods(false)}
-                  >
-                    {language === 'vi' ? 'Hiện mod đã cài' : 'Show installed mods'}
-                  </TactileButton>
-                </div>
-              ) : (
-                hasActiveFilters && (
-                  <div className="mt-3">
-                    <TactileButton
-                      variant="secondary"
-                      size="sm"
-                      onClick={clearAllFilters}
-                      icon={<RotateCcw className="h-3.5 w-3.5" />}
-                    >
-                      {language === 'vi' ? 'Xóa toàn bộ bộ lọc' : 'Clear all filters'}
-                    </TactileButton>
-                  </div>
-                )
-              )}
-            </UiverseCard>
-          )}
-
-          {/* Pagination Bar */}
-          {(pageIndex > 0 || results.length >= pageSize) && (
-            <UiverseCard
-              padding="sm"
-              className="flex items-center justify-between gap-3"
-            >
-              <TactileButton
-                variant="secondary"
-                size="sm"
-                disabled={pageIndex === 0 || loadingSearch}
-                onClick={() => setPageIndex((p) => Math.max(0, p - 1))}
-                icon={<ChevronLeft className="h-3.5 w-3.5" />}
-              >
-                {language === 'vi' ? 'Trang trước' : 'Previous'}
-              </TactileButton>
-
-              <span
-                className="font-mono-tech text-xs font-semibold"
-                style={{ color: 'var(--ui-text-secondary)' }}
-              >
-                {language === 'vi'
-                  ? `Trang ${pageIndex + 1}`
-                  : `Page ${pageIndex + 1}`}
-              </span>
-
-              <TactileButton
-                variant="secondary"
-                size="sm"
-                disabled={results.length < pageSize || loadingSearch}
-                onClick={() => setPageIndex((p) => p + 1)}
-                rightIcon={<ChevronRight className="h-3.5 w-3.5" />}
-              >
-                {language === 'vi' ? 'Trang sau' : 'Next'}
-              </TactileButton>
-            </UiverseCard>
-          )}
-        </div>
-      </div>
+        )}
+      </aside>
     </div>
   );
 };

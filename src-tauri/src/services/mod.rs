@@ -5,6 +5,7 @@ pub mod downloader;
 pub mod instance_io;
 pub mod java;
 pub mod minecraft;
+pub mod player_stats;
 pub mod system;
 pub mod translator;
 pub mod updater;

@@ -13,6 +13,12 @@ const DEFAULT_MICROSOFT_CLIENT_ID: &str = "c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb"
 const MS_DEVICE_CODE_URL: &str =
     "https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode";
 const MS_TOKEN_URL: &str = "https://login.microsoftonline.com/consumers/oauth2/v2.0/token";
+
+pub const MS_LIVE_DESKTOP_CLIENT_ID: &str = "00000000402b5328";
+pub const MS_LIVE_DESKTOP_REDIRECT_URI: &str = "https://login.live.com/oauth20_desktop.srf";
+pub const MS_LIVE_DESKTOP_AUTH_URL: &str = "https://login.live.com/oauth20_authorize.srf?client_id=00000000402b5328&response_type=code&scope=service%3A%3Auser.auth.xboxlive.com%3A%3AMBI_SSL&redirect_uri=https%3A%2F%2Flogin.live.com%2Foauth20_desktop.srf&prompt=select_account";
+const MS_LIVE_TOKEN_URL: &str = "https://login.live.com/oauth20_token.srf";
+
 const XBL_AUTH_URL: &str = "https://user.auth.xboxlive.com/user/authenticate";
 const XSTS_AUTH_URL: &str = "https://xsts.auth.xboxlive.com/xsts/authorize";
 const MC_XBOX_LOGIN_URL: &str = "https://api.minecraftservices.com/authentication/login_with_xbox";
@@ -209,19 +215,54 @@ async fn fetch_texture_as_data_url(client: &reqwest::Client, raw_url: &str) -> S
     normalized
 }
 
+pub fn parse_live_desktop_callback(url_str: &str) -> Option<Result<String, String>> {
+    if !url_str.starts_with(MS_LIVE_DESKTOP_REDIRECT_URI) {
+        return None;
+    }
+    let parsed = reqwest::Url::parse(url_str).ok()?;
+    let mut code: Option<String> = None;
+    let mut err: Option<String> = None;
+    let mut err_desc: Option<String> = None;
+    for (k, v) in parsed.query_pairs() {
+        match k.as_ref() {
+            "code" if !v.is_empty() => code = Some(v.into_owned()),
+            "error" if !v.is_empty() => err = Some(v.into_owned()),
+            "error_description" if !v.is_empty() => err_desc = Some(v.into_owned()),
+            _ => {}
+        }
+    }
+    if let Some(c) = code {
+        return Some(Ok(c));
+    }
+    if let Some(desc) = err_desc {
+        return Some(Err(desc));
+    }
+    if let Some(e) = err {
+        return Some(Err(e));
+    }
+    None
+}
+
 /// Exchanges a Microsoft OAuth access token through Xbox Live -> XSTS -> Minecraft Services -> Profile.
 async fn complete_auth_from_ms_tokens(
     client: &reqwest::Client,
     ms_access_token: &str,
     ms_refresh_token: Option<String>,
     existing_profile_id: Option<String>,
+    use_d_prefix: bool,
+    auth_flow: Option<String>,
 ) -> AppResult<AccountProfile> {
     // 1. Xbox Live (XBL) authentication
+    let rps_ticket = if use_d_prefix {
+        format!("d={}", ms_access_token)
+    } else {
+        ms_access_token.to_string()
+    };
     let xbl_payload = XblAuthRequest {
         properties: XblProperties {
             auth_method: "RPS",
             site_name: "user.auth.xboxlive.com",
-            rps_ticket: format!("d={}", ms_access_token),
+            rps_ticket,
         },
         relying_party: "http://auth.xboxlive.com",
         token_type: "JWT",
@@ -378,7 +419,43 @@ async fn complete_auth_from_ms_tokens(
         skin_url,
         cape_url,
         skin_variant,
+        auth_flow,
     })
+}
+
+/// Exchanges a Microsoft Live Desktop authorization code (from embedded popup) for a Minecraft account.
+pub async fn exchange_live_desktop_code(code: &str) -> AppResult<AccountProfile> {
+    let client = build_client()?;
+    let resp = client
+        .post(MS_LIVE_TOKEN_URL)
+        .form(&[
+            ("client_id", MS_LIVE_DESKTOP_CLIENT_ID),
+            ("code", code),
+            ("grant_type", "authorization_code"),
+            ("redirect_uri", MS_LIVE_DESKTOP_REDIRECT_URI),
+            ("scope", "service::user.auth.xboxlive.com::MBI_SSL"),
+        ])
+        .send()
+        .await?;
+
+    if !resp.status().is_success() {
+        let err_body = resp.text().await.unwrap_or_default();
+        return Err(AppError::from(format!(
+            "Microsoft authorization code exchange failed: {}",
+            err_body
+        )));
+    }
+
+    let token_data: MsTokenApiResp = resp.json().await?;
+    complete_auth_from_ms_tokens(
+        &client,
+        &token_data.access_token,
+        token_data.refresh_token,
+        None,
+        false,
+        Some("live_desktop".to_string()),
+    )
+    .await
 }
 
 /// Polls Microsoft OAuth token endpoint for the device code and completes Minecraft authentication.
@@ -409,6 +486,8 @@ pub async fn poll_and_complete_microsoft_auth(
                 &client,
                 &token_data.access_token,
                 token_data.refresh_token,
+                None,
+                true,
                 None,
             )
             .await;
@@ -465,19 +544,34 @@ pub async fn refresh_microsoft_account(
             AppError::from("No refresh token stored on this Microsoft account; please re-login.")
         })?;
 
-    let cid = resolve_client_id(client_id);
+    let is_live_desktop = profile.auth_flow.as_deref() == Some("live_desktop");
     let client = build_client()?;
 
-    let resp = client
-        .post(MS_TOKEN_URL)
-        .form(&[
-            ("grant_type", "refresh_token"),
-            ("client_id", cid),
-            ("refresh_token", refresh_token),
-            ("scope", "XboxLive.signin offline_access"),
-        ])
-        .send()
-        .await?;
+    let resp = if is_live_desktop {
+        client
+            .post(MS_LIVE_TOKEN_URL)
+            .form(&[
+                ("client_id", MS_LIVE_DESKTOP_CLIENT_ID),
+                ("grant_type", "refresh_token"),
+                ("refresh_token", refresh_token),
+                ("redirect_uri", MS_LIVE_DESKTOP_REDIRECT_URI),
+                ("scope", "service::user.auth.xboxlive.com::MBI_SSL"),
+            ])
+            .send()
+            .await?
+    } else {
+        let cid = resolve_client_id(client_id);
+        client
+            .post(MS_TOKEN_URL)
+            .form(&[
+                ("grant_type", "refresh_token"),
+                ("client_id", cid),
+                ("refresh_token", refresh_token),
+                ("scope", "XboxLive.signin offline_access"),
+            ])
+            .send()
+            .await?
+    };
 
     if !resp.status().is_success() {
         let err_body = resp.text().await.unwrap_or_default();
@@ -497,6 +591,12 @@ pub async fn refresh_microsoft_account(
         &token_data.access_token,
         next_refresh,
         Some(profile.id.clone()),
+        !is_live_desktop,
+        if is_live_desktop {
+            Some("live_desktop".to_string())
+        } else {
+            None
+        },
     )
     .await
 }
@@ -806,6 +906,26 @@ mod tests {
         assert_eq!(
             normalize_mojang_texture_url("data:image/png;base64,AAA"),
             "data:image/png;base64,AAA"
+        );
+    }
+
+    #[test]
+    fn test_parse_live_desktop_callback() {
+        assert_eq!(
+            parse_live_desktop_callback(
+                "https://login.live.com/oauth20_desktop.srf?code=M.C512_BAY.2.U.abc123&lc=1033"
+            ),
+            Some(Ok("M.C512_BAY.2.U.abc123".to_string()))
+        );
+        assert_eq!(
+            parse_live_desktop_callback(
+                "https://login.live.com/oauth20_desktop.srf?error=access_denied&error_description=User%20canceled"
+            ),
+            Some(Err("User canceled".to_string()))
+        );
+        assert_eq!(
+            parse_live_desktop_callback("https://login.live.com/oauth20_authorize.srf?foo=bar"),
+            None
         );
     }
 }

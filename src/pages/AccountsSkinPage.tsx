@@ -83,6 +83,7 @@ export const AccountsSkinPage: React.FC = () => {
   const activeKit = useLauncherStore((s) => s.activeKit);
   const accounts = useLauncherStore((s) => s.accounts);
   const activeAccountId = useLauncherStore((s) => s.activeAccountId);
+  const loginMicrosoftPopup = useLauncherStore((s) => s.loginMicrosoftPopup);
   const startMicrosoftLogin = useLauncherStore((s) => s.startMicrosoftLogin);
   const pollMicrosoftLogin = useLauncherStore((s) => s.pollMicrosoftLogin);
   const removeAccount = useLauncherStore((s) => s.removeAccount);
@@ -379,6 +380,19 @@ export const AccountsSkinPage: React.FC = () => {
       setOutfits(next);
     } catch {
       // ignore
+    }
+  };
+
+  const handleDirectPopupLogin = async () => {
+    setMsLoading(true);
+    try {
+      const acc = await loginMicrosoftPopup();
+      setAccountModalOpen(false);
+      flash('ok', `${acc.username} connected`);
+    } catch (err) {
+      flash('err', err instanceof Error ? err.message : String(err));
+    } finally {
+      setMsLoading(false);
     }
   };
 
@@ -1125,16 +1139,27 @@ export const AccountsSkinPage: React.FC = () => {
                 </div>
               </div>
             ) : (
-              <TactileButton
-                variant="play"
-                size="md"
-                fullWidth
-                loading={msLoading}
-                icon={accounts.length > 0 ? <Plus className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />}
-                onClick={handleStartMicrosoft}
-              >
-                {language === 'vi' ? 'Thêm tài khoản Microsoft' : 'Add Microsoft Account'}
-              </TactileButton>
+              <div className="flex flex-col gap-2">
+                <TactileButton
+                  variant="play"
+                  size="md"
+                  fullWidth
+                  loading={msLoading}
+                  icon={accounts.length > 0 ? <Plus className="h-4 w-4" /> : <UserPlus className="h-4 w-4" />}
+                  onClick={handleDirectPopupLogin}
+                >
+                  {language === 'vi' ? 'Thêm tài khoản Microsoft' : 'Add Microsoft Account'}
+                </TactileButton>
+                <button
+                  type="button"
+                  disabled={msLoading}
+                  onClick={handleStartMicrosoft}
+                  className="self-center text-[11px] font-medium underline underline-offset-4 opacity-70 hover:opacity-100 disabled:opacity-40"
+                  style={{ color: 'var(--ui-text-secondary)' }}
+                >
+                  {language === 'vi' ? 'Dùng mã đăng nhập thay thế' : 'Use an alternative sign-in code'}
+                </button>
+              </div>
             )}
           </div>
         </div>

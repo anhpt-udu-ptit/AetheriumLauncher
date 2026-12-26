@@ -1,7 +1,6 @@
 use std::time::Duration;
 
 use futures::future::join_all;
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::OnceCell;
 
@@ -9,23 +8,11 @@ use crate::error::AppResult;
 use crate::services::content::ContentItem;
 use crate::services::downloader::shared_http_client;
 
-const MOJANG_NEWS_URL: &str = "https://launchercontent.mojang.com/news.json";
 const FTB_API_BASE: &str = "https://api.feed-the-beast.com/v1/modpacks/public";
 const TECHNIC_API_BASE: &str = "https://api.technicpack.net";
 const ATLAUNCHER_ALL_PACKS_URL: &str = "https://api.atlauncher.com/v1/packs/full/all";
 
 static ATLAUNCHER_CACHE: OnceCell<Vec<ContentItem>> = OnceCell::const_new();
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NewsArticleItem {
-    pub id: String,
-    pub title: String,
-    pub category: String,
-    pub date: String,
-    pub text: String,
-    pub image_url: Option<String>,
-    pub read_more_url: Option<String>,
-}
 
 fn percent_encode_query(s: &str) -> String {
     let mut out = String::with_capacity(s.len() * 2);
@@ -38,97 +25,6 @@ fn percent_encode_query(s: &str) -> String {
         }
     }
     out
-}
-
-pub fn parse_mojang_news_json(raw: &str, limit: usize) -> Vec<NewsArticleItem> {
-    let Ok(val) = serde_json::from_str::<Value>(raw) else {
-        return Vec::new();
-    };
-    let Some(entries) = val.get("entries").and_then(|v| v.as_array()) else {
-        return Vec::new();
-    };
-
-    entries
-        .iter()
-        .take(limit.clamp(1, 24))
-        .enumerate()
-        .map(|(idx, e)| {
-            let id = e
-                .get("id")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .unwrap_or_else(|| format!("news-{}", idx));
-            let title = e
-                .get("title")
-                .and_then(|v| v.as_str())
-                .unwrap_or("Minecraft News")
-                .to_string();
-            let category = e
-                .get("category")
-                .and_then(|v| v.as_str())
-                .unwrap_or("Update")
-                .to_string();
-            let date = e
-                .get("date")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let text = e
-                .get("text")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            let image_url = e
-                .get("newsPageImage")
-                .and_then(|img| img.get("url"))
-                .and_then(|v| v.as_str())
-                .map(|u| {
-                    if u.starts_with("http://") || u.starts_with("https://") {
-                        u.to_string()
-                    } else {
-                        format!(
-                            "https://launchercontent.mojang.com/{}",
-                            u.trim_start_matches('/')
-                        )
-                    }
-                });
-            let read_more_url = e
-                .get("readMoreLink")
-                .and_then(|v| v.as_str())
-                .filter(|s| s.starts_with("https://") || s.starts_with("http://"))
-                .map(|s| s.to_string());
-
-            NewsArticleItem {
-                id,
-                title,
-                category,
-                date,
-                text,
-                image_url,
-                read_more_url,
-            }
-        })
-        .collect()
-}
-
-pub async fn fetch_minecraft_news(limit: usize) -> AppResult<Vec<NewsArticleItem>> {
-    let resp = shared_http_client()
-        .get(MOJANG_NEWS_URL)
-        .timeout(Duration::from_secs(12))
-        .send()
-        .await;
-    match resp {
-        Ok(r) if r.status().is_success() => {
-            if let Ok(raw) = r.text().await {
-                let items = parse_mojang_news_json(&raw, limit);
-                if !items.is_empty() {
-                    return Ok(items);
-                }
-            }
-            Ok(Vec::new())
-        }
-        _ => Ok(Vec::new()),
-    }
 }
 
 pub async fn search_ftb_modpacks(query: &str, limit: usize) -> AppResult<Vec<ContentItem>> {
@@ -414,28 +310,6 @@ pub async fn search_atlauncher_modpacks(query: &str, limit: usize) -> AppResult<
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_parse_mojang_news_json() {
-        let sample = r#"{
-            "entries": [{
-                "id": "entry-1",
-                "title": "Minecraft 1.21.5 Update",
-                "category": "Minecraft: Java Edition",
-                "date": "2026-01-01",
-                "text": "Spring to Life drop is here!",
-                "newsPageImage": { "url": "/images/spring.jpg" },
-                "readMoreLink": "https://www.minecraft.net/article/test"
-            }]
-        }"#;
-        let items = parse_mojang_news_json(sample, 5);
-        assert_eq!(items.len(), 1);
-        assert_eq!(items[0].title, "Minecraft 1.21.5 Update");
-        assert_eq!(
-            items[0].image_url.as_deref(),
-            Some("https://launchercontent.mojang.com/images/spring.jpg")
-        );
-    }
 
     #[test]
     fn test_parse_technic_and_atlauncher_payloads() {

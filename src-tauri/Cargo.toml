@@ -1,6 +1,6 @@
 [package]
 name = "mc-launcher"
-version = "0.9.1"
+version = "0.9.2"
 description = "Aetherium Launcher — Modern Cross-Platform Minecraft Gaming Launcher"
 authors = ["Aetherium Team"]
 edition = "2021"
@@ -13,7 +13,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["tray-icon"] }
+tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }

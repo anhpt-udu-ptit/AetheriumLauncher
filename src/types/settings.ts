@@ -28,6 +28,49 @@ export interface LauncherSettings {
   os_boost?: OsBoostConfig;
   hibernation_mode?: HibernationMode;
   preferred_java_vendor?: JavaVendorSource;
+  hero_background_path?: string | null;
+  hero_background_kind?: 'video' | 'image' | null;
+  play_dates?: string[];
+  total_sessions?: number;
+  hypixel_api_key?: string | null;
+}
+
+export interface DayActivity {
+  date: string;
+  label: string;
+  active: boolean;
+}
+
+export interface PlayActivitySummary {
+  current_streak: number;
+  longest_streak: number;
+  played_today: boolean;
+  total_sessions: number;
+  total_play_time_seconds: number;
+  last_7_days: DayActivity[];
+}
+
+export interface ServerStatMetric {
+  label: string;
+  value: string;
+}
+
+export interface ServerStatCard {
+  server_id: string;
+  server_name: string;
+  status: 'found' | 'not_found' | 'needs_key' | 'error';
+  rank?: string | null;
+  rank_color?: string | null;
+  online?: boolean | null;
+  metrics: ServerStatMetric[];
+  note?: string | null;
+}
+
+export interface PlayerServerStatsReport {
+  username: string;
+  uuid?: string | null;
+  fetched_at: string;
+  servers: ServerStatCard[];
 }
 
 export interface JavaInstallation {

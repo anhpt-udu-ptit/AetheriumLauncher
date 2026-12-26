@@ -14,7 +14,8 @@ import {
   HardDrive,
   Image as ImageIcon,
   Languages,
-  Layers,
+  Maximize2,
+  Minimize2,
   Package,
   Pencil,
   Play,
@@ -26,6 +27,7 @@ import {
   Server,
   SlidersHorizontal,
   Sparkles,
+  Square,
   Trash2,
   Upload,
   X,
@@ -98,6 +100,105 @@ function formatBytes(bytes: number): string {
   return `${bytes} B`;
 }
 
+function formatPlayTime(seconds: number): string {
+  if (!seconds || seconds <= 0) return '0m';
+  const hrs = Math.floor(seconds / 3600);
+  const mins = Math.floor((seconds % 3600) / 60);
+  if (hrs >= 24) return `${Math.floor(hrs / 24)}d ${hrs % 24}h`;
+  if (hrs > 0) return `${hrs}h ${mins}m`;
+  return `${mins}m`;
+}
+
+interface PosterVisual {
+  era: string;
+  gradient: string;
+  glow: string;
+  loaderColor: string;
+  loaderBg: string;
+}
+
+const LOADER_PILL: Record<ModLoaderType, { color: string; bg: string }> = {
+  Fabric: { color: '#38BDF8', bg: 'rgba(10, 22, 34, 0.72)' },
+  Quilt: { color: '#C4B5FD', bg: 'rgba(20, 14, 34, 0.72)' },
+  Forge: { color: '#FCD34D', bg: 'rgba(28, 19, 8, 0.72)' },
+  NeoForge: { color: '#FDA4AF', bg: 'rgba(32, 12, 18, 0.72)' },
+  Vanilla: { color: '#6EE7B7', bg: 'rgba(8, 28, 20, 0.72)' },
+};
+
+function getPosterVisual(mcVersion: string, loader: ModLoaderType): PosterVisual {
+  const lp = LOADER_PILL[loader] ?? LOADER_PILL.Vanilla;
+  if (mcVersion.startsWith('1.21')) {
+    return {
+      era: 'TRICKY TRIALS',
+      gradient: 'linear-gradient(155deg, #1E3A4C 0%, #0F2D36 42%, #7C3F1E 100%)',
+      glow: 'rgba(56, 189, 248, 0.28)',
+      loaderColor: lp.color,
+      loaderBg: lp.bg,
+    };
+  }
+  if (mcVersion.startsWith('1.20')) {
+    return {
+      era: 'TRAILS & TALES',
+      gradient: 'linear-gradient(155deg, #4C1D42 0%, #2A1B3D 45%, #8A4F2B 100%)',
+      glow: 'rgba(244, 114, 182, 0.26)',
+      loaderColor: lp.color,
+      loaderBg: lp.bg,
+    };
+  }
+  if (mcVersion.startsWith('1.19')) {
+    return {
+      era: 'WILD UPDATE',
+      gradient: 'linear-gradient(155deg, #0D2F2C 0%, #0C232B 50%, #1F4A32 100%)',
+      glow: 'rgba(45, 212, 191, 0.24)',
+      loaderColor: lp.color,
+      loaderBg: lp.bg,
+    };
+  }
+  if (mcVersion.startsWith('1.18') || mcVersion.startsWith('1.17')) {
+    return {
+      era: 'CAVES & CLIFFS',
+      gradient: 'linear-gradient(155deg, #27224C 0%, #19263D 50%, #134E4A 100%)',
+      glow: 'rgba(167, 139, 250, 0.28)',
+      loaderColor: lp.color,
+      loaderBg: lp.bg,
+    };
+  }
+  if (mcVersion.startsWith('1.16')) {
+    return {
+      era: 'NETHER UPDATE',
+      gradient: 'linear-gradient(155deg, #4C131C 0%, #250D1A 52%, #9A3412 100%)',
+      glow: 'rgba(251, 146, 60, 0.28)',
+      loaderColor: lp.color,
+      loaderBg: lp.bg,
+    };
+  }
+  if (mcVersion.startsWith('1.12')) {
+    return {
+      era: 'WORLD OF COLOR',
+      gradient: 'linear-gradient(155deg, #1E3A8A 0%, #312E81 50%, #7E22CE 100%)',
+      glow: 'rgba(96, 165, 250, 0.28)',
+      loaderColor: lp.color,
+      loaderBg: lp.bg,
+    };
+  }
+  if (mcVersion.startsWith('1.8') || mcVersion.startsWith('1.7')) {
+    return {
+      era: 'BOUNTIFUL',
+      gradient: 'linear-gradient(155deg, #0C4A6E 0%, #134E4A 55%, #166534 100%)',
+      glow: 'rgba(52, 211, 153, 0.28)',
+      loaderColor: lp.color,
+      loaderBg: lp.bg,
+    };
+  }
+  return {
+    era: loader.toUpperCase(),
+    gradient: 'linear-gradient(155deg, #141A29 0%, #0E1726 52%, #0D2B24 100%)',
+    glow: 'rgba(56, 189, 248, 0.22)',
+    loaderColor: lp.color,
+    loaderBg: lp.bg,
+  };
+}
+
 export const InstancesPage: React.FC = () => {
   const language = useLauncherStore((s) => s.language);
   const settings = useLauncherStore((s) => s.settings);
@@ -109,12 +210,17 @@ export const InstancesPage: React.FC = () => {
   const duplicateInstance = useLauncherStore((s) => s.duplicateInstance);
   const deleteInstance = useLauncherStore((s) => s.deleteInstance);
   const launchInstance = useLauncherStore((s) => s.launchInstance);
+  const stopRunningInstance = useLauncherStore((s) => s.stopRunningInstance);
+  const runningPid = useLauncherStore((s) => s.runningPid);
   const isLaunching = useLauncherStore((s) => s.isLaunching);
   const setActiveTab = useLauncherStore((s) => s.setActiveTab);
   const accounts = useLauncherStore((s) => s.accounts);
   const activeAccountId = useLauncherStore((s) => s.activeAccountId);
 
   const [filterQuery, setFilterQuery] = useState('');
+  const [loaderFilter, setLoaderFilter] = useState<string>('all');
+  const [sortBy, setSortBy] = useState<'recent' | 'playtime' | 'name' | 'version'>('recent');
+  const [inspectorExpanded, setInspectorExpanded] = useState(false);
   const [inspectorTab, setInspectorTab] = useState<InspectorTab>('mods');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<{
@@ -209,14 +315,38 @@ export const InstancesPage: React.FC = () => {
 
   const filteredInstances = useMemo(() => {
     const q = filterQuery.trim().toLowerCase();
-    if (!q) return instances;
-    return instances.filter(
-      (i) =>
+    const list = instances.filter((i) => {
+      if (loaderFilter !== 'all' && i.loader !== loaderFilter) return false;
+      if (!q) return true;
+      return (
         i.name.toLowerCase().includes(q) ||
         i.mc_version.toLowerCase().includes(q) ||
-        i.loader.toLowerCase().includes(q),
-    );
-  }, [instances, filterQuery]);
+        i.loader.toLowerCase().includes(q)
+      );
+    });
+    return [...list].sort((a, b) => {
+      if (sortBy === 'playtime') return (b.play_time_seconds ?? 0) - (a.play_time_seconds ?? 0);
+      if (sortBy === 'name') return a.name.localeCompare(b.name);
+      if (sortBy === 'version') return b.mc_version.localeCompare(a.mc_version, undefined, { numeric: true });
+      const ta = a.last_played ? Date.parse(a.last_played) : 0;
+      const tb = b.last_played ? Date.parse(b.last_played) : 0;
+      if (tb !== ta) return tb - ta;
+      return Date.parse(b.created_at || '') - Date.parse(a.created_at || '');
+    });
+  }, [instances, filterQuery, loaderFilter, sortBy]);
+
+  useEffect(() => {
+    if (!createOpen && !editOpen && !previewShot) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setCreateOpen(false);
+        setEditOpen(false);
+        setPreviewShot(null);
+      }
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [createOpen, editOpen, previewShot]);
 
   // Load MC versions when modal opens
   useEffect(() => {
@@ -921,14 +1051,47 @@ export const InstancesPage: React.FC = () => {
           </div>
         </div>
       )}
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <Layers className="h-5 w-5" style={{ color: 'var(--ui-accent)' }} />
-          <h1 className="font-display text-lg font-bold">
-            {translate(language, 'instances.title')}
-          </h1>
-          <UiverseBadge tone="accent">{instances.length}</UiverseBadge>
+      {/* SINGLE CLEAN LUNAR-STYLE TOOLBAR */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div className="w-[140px] shrink-0">
+          <UiverseSelect
+            ariaLabel={language === 'vi' ? 'Lọc Loader' : 'Filter Loader'}
+            value={loaderFilter}
+            onChange={setLoaderFilter}
+            options={[
+              { value: 'all', label: language === 'vi' ? 'Tất cả Loader' : 'All Loaders' },
+              ...LOADERS.map((l) => ({ value: l, label: l })),
+            ]}
+            className="w-full"
+          />
+        </div>
+
+        <div className="flex-1 min-w-[200px]">
+          <QuestSearchInput
+            value={filterQuery}
+            onChange={setFilterQuery}
+            placeholder={
+              language === 'vi'
+                ? 'Tìm kiếm hồ sơ, phiên bản...'
+                : 'Search profiles, versions...'
+            }
+            shortcutHint=""
+          />
+        </div>
+
+        <div className="w-[168px] shrink-0">
+          <UiverseSelect
+            ariaLabel={language === 'vi' ? 'Sắp xếp' : 'Sort'}
+            value={sortBy}
+            onChange={(val) => setSortBy(val as 'recent' | 'playtime' | 'name' | 'version')}
+            options={[
+              { value: 'recent', label: language === 'vi' ? 'Chơi gần đây' : 'Recently Played' },
+              { value: 'playtime', label: language === 'vi' ? 'Thời gian chơi' : 'Playtime' },
+              { value: 'name', label: language === 'vi' ? 'Tên A–Z' : 'Name A–Z' },
+              { value: 'version', label: language === 'vi' ? 'Phiên bản MC' : 'MC Version' },
+            ]}
+            className="w-full"
+          />
         </div>
 
         <TactileButton
@@ -937,171 +1100,252 @@ export const InstancesPage: React.FC = () => {
           onClick={() => setCreateOpen(true)}
           icon={<Plus className="h-4 w-4" />}
         >
-          {translate(language, 'instances.createNew')}
+          {language === 'vi' ? 'Hồ sơ mới' : 'New Profile'}
         </TactileButton>
       </div>
 
       {actionMsg && (
-        <UiverseCard
-          padding="sm"
-          className="flex items-center justify-between gap-3"
+        <div
+          className="flex items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-xs font-medium"
           style={{
-            borderColor:
-              actionMsg.type === 'err' ? 'var(--ui-danger)' : 'var(--ui-success)',
+            background: actionMsg.type === 'err' ? 'rgba(239,68,68,0.12)' : 'rgba(16,185,129,0.12)',
+            border: `1px solid ${actionMsg.type === 'err' ? 'rgba(239,68,68,0.35)' : 'rgba(16,185,129,0.35)'}`,
+            color: actionMsg.type === 'err' ? 'var(--ui-danger)' : 'var(--ui-success)',
           }}
         >
-          <span
-            className="text-xs font-medium"
-            style={{
-              color:
-                actionMsg.type === 'err' ? 'var(--ui-danger)' : 'var(--ui-success)',
-            }}
-          >
-            {actionMsg.text}
-          </span>
+          <span>{actionMsg.text}</span>
           <button
             type="button"
             onClick={() => setActionMsg(null)}
-            className="text-xs font-mono-tech underline"
+            className="opacity-70 hover:opacity-100"
+            aria-label="Dismiss"
           >
-            OK
+            <X className="h-3.5 w-3.5" />
           </button>
-        </UiverseCard>
+        </div>
       )}
 
-      {/* Split Layout: Instance List (4 cols) + Detailed Inspector (8 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        {/* Left: Instance Cards List */}
-        <div className="xl:col-span-4 flex flex-col gap-3 min-w-0">
-          <QuestSearchInput
-            value={filterQuery}
-            onChange={setFilterQuery}
-            placeholder={
-              language === 'vi'
-                ? 'Lọc theo tên, MC version, loader...'
-                : 'Filter by name, MC version, loader...'
-            }
-            shortcutHint=""
-          />
+      {/* MAIN 2-COLUMN LUNAR LAYOUT: POSTER GRID + DOCKED RIGHT INSPECTOR */}
+      <div className="flex flex-col xl:flex-row gap-5 items-start">
+        {/* Left: Visual Poster Cover Cards Grid */}
+        <div className="flex-1 min-w-0 w-full">
+          {filteredInstances.length > 0 ? (
+            <div
+              className={`grid gap-4 ${
+                inspectorExpanded
+                  ? 'grid-cols-2 sm:grid-cols-3'
+                  : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'
+              }`}
+            >
+              {filteredInstances.map((inst) => {
+                const isSelected = inst.id === selectedInstance?.id;
+                const visual = getPosterVisual(inst.mc_version, inst.loader);
+                const isRunningThis = runningPid !== null && isSelected;
+                return (
+                  <div
+                    key={inst.id}
+                    data-context-instance-id={inst.id}
+                    className="group flex flex-col gap-2 min-w-0"
+                  >
+                    {/* Poster Cover (3:4 vertical) */}
+                    <button
+                      type="button"
+                      onClick={() => selectInstance(inst.id)}
+                      className="relative aspect-[3/4] w-full overflow-hidden rounded-xl text-left transition-all duration-200 focus:outline-none"
+                      style={{
+                        background: visual.gradient,
+                        boxShadow: isSelected
+                          ? '0 0 0 2px var(--ui-success), 0 12px 28px rgba(0,0,0,0.38)'
+                          : '0 6px 20px rgba(0,0,0,0.28)',
+                      }}
+                    >
+                      {/* Subtle voxel grid overlay */}
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 opacity-[0.09] transition-opacity duration-200 group-hover:opacity-[0.14]"
+                        style={{
+                          backgroundImage:
+                            'linear-gradient(rgba(255,255,255,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.5) 1px, transparent 1px)',
+                          backgroundSize: '20px 20px',
+                        }}
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 transition-transform duration-300 group-hover:scale-105"
+                        style={{
+                          background: `radial-gradient(circle at 50% 38%, ${visual.glow} 0%, transparent 68%)`,
+                        }}
+                      />
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20" />
 
-          <div className="flex flex-col gap-2.5 max-h-[640px] overflow-y-auto pr-0.5">
-            {filteredInstances.map((inst) => {
-              const isSelected = inst.id === selectedInstance?.id;
-              return (
-                <UiverseCard
-                  key={inst.id}
-                  interactive
-                  padding="md"
-                  onClick={() => selectInstance(inst.id)}
-                  data-context-instance-id={inst.id}
-                  className="cursor-pointer flex flex-col gap-3"
-                  style={{
-                    borderColor: isSelected
-                      ? 'var(--ui-accent)'
-                      : 'var(--ui-border-color)',
-                    boxShadow: isSelected ? 'var(--ui-glow-accent)' : undefined,
-                  }}
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="text-sm font-bold truncate">{inst.name}</div>
-                      <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                        <UiverseBadge tone="neutral">
+                      {/* Minimal top-left loader pill */}
+                      <span
+                        className="absolute top-2.5 left-2.5 rounded-md px-2 py-0.5 text-[10px] font-bold tracking-wide backdrop-blur-sm"
+                        style={{
+                          background: visual.loaderBg,
+                          color: visual.loaderColor,
+                          border: '1px solid rgba(255,255,255,0.12)',
+                        }}
+                      >
+                        {inst.loader}
+                      </span>
+
+                      {/* Center Version Typography */}
+                      <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 flex flex-col items-center text-center pointer-events-none">
+                        <span className="font-mono-tech text-[10px] font-bold tracking-[0.2em] text-white/75 drop-shadow">
+                          {visual.era}
+                        </span>
+                        <span className="font-display text-2xl sm:text-[26px] font-extrabold tracking-tight text-white drop-shadow-lg leading-none mt-1">
                           {inst.mc_version}
-                        </UiverseBadge>
-                        <LoaderBadge
-                          loader={inst.loader}
-                          version={inst.loader_version}
-                        />
+                        </span>
                       </div>
-                    </div>
-                  </div>
 
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[var(--ui-border-color)]">
-                    <span
-                      className="font-mono-tech text-[11px]"
-                      style={{ color: 'var(--ui-text-muted)' }}
-                    >
-                      {inst.ram_mb} MB • {inst.jvm_preset}
-                    </span>
+                      {/* Subtle bottom RAM label */}
+                      <span className="absolute bottom-2.5 left-2.5 font-mono-tech text-[10px] font-semibold text-white/80">
+                        {(inst.ram_mb / 1024).toFixed(1)} GB
+                      </span>
+                    </button>
 
-                    <div
-                      className="flex items-center gap-1.5"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      <TactileButton
-                        variant="primary"
-                        size="sm"
-                        disabled={!activeAccount}
-                        loading={isLaunching && isSelected}
+                    {/* Clean Footer below Poster (Lunar-style: title + green outline Play + playtime) */}
+                    <div className="flex items-center justify-between gap-2 px-0.5">
+                      <button
+                        type="button"
+                        onClick={() => selectInstance(inst.id)}
+                        className="min-w-0 flex-1 text-left"
+                      >
+                        <div
+                          className="text-[13px] font-bold truncate"
+                          style={{
+                            color: isSelected
+                              ? 'var(--ui-text-primary)'
+                              : 'var(--ui-text-secondary)',
+                          }}
+                        >
+                          {inst.name}
+                        </div>
+                        <div
+                          className="text-[11px] truncate"
+                          style={{ color: 'var(--ui-text-muted)' }}
+                        >
+                          {formatPlayTime(inst.play_time_seconds)}
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={!activeAccount && !isRunningThis}
                         onClick={() => {
+                          if (isRunningThis) {
+                            stopRunningInstance();
+                            return;
+                          }
                           selectInstance(inst.id);
                           launchInstance(inst.id);
                         }}
-                        icon={<Play className="h-3 w-3 fill-current" />}
+                        aria-label={isRunningThis ? `Stop ${inst.name}` : `Play ${inst.name}`}
+                        title={isRunningThis ? 'Stop' : 'Play'}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all disabled:opacity-35 hover:scale-105"
+                        style={
+                          isRunningThis
+                            ? {
+                                background: 'rgba(239,68,68,0.16)',
+                                color: 'var(--ui-danger)',
+                                border: '1px solid rgba(239,68,68,0.35)',
+                              }
+                            : {
+                                background: 'transparent',
+                                color: 'var(--ui-success)',
+                                border: '1px solid rgba(34,197,94,0.38)',
+                              }
+                        }
                       >
-                        {translate(language, 'instances.play')}
-                      </TactileButton>
-
-                      {confirmDeleteId === inst.id ? (
-                        <TactileButton
-                          variant="danger"
-                          size="sm"
-                          onClick={() => {
-                            deleteInstance(inst.id);
-                            setConfirmDeleteId(null);
-                          }}
-                        >
-                          {language === 'vi' ? 'Xác nhận' : 'Confirm'}
-                        </TactileButton>
-                      ) : (
-                        <TactileButton
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => setConfirmDeleteId(inst.id)}
-                          aria-label={`Delete ${inst.name}`}
-                          icon={<Trash2 className="h-3.5 w-3.5" />}
-                        />
-                      )}
+                        {isRunningThis ? (
+                          <Square className="h-2.5 w-2.5 fill-current" />
+                        ) : (
+                          <Play className="h-3 w-3 fill-current ml-0.5" />
+                        )}
+                      </button>
                     </div>
                   </div>
-                </UiverseCard>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          ) : (
+            <div
+              className="rounded-2xl py-20 px-6 text-center flex flex-col items-center gap-3"
+              style={{
+                background: 'var(--ui-bg-surface)',
+                border: '1px solid var(--ui-border-color)',
+              }}
+            >
+              <Gamepad2 className="h-10 w-10" style={{ color: 'var(--ui-text-muted)' }} />
+              <p className="text-sm font-medium" style={{ color: 'var(--ui-text-secondary)' }}>
+                {instances.length === 0
+                  ? language === 'vi'
+                    ? 'Chưa có hồ sơ Minecraft nào.'
+                    : 'No Minecraft profiles yet.'
+                  : language === 'vi'
+                    ? 'Không tìm thấy hồ sơ khớp bộ lọc.'
+                    : 'No profiles match your filter.'}
+              </p>
+              <TactileButton
+                variant="primary"
+                size="sm"
+                icon={<Plus className="h-3.5 w-3.5" />}
+                onClick={() => setCreateOpen(true)}
+              >
+                {language === 'vi' ? 'Tạo hồ sơ mới' : 'Create Profile'}
+              </TactileButton>
+            </div>
+          )}
         </div>
 
-        {/* Right: Detailed Instance Inspector (5 Sub-Tabs) */}
-        <UiverseCard padding="lg" className="xl:col-span-8 flex flex-col gap-4 min-w-0">
-          {selectedInstance ? (
+        {/* Right: Docked Inspector Panel (Lunar-style cover + flat tabs + pinned Launch dock) */}
+        <aside
+          className={`w-full shrink-0 rounded-2xl overflow-hidden flex flex-col xl:sticky xl:top-0 xl:max-h-[calc(100vh-116px)] transition-[width] duration-200 ${
+            inspectorExpanded
+              ? 'xl:w-[680px] 2xl:w-[760px]'
+              : 'xl:w-[440px] 2xl:w-[490px]'
+          }`}
+          style={{
+            background: 'var(--ui-bg-surface)',
+            border: '1px solid var(--ui-border-color)',
+          }}
+        >
+          {selectedInstance ? (() => {
+            const selVisual = getPosterVisual(selectedInstance.mc_version, selectedInstance.loader);
+            const isRunningSelected = runningPid !== null;
+            return (
             <>
-              {/* Inspector Header */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[var(--ui-border-color)]">
-                <div className="min-w-0">
-                  <h2 className="font-display text-base font-bold truncate">
-                    {selectedInstance.name}
-                  </h2>
-                  <div className="flex flex-wrap items-center gap-2 mt-1.5">
-                    <UiverseBadge tone="neutral">
-                      MC {selectedInstance.mc_version}
-                    </UiverseBadge>
-                    <LoaderBadge
-                      loader={selectedInstance.loader}
-                      version={selectedInstance.loader_version}
-                    />
-                    <UiverseBadge
-                      tone="secondary"
-                      icon={<HardDrive className="h-3 w-3" />}
-                    >
-                      {selectedInstance.ram_mb} MB
-                    </UiverseBadge>
-                  </div>
-                </div>
+              {/* Cover Banner Header */}
+              <div
+                className="relative h-[116px] shrink-0 overflow-hidden flex flex-col justify-between p-4"
+                style={{ background: selVisual.gradient }}
+              >
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    background: `radial-gradient(circle at 80% 20%, ${selVisual.glow} 0%, transparent 65%)`,
+                  }}
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/82 via-black/35 to-black/15"
+                />
 
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                  <TactileButton
-                    variant="ghost"
-                    size="sm"
+                {/* Top-right compact icon actions */}
+                <div className="relative z-10 flex items-center justify-end gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setInspectorExpanded((v) => !v)}
+                    title={inspectorExpanded ? (language === 'vi' ? 'Thu gọn' : 'Collapse') : (language === 'vi' ? 'Mở rộng' : 'Expand')}
+                    className="hidden xl:flex h-7 w-7 items-center justify-center rounded-lg bg-black/40 text-white/80 hover:bg-black/65 hover:text-white transition-colors"
+                  >
+                    {inspectorExpanded ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => {
                       setEditName(selectedInstance.name);
                       setEditRamMb(selectedInstance.ram_mb);
@@ -1110,12 +1354,13 @@ export const InstancesPage: React.FC = () => {
                       setEditLoaderVersion(selectedInstance.loader_version ?? '');
                       setEditOpen(true);
                     }}
-                    icon={<Pencil className="h-3.5 w-3.5" />}
-                    title={language === 'vi' ? 'Chỉnh sửa Instance' : 'Edit Instance'}
-                  />
-                  <TactileButton
-                    variant="ghost"
-                    size="sm"
+                    title={language === 'vi' ? 'Chỉnh sửa' : 'Edit'}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg bg-black/40 text-white/80 hover:bg-black/65 hover:text-white transition-colors"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={async () => {
                       try {
                         const cloned = await duplicateInstance(selectedInstance.id);
@@ -1133,12 +1378,13 @@ export const InstancesPage: React.FC = () => {
                         });
                       }
                     }}
-                    icon={<Copy className="h-3.5 w-3.5" />}
-                    title={language === 'vi' ? 'Nhân bản Instance' : 'Duplicate Instance'}
-                  />
-                  <TactileButton
-                    variant="ghost"
-                    size="sm"
+                    title={language === 'vi' ? 'Nhân bản' : 'Duplicate'}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg bg-black/40 text-white/80 hover:bg-black/65 hover:text-white transition-colors"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={async () => {
                       try {
                         const out = await tauriClient.exportInstanceMrpack(selectedInstance.id);
@@ -1146,7 +1392,7 @@ export const InstancesPage: React.FC = () => {
                           type: 'ok',
                           text:
                             language === 'vi'
-                              ? `Đã xuất gói .mrpack tại: ${out}`
+                              ? `Đã xuất .mrpack tại: ${out}`
                               : `Exported .mrpack to: ${out}`,
                         });
                       } catch (err) {
@@ -1156,69 +1402,65 @@ export const InstancesPage: React.FC = () => {
                         });
                       }
                     }}
-                    icon={<Download className="h-3.5 w-3.5" />}
                     title={language === 'vi' ? 'Xuất .mrpack' : 'Export .mrpack'}
-                  />
-                  <TactileButton
-                    variant="secondary"
-                    size="sm"
-                    onClick={() => setActiveTab('content')}
-                    icon={<Package className="h-3.5 w-3.5" />}
+                    className="flex h-7 w-7 items-center justify-center rounded-lg bg-black/40 text-white/80 hover:bg-black/65 hover:text-white transition-colors"
                   >
-                    {language === 'vi' ? 'Thêm Mod/Pack' : 'Browse Content'}
-                  </TactileButton>
-                  <TactileButton
-                    variant="primary"
-                    size="sm"
-                    disabled={!activeAccount}
-                    loading={isLaunching}
-                    onClick={() => launchInstance(selectedInstance.id)}
-                    icon={<Play className="h-3.5 w-3.5 fill-current" />}
-                  >
-                    {translate(language, 'instances.play')}
-                  </TactileButton>
+                    <Download className="h-3.5 w-3.5" />
+                  </button>
+                  {confirmDeleteId === selectedInstance.id ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        deleteInstance(selectedInstance.id);
+                        setConfirmDeleteId(null);
+                      }}
+                      className="h-7 px-2 rounded-lg bg-red-600 text-white text-[11px] font-bold hover:bg-red-500"
+                    >
+                      {language === 'vi' ? 'Xóa?' : 'Delete?'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(selectedInstance.id)}
+                      title={language === 'vi' ? 'Xóa hồ sơ' : 'Delete profile'}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg bg-black/40 text-white/80 hover:bg-red-600/80 hover:text-white transition-colors"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Bottom-left Title & Inline Metadata */}
+                <div className="relative z-10 min-w-0">
+                  <h2 className="font-display text-lg font-extrabold text-white truncate drop-shadow leading-tight">
+                    {selectedInstance.name}
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-white/80 mt-0.5">
+                    <span>MC {selectedInstance.mc_version}</span>
+                    <span>•</span>
+                    <span>{selectedInstance.loader}</span>
+                    <span>•</span>
+                    <span>{(selectedInstance.ram_mb / 1024).toFixed(1)} GB</span>
+                    <span>•</span>
+                    <span>{formatPlayTime(selectedInstance.play_time_seconds)}</span>
+                  </div>
                 </div>
               </div>
 
-              {/* 5 Sub-Tabs */}
-              <div className="flex flex-wrap gap-2">
+              {/* Flat 7 Sub-Tabs */}
+              <div
+                className="flex items-center gap-1 px-3 py-2 border-b overflow-x-auto shrink-0"
+                style={{ borderColor: 'var(--ui-border-color)' }}
+              >
                 {(
                   [
-                    {
-                      id: 'mods',
-                      label: `${translate(language, 'instances.tabs.mods')} (${mods.length})`,
-                      icon: Package,
-                    },
-                    {
-                      id: 'worlds',
-                      label: `${translate(language, 'instances.tabs.worlds')} (${worlds.length})`,
-                      icon: Globe,
-                    },
-                    {
-                      id: 'packs',
-                      label: translate(language, 'instances.tabs.packs'),
-                      icon: Sparkles,
-                    },
-                    {
-                      id: 'screenshots',
-                      label: `${translate(language, 'instances.tabs.screenshots')} (${screenshots.length})`,
-                      icon: Camera,
-                    },
-                    {
-                      id: 'servers',
-                      label: `${translate(language, 'instances.tabs.servers')} (${servers.length})`,
-                      icon: Server,
-                    },
-                    {
-                      id: 'options',
-                      label: language === 'vi' ? 'Cài đặt Game (options.txt)' : 'Options.txt',
-                      icon: SlidersHorizontal,
-                    },
-                    {
-                      id: 'translate',
-                      label: language === 'vi' ? 'Việt hóa Mod' : 'Auto Translate',
-                      icon: Languages,
-                    },
+                    { id: 'mods', label: `Mods (${mods.length})`, icon: Package },
+                    { id: 'worlds', label: `Worlds`, icon: Globe },
+                    { id: 'packs', label: `Packs`, icon: Sparkles },
+                    { id: 'screenshots', label: language === 'vi' ? 'Ảnh' : 'Shots', icon: Camera },
+                    { id: 'servers', label: 'Servers', icon: Server },
+                    { id: 'options', label: 'Options', icon: SlidersHorizontal },
+                    { id: 'translate', label: language === 'vi' ? 'Dịch VI' : 'Translate', icon: Languages },
                   ] as Array<{
                     id: InspectorTab;
                     label: string;
@@ -1226,19 +1468,27 @@ export const InstancesPage: React.FC = () => {
                   }>
                 ).map((tab) => {
                   const Icon = tab.icon;
+                  const active = inspectorTab === tab.id;
                   return (
-                    <TactileButton
+                    <button
                       key={tab.id}
-                      variant={inspectorTab === tab.id ? 'primary' : 'secondary'}
-                      size="sm"
+                      type="button"
                       onClick={() => setInspectorTab(tab.id)}
-                      icon={<Icon className="h-3.5 w-3.5" />}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+                      style={{
+                        background: active ? 'var(--ui-bg-hover)' : 'transparent',
+                        color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-muted)',
+                      }}
                     >
-                      {tab.label}
-                    </TactileButton>
+                      <Icon className="h-3.5 w-3.5" />
+                      <span>{tab.label}</span>
+                    </button>
                   );
                 })}
               </div>
+
+              {/* Scrollable Inspector Body */}
+              <div className="flex-1 min-h-[260px] overflow-y-auto p-4 flex flex-col gap-3">
 
               {/* SUB-TAB 1: MODS */}
               {inspectorTab === 'mods' && (
@@ -2911,13 +3161,117 @@ export const InstancesPage: React.FC = () => {
                   )}
                 </div>
               )}
+              </div>
+
+              {/* BOTTOM PINNED LAUNCH DOCK (Lunar-style) */}
+              <div
+                className="shrink-0 border-t p-3.5 flex flex-col gap-2.5"
+                style={{
+                  borderColor: 'var(--ui-border-color)',
+                  background: 'var(--ui-bg-elevated)',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <span
+                    className="inline-flex items-center gap-1.5 font-medium truncate"
+                    style={{ color: 'var(--ui-success)' }}
+                  >
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                    <span className="truncate">
+                      {language === 'vi' ? 'Thư mục độc lập' : 'Isolated folder'}
+                    </span>
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <span
+                      className="font-mono-tech text-[10px] px-2 py-0.5 rounded-md"
+                      style={{
+                        background: 'var(--ui-bg-surface)',
+                        color: 'var(--ui-text-secondary)',
+                      }}
+                    >
+                      {selectedInstance.ram_mb} MB
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => tauriClient.openInstanceFolder(selectedInstance.id).catch(() => {})}
+                      title={language === 'vi' ? 'Mở thư mục' : 'Open folder'}
+                      className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--ui-bg-hover)] transition-colors"
+                      style={{ color: 'var(--ui-text-secondary)' }}
+                    >
+                      <FolderOpen className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('content')}
+                      title={language === 'vi' ? 'Thêm Mod/Pack' : 'Browse mods'}
+                      className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--ui-bg-hover)] transition-colors"
+                      style={{ color: 'var(--ui-text-secondary)' }}
+                    >
+                      <Package className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditName(selectedInstance.name);
+                      setEditRamMb(selectedInstance.ram_mb);
+                      setEditJvmPreset(selectedInstance.jvm_preset);
+                      setEditLoader(selectedInstance.loader);
+                      setEditLoaderVersion(selectedInstance.loader_version ?? '');
+                      setEditOpen(true);
+                    }}
+                    aria-label={language === 'vi' ? 'Cài đặt hồ sơ' : 'Configure profile'}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-[var(--ui-bg-hover)]"
+                    style={{
+                      background: 'var(--ui-bg-surface)',
+                      border: '1px solid var(--ui-border-color)',
+                      color: 'var(--ui-text-secondary)',
+                    }}
+                  >
+                    <SlidersHorizontal className="h-4 w-4" />
+                  </button>
+
+                  {isRunningSelected ? (
+                    <button
+                      type="button"
+                      onClick={() => stopRunningInstance()}
+                      className="ui-btn ui-btn-danger h-10 flex-1 rounded-xl text-sm font-bold"
+                    >
+                      <Square className="h-3.5 w-3.5 fill-current" />
+                      <span>{language === 'vi' ? 'Dừng game' : 'Stop Game'}</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={!activeAccount || isLaunching}
+                      onClick={() => launchInstance(selectedInstance.id)}
+                      className="ui-btn ui-btn-play h-10 flex-1 rounded-xl text-sm font-bold"
+                    >
+                      <Play className="h-4 w-4 fill-current" />
+                      <span>
+                        {isLaunching
+                          ? language === 'vi'
+                            ? 'Đang mở...'
+                            : 'Launching...'
+                          : language === 'vi'
+                            ? 'Khởi chạy'
+                            : 'Launch'}
+                      </span>
+                    </button>
+                  )}
+                </div>
+              </div>
             </>
-          ) : (
-            <div className="py-16 text-center text-sm">
+            );
+          })() : (
+            <div className="py-20 px-6 text-center text-xs" style={{ color: 'var(--ui-text-muted)' }}>
               {translate(language, 'dashboard.noInstanceSelected')}
             </div>
           )}
-        </UiverseCard>
+        </aside>
       </div>
 
       {/* Edit Instance Modal */}

@@ -21,6 +21,7 @@ import { isTauriRuntime, tauriClient } from '../../services/tauriClient';
 import { useLauncherStore } from '../../store/useLauncherStore';
 import type { NavTabId } from '../../types';
 import { AetheriumLogo } from '../common/AetheriumLogo';
+import { CommandPaletteModal } from './CommandPaletteModal';
 
 const TAB_LABELS: Record<NavTabId, { vi: string; en: string }> = {
   dashboard: { vi: 'Launchpad', en: 'Launchpad' },
@@ -81,8 +82,6 @@ export const WindowTitlebar: React.FC = () => {
   const setMobileNavOpen = useLauncherStore((s) => s.setMobileNavOpen);
   const language = useLauncherStore((s) => s.language);
   const setLanguage = useLauncherStore((s) => s.setLanguage);
-  const globalSearchQuery = useLauncherStore((s) => s.globalSearchQuery);
-  const setGlobalSearchQuery = useLauncherStore((s) => s.setGlobalSearchQuery);
   const accounts = useLauncherStore((s) => s.accounts);
   const activeAccountId = useLauncherStore((s) => s.activeAccountId);
   const setActiveAccount = useLauncherStore((s) => s.setActiveAccount);
@@ -91,8 +90,7 @@ export const WindowTitlebar: React.FC = () => {
 
   const [isMaximized, setIsMaximized] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [searchFocused, setSearchFocused] = useState(false);
-  const searchRef = useRef<HTMLInputElement | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
   const activeAccount =
@@ -128,7 +126,7 @@ export const WindowTitlebar: React.FC = () => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
-        searchRef.current?.focus();
+        setPaletteOpen((o) => !o);
       }
       if (e.key === 'Escape' && accountMenuOpen) {
         setAccountMenuOpen(false);
@@ -168,14 +166,6 @@ export const WindowTitlebar: React.FC = () => {
   const handleToggleMaximize = async () => {
     const next = await tauriClient.windowToggleMaximize();
     setIsMaximized(next);
-  };
-
-  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === 'Enter' && globalSearchQuery.trim()) {
-      if (activeTab === 'dashboard' || activeTab === 'settings') {
-        setActiveTab('content');
-      }
-    }
   };
 
   const isLight = activeKit === 'aether-pearl';
@@ -249,59 +239,17 @@ export const WindowTitlebar: React.FC = () => {
 
       {/* Right: Search + Utilities + Account Pill + Flat Window Controls */}
       <div className="flex items-center gap-1 sm:gap-1.5 shrink-0" data-no-drag>
-        {/* Compact Expandable Search */}
-        <div
-          className="hidden md:flex items-center gap-1.5 h-8 rounded-lg px-2.5 transition-all"
-          style={{
-            width: searchFocused || globalSearchQuery ? 230 : 176,
-            background:
-              searchFocused || globalSearchQuery
-                ? 'var(--ui-bg-hover)'
-                : 'var(--ui-bg-surface)',
-            border: `1px solid ${searchFocused ? 'var(--ui-border-strong)' : 'var(--ui-border-color)'}`,
-          }}
+        {/* Minimal Magnifying Glass Trigger -> Command Palette (Ctrl+K) */}
+        <button
+          type="button"
+          onClick={() => setPaletteOpen(true)}
+          title={language === 'vi' ? 'Tìm kiếm (Ctrl+K)' : 'Search (Ctrl+K)'}
+          aria-label={language === 'vi' ? 'Tìm kiếm nhanh' : 'Quick search'}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-[var(--ui-bg-hover)]"
+          style={{ color: 'var(--ui-text-secondary)' }}
         >
-          <Search
-            className="h-3.5 w-3.5 shrink-0"
-            style={{ color: 'var(--ui-text-muted)' }}
-          />
-          <input
-            ref={searchRef}
-            id="titlebar-global-search"
-            name="globalSearch"
-            type="text"
-            value={globalSearchQuery}
-            onChange={(e) => setGlobalSearchQuery(e.target.value)}
-            onKeyDown={handleSearchKeyDown}
-            onFocus={() => setSearchFocused(true)}
-            onBlur={() => setSearchFocused(false)}
-            placeholder={language === 'vi' ? 'Tìm kiếm...' : 'Search...'}
-            aria-label={language === 'vi' ? 'Tìm kiếm toàn cục' : 'Global search'}
-            className="w-full bg-transparent text-xs outline-none border-0"
-            style={{ color: 'var(--ui-text-primary)' }}
-          />
-          {globalSearchQuery ? (
-            <button
-              type="button"
-              onClick={() => setGlobalSearchQuery('')}
-              className="p-0.5 rounded hover:bg-white/10"
-              style={{ color: 'var(--ui-text-muted)' }}
-              aria-label="Clear search"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          ) : (
-            <kbd
-              className="font-mono-tech text-[9px] px-1 py-0.5 rounded whitespace-nowrap"
-              style={{
-                color: 'var(--ui-text-muted)',
-                background: 'var(--ui-bg-elevated)',
-              }}
-            >
-              Ctrl K
-            </kbd>
-          )}
-        </div>
+          <Search className="h-4 w-4" />
+        </button>
 
         {/* Theme Switcher Icon */}
         <button
@@ -570,6 +518,11 @@ export const WindowTitlebar: React.FC = () => {
           </button>
         </div>
       </div>
+
+      <CommandPaletteModal
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+      />
     </header>
   );
 };

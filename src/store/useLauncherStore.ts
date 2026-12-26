@@ -77,6 +77,7 @@ export interface LauncherState {
   setGlobalSearchQuery: (query: string) => void;
   updateSettings: (partial: Partial<LauncherSettings>) => Promise<void>;
 
+  loginMicrosoftPopup: () => Promise<AccountProfile>;
   startMicrosoftLogin: () => Promise<DeviceCodeResponse>;
   pollMicrosoftLogin: (deviceCode: string) => Promise<AccountProfile>;
   removeAccount: (id: string) => Promise<void>;
@@ -145,6 +146,11 @@ const DEFAULT_SETTINGS: LauncherSettings = {
   auto_check_updates: true,
   preferred_installer_type: 'msi',
   update_repo: 'anhpt-udu-ptit/AetheriumLauncher',
+  hero_background_path: null,
+  hero_background_kind: null,
+  play_dates: [],
+  total_sessions: 0,
+  hypixel_api_key: null,
 };
 
 let eventsBound = false;
@@ -322,6 +328,13 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       set({ settings: prevSettings, language: prevLanguage });
       throw err;
     }
+  },
+
+  loginMicrosoftPopup: async () => {
+    const profile = await tauriClient.loginMicrosoftPopup();
+    const accounts = await tauriClient.listAccounts();
+    set({ accounts, activeAccountId: profile.id });
+    return profile;
   },
 
   startMicrosoftLogin: async () => {

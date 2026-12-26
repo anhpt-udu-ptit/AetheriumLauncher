@@ -1,4 +1,4 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
   AccountProfile,
@@ -42,8 +42,9 @@ import type {
   TranslateScanSummary,
   TranslateProgressPayload,
   TranslateInstanceResult,
-  NewsArticleItem,
   MojangCosmeticsProfile,
+  PlayActivitySummary,
+  PlayerServerStatsReport,
   MojangSkinLookupResult,
   SavedSkinOutfit,
   GlobalServerItem,
@@ -575,6 +576,25 @@ export async function listAccounts(): Promise<AccountProfile[]> {
     return invoke<AccountProfile[]>('list_accounts');
   }
   return loadMockState().accounts;
+}
+
+export async function loginMicrosoftPopup(): Promise<AccountProfile> {
+  if (isTauriRuntime()) {
+    return invoke<AccountProfile>('login_microsoft_popup');
+  }
+  const state = loadMockState();
+  const profile: AccountProfile = {
+    id: `ms-${Date.now()}`,
+    username: 'AetheriumPlayer',
+    uuid: '8667ba71-b85a-4004-af54-457a9734eed7',
+    account_type: 'Microsoft',
+    access_token: '',
+    skin_variant: 'Classic',
+  };
+  state.accounts = [profile, ...state.accounts.filter((a) => a.uuid !== profile.uuid)];
+  state.activeAccountId = profile.id;
+  saveMockState(state);
+  return profile;
 }
 
 export async function startMicrosoftDeviceLogin(
@@ -1135,7 +1155,7 @@ export async function hasBuiltinCurseForgeKey(): Promise<boolean> {
   if (isTauriRuntime()) {
     return invoke<boolean>('has_builtin_curseforge_key');
   }
-  return false;
+  return true;
 }
 
 export async function listCurseForgeCategories(
@@ -2444,11 +2464,110 @@ export async function listenTranslateProgress(
   );
 }
 
-export async function getMinecraftNews(limit = 6): Promise<NewsArticleItem[]> {
-  if (isTauriRuntime()) {
-    return invoke<NewsArticleItem[]>('get_minecraft_news', { limit });
+export function resolveMediaSrc(path?: string | null): string | null {
+  if (!path) return null;
+  if (
+    path.startsWith('blob:') ||
+    path.startsWith('data:') ||
+    path.startsWith('http://') ||
+    path.startsWith('https://')
+  ) {
+    return path;
   }
-  return [];
+  return isTauriRuntime() ? convertFileSrc(path) : path;
+}
+
+export async function pickHeroBackground(): Promise<LauncherSettings | null> {
+  if (isTauriRuntime()) {
+    return invoke<LauncherSettings | null>('pick_hero_background');
+  }
+  return null;
+}
+
+export async function clearHeroBackground(): Promise<LauncherSettings> {
+  if (isTauriRuntime()) {
+    return invoke<LauncherSettings>('clear_hero_background');
+  }
+  const state = loadMockState();
+  state.settings.hero_background_path = null;
+  state.settings.hero_background_kind = null;
+  saveMockState(state);
+  return state.settings;
+}
+
+export async function getPlayerActivity(): Promise<PlayActivitySummary> {
+  if (isTauriRuntime()) {
+    return invoke<PlayActivitySummary>('get_player_activity');
+  }
+  const state = loadMockState();
+  const totalSec = state.instances.reduce((acc, i) => acc + (i.play_time_seconds ?? 0), 0);
+  const now = new Date();
+  const labels = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+  const last7 = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date(now);
+    d.setDate(now.getDate() - (6 - i));
+    return {
+      date: d.toISOString().slice(0, 10),
+      label: labels[d.getDay()],
+      active: i >= 4,
+    };
+  });
+  return {
+    current_streak: 3,
+    longest_streak: 7,
+    played_today: true,
+    total_sessions: state.settings.total_sessions ?? 12,
+    total_play_time_seconds: totalSec,
+    last_7_days: last7,
+  };
+}
+
+export async function getPlayerServerStats(
+  username: string,
+  uuid?: string | null,
+): Promise<PlayerServerStatsReport> {
+  if (isTauriRuntime()) {
+    return invoke<PlayerServerStatsReport>('get_player_server_stats', {
+      username,
+      uuid: uuid ?? null,
+    });
+  }
+  return {
+    username: username || 'Player',
+    uuid: uuid ?? null,
+    fetched_at: new Date().toISOString(),
+    servers: [
+      {
+        server_id: 'hypixel',
+        server_name: 'Hypixel',
+        status: 'needs_key',
+        metrics: [],
+        note: 'Nhập Hypixel API Key trong Cài đặt',
+      },
+      {
+        server_id: 'wynncraft',
+        server_name: 'Wynncraft',
+        status: 'not_found',
+        metrics: [],
+        note: 'Chưa từng vào máy chủ',
+      },
+      {
+        server_id: 'minehut',
+        server_name: 'Minehut',
+        status: 'found',
+        rank: 'Member',
+        rank_color: '#94A3B8',
+        metrics: [{ label: 'Cosmetics', value: '0' }],
+      },
+      {
+        server_id: '2b2t',
+        server_name: '2b2t',
+        status: 'not_found',
+        metrics: [],
+        note: 'Chưa từng vào máy chủ',
+      },
+    ],
+  };
 }
 
 export async function getMojangCosmetics(
@@ -2718,6 +2837,7 @@ export const tauriClient = {
   getSettings,
   updateSettings,
   listAccounts,
+  loginMicrosoftPopup,
   startMicrosoftDeviceLogin,
   pollMicrosoftDeviceLogin,
   removeAccount,
@@ -2800,7 +2920,11 @@ export const tauriClient = {
   translateInstanceMods,
   clearTranslationCache,
   listenTranslateProgress,
-  getMinecraftNews,
+  resolveMediaSrc,
+  pickHeroBackground,
+  clearHeroBackground,
+  getPlayerActivity,
+  getPlayerServerStats,
   getMojangCosmetics,
   lookupMojangSkin,
   applyMojangSkin,
