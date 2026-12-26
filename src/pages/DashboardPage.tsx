@@ -1,22 +1,18 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
   ChevronDown,
-  Clock,
   Film,
   Flame,
   FolderOpen,
   Play,
   Plus,
-  RefreshCw,
-  Search,
   Server,
   Settings,
   Square,
   Terminal,
   Trash2,
-  Trophy,
 } from 'lucide-react';
 import { isTauriRuntime, tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
@@ -24,7 +20,6 @@ import type {
   GlobalServerItem,
   ModLoaderType,
   PlayActivitySummary,
-  PlayerServerStatsReport,
 } from '../types';
 import { TactileButton } from '../components/common/UiverseComponents';
 import { PlayerHeadAvatar } from '../components/layout/WindowTitlebar';
@@ -75,9 +70,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const [browserBgPreview, setBrowserBgPreview] = useState<{ url: string; kind: 'video' | 'image' } | null>(null);
 
   const [activity, setActivity] = useState<PlayActivitySummary | null>(null);
-  const [statsQuery, setStatsQuery] = useState('');
-  const [statsReport, setStatsReport] = useState<PlayerServerStatsReport | null>(null);
-  const [loadingStats, setLoadingStats] = useState(false);
+  const [brokenIcons, setBrokenIcons] = useState<Record<string, boolean>>({});
 
   const switcherRef = useRef<HTMLDivElement | null>(null);
   const ipRef = useRef<HTMLDivElement | null>(null);
@@ -98,45 +91,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   const refreshActivity = useCallback(() => {
     tauriClient
-      .getPlayerActivity()
+      .getPlayerActivity(activeAccount?.uuid)
       .then(setActivity)
       .catch(() => {});
-  }, []);
+  }, [activeAccount?.uuid]);
 
   useEffect(() => {
     refreshActivity();
   }, [refreshActivity, instances.length, settings.total_sessions, runningPid]);
 
-  const fetchStatsFor = useCallback(
-    async (username: string, uuid?: string | null, forceRefresh = false) => {
-      const clean = username.trim();
-      if (!clean) return;
-      setLoadingStats(true);
-      try {
-        const report = await tauriClient.getPlayerServerStats(clean, uuid, forceRefresh);
-        setStatsReport(report);
-      } catch {
-        // leave previous report intact on transient errors
-      } finally {
-        setLoadingStats(false);
-      }
-    },
-    [],
-  );
-
   useEffect(() => {
-    if (activeAccount?.username) {
-      setStatsQuery(activeAccount.username);
-      fetchStatsFor(activeAccount.username, activeAccount.uuid);
-    }
-  }, [activeAccount?.id, activeAccount?.username, activeAccount?.uuid, fetchStatsFor]);
-
-  useEffect(() => {
-    if (!runningPid) return;
+    if (!runningPid || isHibernating) return;
     pollRunningTelemetry();
-    const id = setInterval(pollRunningTelemetry, 3000);
+    const id = setInterval(() => {
+      if (!document.hidden) pollRunningTelemetry();
+    }, 10_000);
     return () => clearInterval(id);
-  }, [runningPid, pollRunningTelemetry]);
+  }, [runningPid, isHibernating, pollRunningTelemetry]);
 
   useEffect(() => {
     if (!switcherOpen && !quickIpOpen) return;
@@ -213,17 +184,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     });
   };
 
-  const topPlayedInstances = useMemo(() => {
-    return [...instances]
-      .sort((a, b) => (b.play_time_seconds ?? 0) - (a.play_time_seconds ?? 0))
-      .slice(0, 4);
-  }, [instances]);
-
-  const maxInstancePlaytime = Math.max(
-    1,
-    topPlayedInstances[0]?.play_time_seconds ?? 0,
-  );
-
   return (
     <div className="mx-auto max-w-[1440px] flex flex-col gap-6">
       {/* Hidden browser preview file picker fallback */}
@@ -241,8 +201,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           {activeAccount && (
             <button
               type="button"
-              onClick={() => setActiveTab('accounts')}
+              onClick={() => setActiveTab('profile')}
               className="inline-flex items-center gap-2.5 rounded-xl px-2 py-1 transition-colors hover:bg-[var(--ui-bg-hover)]"
+              title={vi ? 'Mở hồ sơ & thống kê' : 'Open profile & stats'}
             >
               <PlayerHeadAvatar username={activeAccount.username} size={24} />
               <span
@@ -256,8 +217,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           )}
 
           {activity && (
-            <span
-              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums"
+            <button
+              type="button"
+              onClick={() => setActiveTab('profile')}
+              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-bold tabular-nums transition-opacity hover:opacity-90"
               style={{
                 background:
                   activity.current_streak > 0
@@ -275,15 +238,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               }}
               title={
                 vi
-                  ? `Chuỗi ngày chơi hiện tại (Kỷ lục: ${activity.longest_streak} ngày)`
-                  : `Current play streak (Best: ${activity.longest_streak} days)`
+                  ? `Chuỗi ngày chơi hiện tại (Kỷ lục: ${activity.longest_streak} ngày) — Nhấn để xem hồ sơ`
+                  : `Current play streak (Best: ${activity.longest_streak} days) — Click to view profile`
               }
             >
               <Flame className="h-3.5 w-3.5" />
               <span>
                 {activity.current_streak} {vi ? 'ngày' : 'd'}
               </span>
-            </span>
+            </button>
           )}
         </div>
 
@@ -484,6 +447,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   {instances.map((inst) => {
                     const isCur = inst.id === selectedInstance.id;
                     const lm = LOADER_ACCENT[inst.loader] ?? LOADER_ACCENT.Vanilla;
+                    const iconSrc =
+                      inst.icon && !brokenIcons[inst.id]
+                        ? tauriClient.resolveMediaSrc(inst.icon)
+                        : null;
                     return (
                       <button
                         key={inst.id}
@@ -495,12 +462,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-[var(--ui-bg-hover)]"
                       >
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span
-                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[10px] font-bold"
-                            style={{ background: lm.bg, color: lm.color }}
-                          >
-                            {lm.short}
-                          </span>
+                          {iconSrc ? (
+                            <img
+                              src={iconSrc}
+                              alt={inst.name}
+                              onError={() =>
+                                setBrokenIcons((m) => ({ ...m, [inst.id]: true }))
+                              }
+                              className="h-7 w-7 shrink-0 rounded-md object-cover"
+                            />
+                          ) : (
+                            <span
+                              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-[10px] font-bold"
+                              style={{ background: lm.bg, color: lm.color }}
+                            >
+                              {lm.short}
+                            </span>
+                          )}
                           <div className="min-w-0">
                             <div className="text-xs font-semibold truncate" style={{ color: 'var(--ui-text-primary)' }}>
                               {inst.name}
@@ -621,6 +599,10 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             {instances.slice(0, 4).map((inst) => {
               const isSel = inst.id === selectedInstance?.id;
               const lm = LOADER_ACCENT[inst.loader] ?? LOADER_ACCENT.Vanilla;
+              const iconSrc =
+                inst.icon && !brokenIcons[inst.id]
+                  ? tauriClient.resolveMediaSrc(inst.icon)
+                  : null;
               return (
                 <div
                   key={inst.id}
@@ -635,12 +617,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     onClick={() => selectInstance(inst.id)}
                     className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
                   >
-                    <span
-                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-bold"
-                      style={{ background: lm.bg, color: lm.color }}
-                    >
-                      {lm.short}
-                    </span>
+                    {iconSrc ? (
+                      <img
+                        src={iconSrc}
+                        alt={inst.name}
+                        onError={() =>
+                          setBrokenIcons((m) => ({ ...m, [inst.id]: true }))
+                        }
+                        className="h-9 w-9 shrink-0 rounded-lg object-cover"
+                      />
+                    ) : (
+                      <span
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-xs font-bold"
+                        style={{ background: lm.bg, color: lm.color }}
+                      >
+                        {lm.short}
+                      </span>
+                    )}
                     <div className="min-w-0">
                       <div className="text-xs font-bold truncate" style={{ color: 'var(--ui-text-primary)' }}>
                         {inst.name}
@@ -673,255 +666,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           </div>
         </section>
       )}
-
-      {/* 2-COLUMN ACTIVITY & FAMOUS SERVER STATS */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Left: Play Streak & Profile Playtime Stats */}
-        <div
-          className="lg:col-span-5 rounded-2xl p-5 flex flex-col gap-5"
-          style={{
-            background: 'var(--ui-bg-surface)',
-            border: '1px solid var(--ui-border-color)',
-          }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display text-sm font-bold flex items-center gap-2">
-              <Flame className="h-4 w-4 text-amber-400" />
-              <span>{vi ? 'Chuỗi ngày & Giờ chơi' : 'Streak & Playtime'}</span>
-            </h2>
-            {activity && (
-              <span className="text-[11px]" style={{ color: 'var(--ui-text-muted)' }}>
-                {vi ? `Kỷ lục: ${activity.longest_streak} ngày` : `Best: ${activity.longest_streak}d`}
-              </span>
-            )}
-          </div>
-
-          <div className="grid grid-cols-3 gap-3">
-            <div className="rounded-xl p-3" style={{ background: 'var(--ui-bg-elevated)' }}>
-              <div className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--ui-text-muted)' }}>
-                {vi ? 'Chuỗi' : 'Streak'}
-              </div>
-              <div className="font-display text-xl font-extrabold mt-0.5 tabular-nums" style={{ color: '#FBBF24' }}>
-                {activity?.current_streak ?? 0}
-                <span className="text-xs font-semibold ml-1">{vi ? 'ngày' : 'd'}</span>
-              </div>
-            </div>
-            <div className="rounded-xl p-3" style={{ background: 'var(--ui-bg-elevated)' }}>
-              <div className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--ui-text-muted)' }}>
-                {vi ? 'Giờ chơi' : 'Playtime'}
-              </div>
-              <div className="font-display text-xl font-extrabold mt-0.5 tabular-nums">
-                {formatPlayTime(activity?.total_play_time_seconds ?? 0)}
-              </div>
-            </div>
-            <div className="rounded-xl p-3" style={{ background: 'var(--ui-bg-elevated)' }}>
-              <div className="text-[10px] font-semibold uppercase tracking-wide" style={{ color: 'var(--ui-text-muted)' }}>
-                {vi ? 'Lượt chơi' : 'Sessions'}
-              </div>
-              <div className="font-display text-xl font-extrabold mt-0.5 tabular-nums">
-                {activity?.total_sessions ?? 0}
-              </div>
-            </div>
-          </div>
-
-          {/* 7-Day Activity Strip */}
-          {activity && (
-            <div className="flex flex-col gap-2">
-              <div className="text-[11px] font-semibold" style={{ color: 'var(--ui-text-secondary)' }}>
-                {vi ? '7 ngày gần nhất' : 'Last 7 days'}
-              </div>
-              <div className="grid grid-cols-7 gap-2">
-                {activity.last_7_days.map((day) => (
-                  <div
-                    key={day.date}
-                    title={day.date}
-                    className="flex flex-col items-center gap-1.5 rounded-xl py-2"
-                    style={{
-                      background: day.active
-                        ? 'var(--ui-install-bg)'
-                        : 'var(--ui-bg-elevated)',
-                      border: `1px solid ${
-                        day.active
-                          ? 'var(--ui-install-border)'
-                          : 'var(--ui-border-color)'
-                      }`,
-                    }}
-                  >
-                    <span
-                      className={`h-2.5 w-2.5 rounded-full ${day.active ? 'bg-emerald-400' : 'bg-white/15'}`}
-                    />
-                    <span
-                      className="text-[10px] font-bold"
-                      style={{
-                        color: day.active
-                          ? 'var(--ui-install-text)'
-                          : 'var(--ui-text-muted)',
-                      }}
-                    >
-                      {day.label}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* Top Profiles Playtime Bars */}
-          {topPlayedInstances.length > 0 && (
-            <div className="flex flex-col gap-2.5 pt-2 border-t" style={{ borderColor: 'var(--ui-border-color)' }}>
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: 'var(--ui-text-secondary)' }}>
-                <Clock className="h-3.5 w-3.5" />
-                <span>{vi ? 'Thời gian theo hồ sơ' : 'Playtime by profile'}</span>
-              </div>
-              {topPlayedInstances.map((inst) => {
-                const pct = Math.max(
-                  inst.play_time_seconds > 0 ? 6 : 0,
-                  Math.round(((inst.play_time_seconds ?? 0) / maxInstancePlaytime) * 100),
-                );
-                return (
-                  <div key={inst.id} className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-medium truncate">{inst.name}</span>
-                      <span className="font-mono-tech text-[11px] shrink-0" style={{ color: 'var(--ui-text-muted)' }}>
-                        {formatPlayTime(inst.play_time_seconds)}
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full rounded-full overflow-hidden" style={{ background: 'var(--ui-bg-elevated)' }}>
-                      <div
-                        className="h-full rounded-full transition-all"
-                        style={{
-                          width: `${pct}%`,
-                          background: 'linear-gradient(90deg, #22C55E, #10B981)',
-                        }}
-                      />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        {/* Right: Famous Server Ranks & Stats */}
-        <div
-          className="lg:col-span-7 rounded-2xl p-5 flex flex-col gap-4"
-          style={{
-            background: 'var(--ui-bg-surface)',
-            border: '1px solid var(--ui-border-color)',
-          }}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <h2 className="font-display text-sm font-bold flex items-center gap-2">
-              <Trophy className="h-4 w-4 text-sky-400" />
-              <span>{vi ? 'Rank & Stat Máy chủ' : 'Server Ranks & Stats'}</span>
-            </h2>
-
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                fetchStatsFor(statsQuery, undefined, true);
-              }}
-              className="flex items-center gap-1.5"
-            >
-              <div
-                className="flex items-center gap-1.5 h-8 rounded-lg px-2.5"
-                style={{
-                  background: 'var(--ui-bg-elevated)',
-                  border: '1px solid var(--ui-border-color)',
-                }}
-              >
-                <Search className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-text-muted)' }} />
-                <input
-                  type="text"
-                  value={statsQuery}
-                  onChange={(e) => setStatsQuery(e.target.value)}
-                  placeholder={vi ? 'Tên người chơi...' : 'Username...'}
-                  aria-label="Lookup player server stats"
-                  className="w-32 sm:w-40 bg-transparent text-xs focus:outline-none"
-                  style={{ color: 'var(--ui-text-primary)' }}
-                />
-              </div>
-              <button
-                type="submit"
-                disabled={loadingStats || !statsQuery.trim()}
-                title={vi ? 'Làm mới' : 'Refresh'}
-                className="flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-[var(--ui-bg-hover)] disabled:opacity-45"
-                style={{
-                  background: 'var(--ui-bg-elevated)',
-                  border: '1px solid var(--ui-border-color)',
-                  color: 'var(--ui-text-secondary)',
-                }}
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${loadingStats ? 'animate-spin' : ''}`} />
-              </button>
-            </form>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {(statsReport?.servers ?? [
-              { server_id: 'hypixel', server_name: 'Hypixel', status: 'not_found', metrics: [] },
-              { server_id: 'wynncraft', server_name: 'Wynncraft', status: 'not_found', metrics: [] },
-              { server_id: 'minehut', server_name: 'Minehut', status: 'not_found', metrics: [] },
-              { server_id: '2b2t', server_name: '2b2t', status: 'not_found', metrics: [] },
-            ]).map((srv) => (
-              <div
-                key={srv.server_id}
-                className={`rounded-xl p-3.5 flex flex-col justify-between gap-2.5 min-h-[106px] ${
-                  loadingStats ? 'opacity-60' : ''
-                }`}
-                style={{
-                  background: 'var(--ui-bg-elevated)',
-                  border: '1px solid var(--ui-border-color)',
-                }}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-xs font-bold truncate">{srv.server_name}</span>
-                    {srv.online && (
-                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0" title="Online" />
-                    )}
-                  </div>
-                  {srv.rank && (
-                    <span
-                      className="rounded-md px-2 py-0.5 text-[10px] font-extrabold tracking-wide shrink-0"
-                      style={{
-                        background: `${srv.rank_color || '#38BDF8'}22`,
-                        color: srv.rank_color || '#38BDF8',
-                        border: `1px solid ${srv.rank_color || '#38BDF8'}44`,
-                      }}
-                    >
-                      {srv.rank}
-                    </span>
-                  )}
-                </div>
-
-                {srv.status === 'found' && srv.metrics.length > 0 ? (
-                  <div className="grid grid-cols-2 gap-x-3 gap-y-1.5">
-                    {srv.metrics.slice(0, 4).map((m) => (
-                      <div key={m.label} className="flex flex-col min-w-0">
-                        <span className="text-[10px]" style={{ color: 'var(--ui-text-muted)' }}>
-                          {m.label}
-                        </span>
-                        <span className="font-mono-tech text-xs font-bold truncate">
-                          {m.value}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <span className="text-[11px]" style={{ color: 'var(--ui-text-muted)' }}>
-                    {loadingStats
-                      ? vi
-                        ? 'Đang tải...'
-                        : 'Loading...'
-                      : srv.note || (vi ? 'Chưa có dữ liệu' : 'No data yet')}
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
     </div>
   );
 };

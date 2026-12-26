@@ -31,8 +31,6 @@ import type {
 import {
   QuestSearchInput,
   TactileButton,
-  UiverseBadge,
-  UiverseCard,
   UiverseSelect,
   UiverseToggle,
 } from '../components/common/UiverseComponents';
@@ -1166,7 +1164,7 @@ export const ContentBrowserPage: React.FC = () => {
                   data-context-content-slug={item.slug}
                   data-context-content-type={item.project_type}
                   data-context-content-title={item.title}
-                  className="group flex items-center gap-3.5 sm:gap-4 py-3.5 px-2.5 -mx-2.5 rounded-xl transition-colors hover:bg-[var(--ui-bg-surface)]"
+                  className="ui-cv-auto group flex items-center gap-3.5 sm:gap-4 py-3.5 px-2.5 -mx-2.5 rounded-xl transition-colors hover:bg-[var(--ui-bg-surface)]"
                 >
                   {/* 64x64 Rounded Icon */}
                   <button

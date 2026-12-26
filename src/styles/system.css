@@ -52,6 +52,8 @@
   --ui-bg-pattern-size: 100% 100%;
   --ui-wallpaper-url: none;
   --ui-wallpaper-opacity: 0.22;
+  --ui-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-ease-snappy: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 :root[data-ui-kit="aether-pearl"] {
@@ -102,6 +104,34 @@
   --ui-bg-pattern-size: 100% 100%;
   --ui-wallpaper-url: none;
   --ui-wallpaper-opacity: 0.18;
+  --ui-ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --ui-ease-snappy: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Seasonal atmospheric sky auras (pure CSS radial gradient, zero GPU lag) */
+:root[data-season="spring"] .ui-grid-bg {
+  background-image: radial-gradient(ellipse 78% 46% at 50% -18%, rgba(244, 114, 182, 0.11), transparent 66%);
+}
+:root[data-ui-kit="aether-pearl"][data-season="spring"] .ui-grid-bg {
+  background-image: radial-gradient(ellipse 78% 46% at 50% -18%, rgba(244, 114, 182, 0.14), transparent 66%);
+}
+:root[data-season="summer"] .ui-grid-bg {
+  background-image: radial-gradient(ellipse 78% 46% at 50% -18%, rgba(52, 211, 153, 0.09), transparent 56%), radial-gradient(ellipse 46% 32% at 78% -10%, rgba(251, 191, 36, 0.08), transparent 65%);
+}
+:root[data-ui-kit="aether-pearl"][data-season="summer"] .ui-grid-bg {
+  background-image: radial-gradient(ellipse 78% 46% at 50% -18%, rgba(245, 158, 11, 0.11), transparent 64%);
+}
+:root[data-season="autumn"] .ui-grid-bg {
+  background-image: radial-gradient(ellipse 78% 46% at 50% -18%, rgba(234, 88, 12, 0.11), transparent 66%);
+}
+:root[data-ui-kit="aether-pearl"][data-season="autumn"] .ui-grid-bg {
+  background-image: radial-gradient(ellipse 78% 46% at 50% -18%, rgba(245, 158, 11, 0.13), transparent 66%);
+}
+:root[data-season="winter"] .ui-grid-bg {
+  background-image: radial-gradient(ellipse 78% 46% at 50% -18%, rgba(125, 211, 252, 0.12), transparent 66%);
+}
+:root[data-ui-kit="aether-pearl"][data-season="winter"] .ui-grid-bg {
+  background-image: radial-gradient(ellipse 78% 46% at 50% -18%, rgba(56, 189, 248, 0.13), transparent 66%);
 }
 
 /* ==========================================================================
@@ -132,14 +162,19 @@
   background: var(--ui-bg-surface);
   border: var(--ui-border-width) solid var(--ui-border-color);
   border-radius: var(--ui-radius-card);
-  box-shadow: var(--ui-shadow-card);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), var(--ui-shadow-card);
   color: var(--ui-text-primary);
-  transition: border-color 160ms ease, background-color 160ms ease, box-shadow 160ms ease;
+  transition: transform 200ms var(--ui-ease-spring), border-color 180ms ease, background-color 180ms ease, box-shadow 200ms ease;
+}
+
+:root[data-ui-kit="aether-pearl"] .ui-card {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), var(--ui-shadow-card);
 }
 
 .ui-card-interactive:hover {
   border-color: var(--ui-border-strong);
   background: var(--ui-bg-elevated);
+  transform: translateY(-2px);
 }
 
 .ui-panel {
@@ -171,7 +206,7 @@
   border: var(--ui-border-width) solid transparent;
   cursor: pointer;
   user-select: none;
-  transition: transform 110ms ease, background-color 150ms ease, border-color 150ms ease, box-shadow 160ms ease, filter 150ms ease, opacity 140ms ease;
+  transition: transform 160ms var(--ui-ease-spring), background-color 150ms ease, border-color 150ms ease, box-shadow 180ms ease, filter 150ms ease, opacity 140ms ease;
 }
 
 .ui-btn:disabled {
@@ -181,20 +216,37 @@
 }
 
 .ui-btn:not(:disabled):active {
-  transform: var(--ui-active-transform);
+  transform: scale(0.975);
 }
 
-/* Signature Emerald Play Button (Lunar-inspired focal CTA) */
+/* Signature Emerald Play Button (Lunar-inspired focal CTA with GPU sheen sweep) */
 .ui-btn-play {
+  position: relative;
+  overflow: hidden;
   background: linear-gradient(135deg, var(--ui-play-from), var(--ui-play-to));
   color: #FFFFFF;
   border-color: rgba(255, 255, 255, 0.14);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 24px rgba(16, 185, 129, 0.28);
 }
 
+.ui-btn-play::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(110deg, transparent 22%, rgba(255, 255, 255, 0.26) 50%, transparent 78%);
+  transform: translateX(-130%);
+  transition: transform 560ms var(--ui-ease-snappy);
+}
+
 .ui-btn-play:not(:disabled):hover {
   background: linear-gradient(135deg, var(--ui-play-hover-from), var(--ui-play-hover-to));
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 12px 32px rgba(16, 185, 129, 0.42);
+  transform: translateY(-1px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 14px 34px rgba(16, 185, 129, 0.44);
+}
+
+.ui-btn-play:not(:disabled):hover::after {
+  transform: translateX(130%);
 }
 
 /* Subtle translucent emerald Install Button */
@@ -430,6 +482,88 @@ select.ui-input option:hover {
 
 *::-webkit-scrollbar-thumb:hover {
   background: rgba(148, 163, 184, 0.4);
+}
+
+/* ==========================================================================
+   GPU-Composited Motion System (transform + opacity only)
+   ========================================================================== */
+
+@keyframes ui-page-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0) scale(0.994);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes ui-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes ui-modal-panel {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes ui-popover-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.ui-page-enter {
+  animation: ui-page-enter 260ms var(--ui-ease-snappy) both;
+}
+
+.ui-modal-backdrop,
+.animate-fadeIn {
+  animation: ui-fade-in 180ms ease-out both;
+}
+
+.ui-modal-panel {
+  animation: ui-modal-panel 230ms var(--ui-ease-spring) both;
+}
+
+.ui-popover-enter {
+  animation: ui-popover-enter 160ms var(--ui-ease-snappy) both;
+}
+
+/* Defer rendering of off-screen repeating cards for silky 60+ fps scrolling */
+.ui-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 240px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-page-enter,
+  .ui-modal-backdrop,
+  .animate-fadeIn,
+  .ui-modal-panel,
+  .ui-popover-enter {
+    animation: none !important;
+  }
+  .ui-btn-play::after {
+    display: none;
+  }
 }
 
 /* Launcher Hibernation Mode — shed GPU compositing, blur & animations while Minecraft runs */

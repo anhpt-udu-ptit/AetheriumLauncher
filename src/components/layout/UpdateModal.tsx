@@ -29,17 +29,15 @@ function formatSpeed(bps: number): string {
 }
 
 export const UpdateModal: React.FC = () => {
-  const {
-    updateModalOpen,
-    setUpdateModalOpen,
-    updateInfo,
-    checkingUpdate,
-    installingUpdate,
-    updateProgress,
-    checkForUpdate,
-    installAvailableUpdate,
-    language,
-  } = useLauncherStore();
+  const updateModalOpen = useLauncherStore((s) => s.updateModalOpen);
+  const setUpdateModalOpen = useLauncherStore((s) => s.setUpdateModalOpen);
+  const updateInfo = useLauncherStore((s) => s.updateInfo);
+  const checkingUpdate = useLauncherStore((s) => s.checkingUpdate);
+  const installingUpdate = useLauncherStore((s) => s.installingUpdate);
+  const updateProgress = useLauncherStore((s) => s.updateProgress);
+  const checkForUpdate = useLauncherStore((s) => s.checkForUpdate);
+  const installAvailableUpdate = useLauncherStore((s) => s.installAvailableUpdate);
+  const language = useLauncherStore((s) => s.language);
 
   const [selectedAsset, setSelectedAsset] = useState<UpdateAssetInfo | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -89,7 +87,7 @@ export const UpdateModal: React.FC = () => {
         elevated
         prismatic
         padding="lg"
-        className="w-full max-w-xl flex flex-col gap-4 border"
+        className="ui-modal-panel w-full max-w-xl flex flex-col gap-4 border"
         style={{ borderColor: 'var(--ui-border-color)' }}
       >
         {/* Header */}

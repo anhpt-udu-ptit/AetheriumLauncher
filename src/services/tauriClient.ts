@@ -2,7 +2,6 @@ import { convertFileSrc, invoke, isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import type {
   AccountProfile,
-  AccountType,
   CrashAnalysisReport,
   DeviceCodeResponse,
   DownloadTaskProgress,
@@ -28,7 +27,6 @@ import type {
   ContentProjectVersion,
   ContentSearchFilters,
   CurseForgeCategoryItem,
-  UpdateAssetInfo,
   UpdateCheckResult,
   UpdaterProgressPayload,
   HardwareProfile,
@@ -86,6 +84,8 @@ function createInitialMockState(): MockState {
       auto_check_updates: true,
       preferred_installer_type: 'msi',
       update_repo: 'anhpt-udu-ptit/AetheriumLauncher',
+      seasonal_effect: 'auto',
+      seasonal_intensity: 'balanced',
     },
     accounts: [],
     activeAccountId: null,
@@ -1844,11 +1844,13 @@ export async function getProcessTelemetry(pid: number): Promise<ProcessTelemetry
 export async function recordInstancePlaytime(
   instanceId: string,
   elapsedSeconds: number,
+  accountUuid?: string | null,
 ): Promise<number> {
   if (isTauriRuntime()) {
     return invoke<number>('record_instance_playtime', {
       instanceId,
       elapsedSeconds,
+      accountUuid: accountUuid ?? null,
     });
   }
   return elapsedSeconds;
@@ -2495,9 +2497,13 @@ export async function clearHeroBackground(): Promise<LauncherSettings> {
   return state.settings;
 }
 
-export async function getPlayerActivity(): Promise<PlayActivitySummary> {
+export async function getPlayerActivity(
+  accountUuid?: string | null,
+): Promise<PlayActivitySummary> {
   if (isTauriRuntime()) {
-    return invoke<PlayActivitySummary>('get_player_activity');
+    return invoke<PlayActivitySummary>('get_player_activity', {
+      accountUuid: accountUuid ?? null,
+    });
   }
   const state = loadMockState();
   const totalSec = state.instances.reduce((acc, i) => acc + (i.play_time_seconds ?? 0), 0);
@@ -2512,13 +2518,52 @@ export async function getPlayerActivity(): Promise<PlayActivitySummary> {
       active: i >= 4,
     };
   });
+  // Align 53-week mock heatmap to start on Sunday
+  const daysSinceSun = now.getDay();
+  const start = new Date(now);
+  start.setDate(now.getDate() - (daysSinceSun + 52 * 7));
+  const heatmapDays: PlayActivitySummary['heatmap_days'] = [];
+  let activeDays = 0;
+  let yearSec = 0;
+  const cursor = new Date(start);
+  let idx = 0;
+  while (cursor <= now) {
+    const iso = cursor.toISOString().slice(0, 10);
+    const activeMock = (idx > 280 && (idx % 3 === 0 || idx % 5 === 0)) || idx >= 360;
+    const seconds = activeMock ? ((idx * 1731) % 12600) + 900 : 0;
+    const sessions = activeMock ? ((idx % 3) + 1) : 0;
+    const level: 0 | 1 | 2 | 3 | 4 =
+      seconds === 0
+        ? 0
+        : seconds < 1800
+          ? 1
+          : seconds < 5400
+            ? 2
+            : seconds < 10800
+              ? 3
+              : 4;
+    if (level > 0) {
+      activeDays += 1;
+      yearSec += seconds;
+    }
+    heatmapDays.push({ date: iso, seconds, sessions, level });
+    cursor.setDate(cursor.getDate() + 1);
+    idx += 1;
+  }
   return {
+    account_key: accountUuid ?? null,
     current_streak: 3,
     longest_streak: 7,
     played_today: true,
     total_sessions: state.settings.total_sessions ?? 12,
     total_play_time_seconds: totalSec,
+    active_days_year: activeDays,
+    year_play_time_seconds: yearSec,
+    instance_play_seconds: Object.fromEntries(
+      state.instances.map((i) => [i.id, i.play_time_seconds ?? 0]),
+    ),
     last_7_days: last7,
+    heatmap_days: heatmapDays,
   };
 }
 

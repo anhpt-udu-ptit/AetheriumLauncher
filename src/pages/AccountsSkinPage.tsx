@@ -914,26 +914,41 @@ export const AccountsSkinPage: React.FC = () => {
             })}
           </div>
 
-          {/* Tall Full-Body 3D Stage (solid opaque background so wallpaper never bleeds through) */}
+          {/* Tall Full-Body 3D Studio Stage (opaque studio lighting cone so wallpaper never bleeds through) */}
           <div
-            className="flex flex-col items-center justify-center rounded-xl py-2 overflow-hidden"
+            className="relative flex flex-col items-center justify-center rounded-xl py-2 overflow-hidden"
             style={{
               background:
-                activeKit === 'aether-pearl' ? 'var(--ui-bg-elevated)' : '#0F1117',
+                activeKit === 'aether-pearl'
+                  ? 'radial-gradient(ellipse 85% 60% at 50% 0%, #FFFFFF 0%, #EEF2F8 46%, #DFE6F1 100%)'
+                  : 'radial-gradient(ellipse 85% 62% at 50% 0%, #243044 0%, #121826 48%, #0B0E14 100%)',
             }}
           >
-            <SkinViewer3D
-              skinUrl={draftSkinUrl}
-              capeUrl={activeCapeUrl}
-              variant={draftVariant}
-              width={300}
-              height={420}
-              animation="idle"
-              showOuterLayer
-              showElytra={showElytra}
-              autoRotate={false}
-              showTexturePreview={false}
+            {/* Subtle overhead studio softbox beam */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-44"
+              style={{
+                background:
+                  activeKit === 'aether-pearl'
+                    ? 'radial-gradient(ellipse 60% 100% at 50% -10%, rgba(255,255,255,0.9) 0%, rgba(255,255,255,0) 75%)'
+                    : 'radial-gradient(ellipse 60% 100% at 50% -10%, rgba(186,230,253,0.18) 0%, rgba(186,230,253,0) 75%)',
+              }}
             />
+            <div className="relative z-10">
+              <SkinViewer3D
+                skinUrl={draftSkinUrl}
+                capeUrl={activeCapeUrl}
+                variant={draftVariant}
+                width={300}
+                height={420}
+                animation="idle"
+                showOuterLayer
+                showElytra={showElytra}
+                autoRotate={false}
+                showTexturePreview={false}
+              />
+            </div>
           </div>
 
           {/* Elytra toggle on Capes tab */}

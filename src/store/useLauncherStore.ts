@@ -47,6 +47,8 @@ export interface LauncherState {
   isLaunching: boolean;
   runningPid: number | null;
   runningInstanceId: string | null;
+  runningAccountUuid: string | null;
+  runningLastFlushedAt: number | null;
   liveMemoryMb: number;
   runningStartedAt: number | null;
 
@@ -151,11 +153,21 @@ const DEFAULT_SETTINGS: LauncherSettings = {
   play_dates: [],
   total_sessions: 0,
   hypixel_api_key: null,
+  seasonal_effect: 'auto',
+  seasonal_intensity: 'balanced',
 };
 
 let eventsBound = false;
 let logBatchBuffer: string[] = [];
 let logFlushTimer: ReturnType<typeof setTimeout> | null = null;
+let playtimeFlushTimer: ReturnType<typeof setInterval> | null = null;
+
+function clearPlaytimeFlushTimer() {
+  if (playtimeFlushTimer !== null) {
+    clearInterval(playtimeFlushTimer);
+    playtimeFlushTimer = null;
+  }
+}
 
 export const useLauncherStore = create<LauncherState>((set, get) => ({
   initialized: false,
@@ -173,6 +185,8 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   isLaunching: false,
   runningPid: null,
   runningInstanceId: null,
+  runningAccountUuid: null,
+  runningLastFlushedAt: null,
   liveMemoryMb: 0,
   runningStartedAt: null,
 
@@ -200,11 +214,10 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     if (get().initialized) return;
 
     try {
-      const [settings, accounts, instances, javaList] = await Promise.all([
+      const [settings, accounts, instances] = await Promise.all([
         tauriClient.getSettings(),
         tauriClient.listAccounts(),
         tauriClient.listInstances(),
-        tauriClient.scanJavaInstallations(),
       ]);
 
       const kit = normalizeKitId(settings.active_ui_kit);
@@ -227,7 +240,6 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
         activeAccountId: accounts[0]?.id ?? null,
         instances,
         selectedInstanceId: instances[0]?.id ?? null,
-        javaList,
       });
 
       if (!eventsBound) {
@@ -237,22 +249,29 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
           .catch(() => {});
         tauriClient
           .listenGameExit((report) => {
-            const startedAt = get().runningStartedAt;
+            clearPlaytimeFlushTimer();
+            const lastFlushed = get().runningLastFlushedAt ?? get().runningStartedAt;
             const instId = get().runningInstanceId ?? get().selectedInstanceId;
-            if (startedAt && instId) {
-              const elapsedSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
-              tauriClient.recordInstancePlaytime(instId, elapsedSec).then((total) => {
-                set((state) => ({
-                  instances: state.instances.map((i) =>
-                    i.id === instId ? { ...i, play_time_seconds: total } : i,
-                  ),
-                }));
-              }).catch(() => {});
+            const accUuid = get().runningAccountUuid;
+            if (lastFlushed && instId) {
+              const elapsedSec = Math.max(1, Math.round((Date.now() - lastFlushed) / 1000));
+              tauriClient
+                .recordInstancePlaytime(instId, elapsedSec, accUuid)
+                .then((total) => {
+                  set((state) => ({
+                    instances: state.instances.map((i) =>
+                      i.id === instId ? { ...i, play_time_seconds: total } : i,
+                    ),
+                  }));
+                })
+                .catch(() => {});
             }
             set({
               isLaunching: false,
               runningPid: null,
               runningInstanceId: null,
+              runningAccountUuid: null,
+              runningLastFlushedAt: null,
               liveMemoryMb: 0,
               runningStartedAt: null,
               latestCrash: report.error_code !== 0 ? report : null,
@@ -282,7 +301,11 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
           .catch(() => {});
       }
 
-      // Background hardware profile scan (non-blocking)
+      // Non-blocking background Java & hardware scans for instant cold startup
+      tauriClient
+        .scanJavaInstallations()
+        .then((javaList) => set({ javaList }))
+        .catch(() => {});
       tauriClient
         .getHardwareProfile(false)
         .then((hw) => set({ hardwareProfile: hw }))
@@ -495,7 +518,35 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
     try {
       const pid = await tauriClient.launchInstance(id, quickPlay);
-      set({ runningPid: pid, runningInstanceId: id, runningStartedAt: Date.now() });
+      const nowMs = Date.now();
+      const accUuid = activeAcc?.uuid ?? null;
+      set({
+        runningPid: pid,
+        runningInstanceId: id,
+        runningAccountUuid: accUuid,
+        runningStartedAt: nowMs,
+        runningLastFlushedAt: nowMs,
+      });
+      clearPlaytimeFlushTimer();
+      playtimeFlushTimer = setInterval(() => {
+        const st = get();
+        if (!st.runningPid || !st.runningInstanceId || !st.runningLastFlushedAt) return;
+        const delta = Math.floor((Date.now() - st.runningLastFlushedAt) / 1000);
+        if (delta < 10) return;
+        const targetId = st.runningInstanceId;
+        const targetAcc = st.runningAccountUuid;
+        set({ runningLastFlushedAt: Date.now() });
+        tauriClient
+          .recordInstancePlaytime(targetId, delta, targetAcc)
+          .then((total) => {
+            set((cur) => ({
+              instances: cur.instances.map((i) =>
+                i.id === targetId ? { ...i, play_time_seconds: total } : i,
+              ),
+            }));
+          })
+          .catch(() => {});
+      }, 60_000);
       get().appendLog(
         `[Launcher] Game process started (PID ${pid}). Streaming console output...`,
       );
@@ -534,7 +585,16 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
         }, 1200);
       }
     } catch (err) {
-      set({ isLaunching: false, runningPid: null, runningInstanceId: null, liveMemoryMb: 0, runningStartedAt: null });
+      clearPlaytimeFlushTimer();
+      set({
+        isLaunching: false,
+        runningPid: null,
+        runningInstanceId: null,
+        runningAccountUuid: null,
+        runningLastFlushedAt: null,
+        liveMemoryMb: 0,
+        runningStartedAt: null,
+      });
       get().appendLog(
         `[Launcher/ERROR] Launch failed: ${err instanceof Error ? err.message : String(err)}`,
       );
@@ -544,8 +604,33 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   stopRunningInstance: async () => {
     const pid = get().runningPid;
     if (!pid) return;
+    clearPlaytimeFlushTimer();
+    const lastFlushed = get().runningLastFlushedAt ?? get().runningStartedAt;
+    const instId = get().runningInstanceId;
+    const accUuid = get().runningAccountUuid;
     await tauriClient.stopRunningInstance(pid);
-    set({ runningPid: null, runningInstanceId: null, isLaunching: false, liveMemoryMb: 0, runningStartedAt: null });
+    if (lastFlushed && instId) {
+      const elapsedSec = Math.max(1, Math.round((Date.now() - lastFlushed) / 1000));
+      tauriClient
+        .recordInstancePlaytime(instId, elapsedSec, accUuid)
+        .then((total) => {
+          set((state) => ({
+            instances: state.instances.map((i) =>
+              i.id === instId ? { ...i, play_time_seconds: total } : i,
+            ),
+          }));
+        })
+        .catch(() => {});
+    }
+    set({
+      runningPid: null,
+      runningInstanceId: null,
+      runningAccountUuid: null,
+      runningLastFlushedAt: null,
+      isLaunching: false,
+      liveMemoryMb: 0,
+      runningStartedAt: null,
+    });
     get().appendLog(`[Launcher] Stopped Minecraft process (PID ${pid}).`);
   },
 

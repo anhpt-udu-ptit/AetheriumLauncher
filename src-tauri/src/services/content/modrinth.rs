@@ -1568,4 +1568,20 @@ mod tests {
             vec!["fabric", "forge", "neoforge", "quilt"]
         );
     }
+
+    #[test]
+    fn test_gallery_image_deserializes_raw_url() {
+        let with_raw: ProjectGalleryImage = serde_json::from_str(
+            r#"{"url":"https://cdn.modrinth.com/thumb.webp","raw_url":"https://cdn.modrinth.com/orig.png","title":"Shot"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            with_raw.raw_url.as_deref(),
+            Some("https://cdn.modrinth.com/orig.png")
+        );
+
+        let without_raw: ProjectGalleryImage =
+            serde_json::from_str(r#"{"url":"https://cdn.modrinth.com/thumb.webp"}"#).unwrap();
+        assert!(without_raw.raw_url.is_none());
+    }
 }

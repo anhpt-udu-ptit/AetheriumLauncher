@@ -351,8 +351,8 @@ export const AetheriumBootSplash: React.FC = () => {
   const [mounted, setMounted] = useState(true);
 
   useEffect(() => {
-    const fadeTimer = window.setTimeout(() => setFading(true), 520);
-    const unmountTimer = window.setTimeout(() => setMounted(false), 820);
+    const fadeTimer = window.setTimeout(() => setFading(true), 220);
+    const unmountTimer = window.setTimeout(() => setMounted(false), 420);
     return () => {
       window.clearTimeout(fadeTimer);
       window.clearTimeout(unmountTimer);

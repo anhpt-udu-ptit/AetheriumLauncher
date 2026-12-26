@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -16,14 +16,41 @@ pub struct DayActivity {
     pub active: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+pub struct AccountPlayActivity {
+    #[serde(default)]
+    pub daily_seconds: BTreeMap<String, u64>,
+    #[serde(default)]
+    pub daily_sessions: BTreeMap<String, u32>,
+    #[serde(default)]
+    pub total_sessions: u32,
+    #[serde(default)]
+    pub total_play_time_seconds: u64,
+    #[serde(default)]
+    pub instance_play_seconds: HashMap<String, u64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct HeatmapDay {
+    pub date: String,
+    pub seconds: u64,
+    pub sessions: u32,
+    pub level: u8,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PlayActivitySummary {
+    pub account_key: Option<String>,
     pub current_streak: u32,
     pub longest_streak: u32,
     pub played_today: bool,
     pub total_sessions: u32,
     pub total_play_time_seconds: u64,
+    pub active_days_year: u32,
+    pub year_play_time_seconds: u64,
+    pub instance_play_seconds: HashMap<String, u64>,
     pub last_7_days: Vec<DayActivity>,
+    pub heatmap_days: Vec<HeatmapDay>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -64,16 +91,51 @@ fn weekday_label_vi(wd: Weekday) -> &'static str {
     }
 }
 
-pub fn compute_play_activity(
-    play_dates: &[String],
-    total_sessions: u32,
-    total_play_time_seconds: u64,
+pub fn normalize_account_activity_key(uuid: Option<&str>, username: Option<&str>) -> String {
+    if let Some(u) = uuid.and_then(format_dashed_uuid) {
+        return u;
+    }
+    if let Some(name) = username.map(str::trim).filter(|s| !s.is_empty()) {
+        return name.to_ascii_lowercase();
+    }
+    "default".to_string()
+}
+
+pub fn playtime_level(seconds: u64, sessions: u32) -> u8 {
+    if seconds == 0 && sessions == 0 {
+        0
+    } else if seconds < 1800 {
+        1
+    } else if seconds < 5400 {
+        2
+    } else if seconds < 10800 {
+        3
+    } else {
+        4
+    }
+}
+
+pub fn compute_account_activity(
+    activity: &AccountPlayActivity,
+    account_key: Option<String>,
+    fallback_total_play_time: u64,
     today: NaiveDate,
 ) -> PlayActivitySummary {
-    let dates: BTreeSet<NaiveDate> = play_dates
-        .iter()
-        .filter_map(|s| NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok())
-        .collect();
+    let mut dates: BTreeSet<NaiveDate> = BTreeSet::new();
+    for (k, count) in &activity.daily_sessions {
+        if *count > 0 {
+            if let Ok(d) = NaiveDate::parse_from_str(k.trim(), "%Y-%m-%d") {
+                dates.insert(d);
+            }
+        }
+    }
+    for (k, sec) in &activity.daily_seconds {
+        if *sec > 0 {
+            if let Ok(d) = NaiveDate::parse_from_str(k.trim(), "%Y-%m-%d") {
+                dates.insert(d);
+            }
+        }
+    }
 
     let played_today = dates.contains(&today);
 
@@ -118,14 +180,69 @@ pub fn compute_play_activity(
         });
     }
 
+    // Align 53-week GitHub-style heatmap to start on Sunday
+    let days_since_sun = today.weekday().num_days_from_sunday() as i64;
+    let start = today - ChronoDuration::days(days_since_sun + 52 * 7);
+    let mut heatmap_days = Vec::new();
+    let mut d = start;
+    while d <= today {
+        let key = d.format("%Y-%m-%d").to_string();
+        let seconds = activity.daily_seconds.get(&key).copied().unwrap_or(0);
+        let sessions = activity.daily_sessions.get(&key).copied().unwrap_or(0);
+        let level = playtime_level(seconds, sessions);
+        heatmap_days.push(HeatmapDay {
+            date: key,
+            seconds,
+            sessions,
+            level,
+        });
+        d += ChronoDuration::days(1);
+    }
+
+    let active_days_year = heatmap_days.iter().filter(|d| d.level > 0).count() as u32;
+    let year_play_time_seconds: u64 = heatmap_days.iter().map(|d| d.seconds).sum();
+    let total_play_time_seconds = if activity.total_play_time_seconds > 0 {
+        activity.total_play_time_seconds
+    } else {
+        fallback_total_play_time
+    };
+
     PlayActivitySummary {
+        account_key,
         current_streak,
         longest_streak,
         played_today,
+        total_sessions: activity.total_sessions,
+        total_play_time_seconds,
+        active_days_year,
+        year_play_time_seconds,
+        instance_play_seconds: activity.instance_play_seconds.clone(),
+        last_7_days,
+        heatmap_days,
+    }
+}
+
+pub fn compute_play_activity(
+    play_dates: &[String],
+    total_sessions: u32,
+    total_play_time_seconds: u64,
+    today: NaiveDate,
+) -> PlayActivitySummary {
+    let mut daily_sessions = BTreeMap::new();
+    for s in play_dates {
+        let trimmed = s.trim();
+        if NaiveDate::parse_from_str(trimmed, "%Y-%m-%d").is_ok() {
+            daily_sessions.entry(trimmed.to_string()).or_insert(1);
+        }
+    }
+    let activity = AccountPlayActivity {
+        daily_seconds: BTreeMap::new(),
+        daily_sessions,
         total_sessions,
         total_play_time_seconds,
-        last_7_days,
-    }
+        instance_play_seconds: HashMap::new(),
+    };
+    compute_account_activity(&activity, None, total_play_time_seconds, today)
 }
 
 fn format_hours(hours: f64) -> String {
@@ -859,5 +976,49 @@ mod tests {
         assert!(h_card.metrics.iter().any(|m| m.label == "SkyWars" && m.value == "7,398"));
         assert!(h_card.metrics.iter().any(|m| m.label == "Guild" && m.value == "technoclan"));
         assert_eq!(parse_hypixel_web_profile("<html><body>empty</body></html>").status, "not_found");
+    }
+
+    #[test]
+    fn test_playtime_level_thresholds() {
+        assert_eq!(playtime_level(0, 0), 0);
+        assert_eq!(playtime_level(0, 1), 1);
+        assert_eq!(playtime_level(1799, 1), 1);
+        assert_eq!(playtime_level(1800, 1), 2);
+        assert_eq!(playtime_level(5399, 1), 2);
+        assert_eq!(playtime_level(5400, 1), 3);
+        assert_eq!(playtime_level(10799, 1), 3);
+        assert_eq!(playtime_level(10800, 1), 4);
+        assert_eq!(playtime_level(25000, 2), 4);
+    }
+
+    #[test]
+    fn test_compute_account_activity_heatmap_alignment() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 26).unwrap(); // Saturday
+        let mut activity = AccountPlayActivity::default();
+        activity.daily_seconds.insert("2026-12-24".to_string(), 1200); // level 1
+        activity.daily_seconds.insert("2026-12-25".to_string(), 7200); // level 3
+        activity.daily_seconds.insert("2026-12-26".to_string(), 14400); // level 4
+        activity.daily_sessions.insert("2026-12-24".to_string(), 1);
+        activity.daily_sessions.insert("2026-12-25".to_string(), 2);
+        activity.daily_sessions.insert("2026-12-26".to_string(), 1);
+        activity.total_sessions = 4;
+        activity.total_play_time_seconds = 22800;
+
+        let key = normalize_account_activity_key(Some("8667ba71b85a4004af54457a9734eed7"), Some("Steve"));
+        assert_eq!(key, "8667ba71-b85a-4004-af54-457a9734eed7");
+
+        let summary = compute_account_activity(&activity, Some(key.clone()), 0, today);
+        assert_eq!(summary.account_key.as_deref(), Some(key.as_str()));
+        assert!(summary.played_today);
+        assert_eq!(summary.current_streak, 3);
+        assert_eq!(summary.longest_streak, 3);
+        assert_eq!(summary.active_days_year, 3);
+        assert_eq!(summary.year_play_time_seconds, 22800);
+        assert_eq!(summary.total_play_time_seconds, 22800);
+        assert_eq!(summary.heatmap_days.len(), 371); // 53 full weeks (Sun..Sat)
+        let first_date = NaiveDate::parse_from_str(&summary.heatmap_days[0].date, "%Y-%m-%d").unwrap();
+        assert_eq!(first_date.weekday(), Weekday::Sun);
+        assert_eq!(summary.heatmap_days.last().unwrap().date, "2026-12-26");
+        assert_eq!(summary.heatmap_days.last().unwrap().level, 4);
     }
 }

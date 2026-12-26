@@ -641,7 +641,7 @@ export const UiverseSelect: React.FC<UiverseSelectProps> = ({
             ref={menuRef}
             role="listbox"
             className={clsx(
-              'w-max overflow-y-auto p-1.5 flex flex-col gap-0.5',
+              'ui-popover-enter w-max overflow-y-auto p-1.5 flex flex-col gap-0.5',
               menuClassName,
             )}
             style={{

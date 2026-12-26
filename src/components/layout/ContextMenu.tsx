@@ -380,7 +380,7 @@ export const ContextMenu: React.FC = () => {
     <div
       ref={menuRef}
       role="menu"
-      className="fixed z-[100] flex flex-col gap-1 p-1.5 overflow-y-auto"
+      className="ui-popover-enter fixed z-[100] flex flex-col gap-1 p-1.5 overflow-y-auto"
       style={{
         left: clampedX,
         top: clampedY,

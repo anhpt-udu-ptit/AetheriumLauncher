@@ -97,9 +97,16 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       {
         id: 'dashboard',
         title: 'Launchpad',
-        subtitle: vi ? 'Màn hình chính, chuỗi ngày chơi & stat server' : 'Home screen, streak & server stats',
+        subtitle: vi ? 'Màn hình chính & khởi chạy nhanh' : 'Home screen & quick launch',
         icon: Rocket,
-        kw: 'home dashboard launchpad trang chu streak',
+        kw: 'home dashboard launchpad trang chu',
+      },
+      {
+        id: 'profile',
+        title: vi ? 'Hồ sơ & Thống kê' : 'Profile & Stats',
+        subtitle: vi ? 'Chuỗi ngày chơi, biểu đồ nhiệt & rank máy chủ' : 'Play streak, heatmap & server stats',
+        icon: User,
+        kw: 'profile stats streak heatmap rank ho so thong ke chuoi ngay',
       },
       {
         id: 'instances',
@@ -273,7 +280,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-black/60 backdrop-blur-[3px]"
+      className="ui-modal-backdrop fixed inset-0 z-50 flex items-start justify-center pt-[12vh] px-4 bg-black/60 backdrop-blur-[3px]"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -282,7 +289,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       aria-label={vi ? 'Tìm kiếm nhanh' : 'Command Palette'}
     >
       <div
-        className="w-full max-w-[580px] rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[72vh]"
+        className="ui-modal-panel w-full max-w-[580px] rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[72vh]"
         style={{
           background: 'var(--ui-bg-surface)',
           border: '1px solid var(--ui-border-strong)',

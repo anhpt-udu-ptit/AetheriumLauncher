@@ -39,6 +39,8 @@ pub struct ContentItem {
 pub struct ProjectGalleryImage {
     pub url: String,
     #[serde(default)]
+    pub raw_url: Option<String>,
+    #[serde(default)]
     pub title: Option<String>,
     #[serde(default)]
     pub description: Option<String>,

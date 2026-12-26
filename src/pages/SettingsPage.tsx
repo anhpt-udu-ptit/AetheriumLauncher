@@ -5,18 +5,23 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  CloudOff,
   Copy,
   Cpu,
   Download,
+  Flower2,
   FolderOpen,
   Gamepad2,
   Gauge,
   HardDrive,
+  Leaf,
   Monitor,
   Palette,
   RefreshCw,
   RotateCcw,
   Search,
+  Snowflake,
+  Sparkles,
   Terminal,
   X,
   Zap,
@@ -31,6 +36,8 @@ import type {
   OsBoostStatus,
   PerfPresetId,
   ProcessPriorityLevel,
+  SeasonalEffectIntensity,
+  SeasonalEffectMode,
 } from '../types';
 import {
   TactileButton,
@@ -75,6 +82,9 @@ const SEARCH_KEYWORDS: Record<SettingsTab, string[]> = {
   appearance: [
     'appearance', 'giao dien', 'giao diện', 'theme', 'dark', 'light', 'obsidian', 'pearl',
     'sang', 'sáng', 'toi', 'tối', 'language', 'ngon ngu', 'ngôn ngữ', 'vietnamese', 'english',
+    'mua', 'mùa', 'xuan', 'xuân', 'ha', 'hạ', 'thu', 'dong', 'đông', 'hoa dao', 'hoa đào',
+    'dom dom', 'đom đóm', 'la vang', 'lá vàng', 'tuyet', 'tuyết', 'season', 'sakura',
+    'fireflies', 'autumn', 'snow',
   ],
   network: [
     'update', 'cap nhat', 'cập nhật',
@@ -1215,6 +1225,79 @@ export const SettingsPage: React.FC = () => {
         </div>
       </section>
 
+      <section className="pb-6 mb-6 border-b border-[var(--ui-border-color)] flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-bold">
+              {language === 'vi' ? 'Hiệu ứng nền 4 mùa' : '4-Season Background Effects'}
+            </h3>
+            <p className="text-xs mt-0.5" style={{ color: 'var(--ui-text-secondary)' }}>
+              {language === 'vi'
+                ? 'Tự động tạm dừng khi vào game để giữ 100% FPS.'
+                : 'Automatically paused while Minecraft runs for zero FPS impact.'}
+            </p>
+          </div>
+          <div className="flex items-center gap-1 rounded-xl p-1" style={{ background: 'var(--ui-bg-elevated)' }}>
+            {(
+              [
+                { id: 'subtle' as SeasonalEffectIntensity, vi: 'Nhẹ', en: 'Subtle' },
+                { id: 'balanced' as SeasonalEffectIntensity, vi: 'Vừa', en: 'Balanced' },
+                { id: 'vivid' as SeasonalEffectIntensity, vi: 'Đậm', en: 'Vivid' },
+              ]
+            ).map((lvl) => {
+              const active = (settings.seasonal_intensity ?? 'balanced') === lvl.id;
+              return (
+                <button
+                  key={lvl.id}
+                  type="button"
+                  onClick={() => updateSettings({ seasonal_intensity: lvl.id })}
+                  className="px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors"
+                  style={{
+                    background: active ? 'var(--ui-bg-surface)' : 'transparent',
+                    color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-muted)',
+                  }}
+                >
+                  {language === 'vi' ? lvl.vi : lvl.en}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          {(
+            [
+              { id: 'auto' as SeasonalEffectMode, vi: 'Tự động', en: 'Auto', subVi: 'Theo tháng', subEn: 'By month', Icon: Sparkles, color: 'var(--ui-accent)' },
+              { id: 'spring' as SeasonalEffectMode, vi: 'Xuân', en: 'Spring', subVi: 'Hoa đào rơi', subEn: 'Sakura', Icon: Flower2, color: '#F472B6' },
+              { id: 'summer' as SeasonalEffectMode, vi: 'Hạ', en: 'Summer', subVi: 'Đom đóm', subEn: 'Fireflies', Icon: Sparkles, color: '#FBBF24' },
+              { id: 'autumn' as SeasonalEffectMode, vi: 'Thu', en: 'Autumn', subVi: 'Lá vàng rơi', subEn: 'Maple', Icon: Leaf, color: '#F97316' },
+              { id: 'winter' as SeasonalEffectMode, vi: 'Đông', en: 'Winter', subVi: 'Tuyết rơi', subEn: 'Snow', Icon: Snowflake, color: '#38BDF8' },
+              { id: 'off' as SeasonalEffectMode, vi: 'Tắt', en: 'Off', subVi: 'Thuần nền', subEn: 'Disabled', Icon: CloudOff, color: 'var(--ui-text-muted)' },
+            ]
+          ).map(({ id, vi, en, subVi, subEn, Icon, color }) => {
+            const active = (settings.seasonal_effect ?? 'auto') === id;
+            return (
+              <button
+                key={id}
+                type="button"
+                onClick={() => updateSettings({ seasonal_effect: id })}
+                className="rounded-xl p-3 text-left flex flex-col gap-1.5 transition-all hover:bg-[var(--ui-bg-hover)]"
+                style={{
+                  background: 'var(--ui-bg-elevated)',
+                  border: `2px solid ${active ? 'var(--ui-success)' : 'var(--ui-border-color)'}`,
+                }}
+              >
+                <Icon className="h-4 w-4" style={{ color }} />
+                <div className="text-xs font-bold">{language === 'vi' ? vi : en}</div>
+                <div className="text-[10px]" style={{ color: 'var(--ui-text-muted)' }}>
+                  {language === 'vi' ? subVi : subEn}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
       <section className="flex items-center justify-between gap-4 max-w-md">
         <div>
           <h3 className="text-sm font-bold">
@@ -1255,7 +1338,7 @@ export const SettingsPage: React.FC = () => {
               {language === 'vi' ? 'Cập nhật Launcher' : 'Launcher Updates'}
             </h3>
             <UiverseBadge tone="neutral">
-              v{updateInfo?.current_version || '0.9.4'}
+              v{updateInfo?.current_version || '0.9.5'}
             </UiverseBadge>
           </div>
           <div className="flex items-center gap-2">

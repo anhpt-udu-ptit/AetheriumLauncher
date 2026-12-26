@@ -4,6 +4,8 @@ import {
   Calendar,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Code2,
   Download,
@@ -12,6 +14,7 @@ import {
   Heart,
   Image as ImageIcon,
   Layers,
+  Loader2,
   MessageSquare,
   Monitor,
   Package,
@@ -448,7 +451,9 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
   const [expandedChangelogId, setExpandedChangelogId] = useState<string | null>(
     null,
   );
-  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [lightboxLoaded, setLightboxLoaded] = useState(false);
+  const [lightboxUseFallback, setLightboxUseFallback] = useState(false);
 
   const isModpack = item.project_type.toLowerCase() === 'modpack';
 
@@ -468,6 +473,7 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
     setVerSearch('');
     setVisibleVersionLimit(30);
     setExpandedChangelogId(null);
+    setLightboxIndex(null);
 
     tauriClient
       .getContentProjectDetails(item.id, item)
@@ -577,6 +583,44 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
   const projectClient = details?.client_side ?? item.client_side;
   const projectServer = details?.server_side ?? item.server_side;
   const galleryImages = details?.gallery ?? [];
+  const validGalleryImages = useMemo(() => {
+    return galleryImages
+      .map((img) => {
+        const thumbUrl = isSafeHttpUrl(img.url);
+        if (!thumbUrl) return null;
+        const rawUrl = isSafeHttpUrl(img.raw_url);
+        return {
+          thumbUrl,
+          fullUrl: rawUrl || thumbUrl,
+          title: img.title,
+          description: img.description,
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => x !== null);
+  }, [galleryImages]);
+
+  useEffect(() => {
+    if (lightboxIndex === null || validGalleryImages.length === 0) return;
+    const total = validGalleryImages.length;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setLightboxIndex(null);
+      } else if (e.key === 'ArrowLeft' && total > 1) {
+        e.preventDefault();
+        setLightboxLoaded(false);
+        setLightboxUseFallback(false);
+        setLightboxIndex((prev) => (prev === null ? 0 : (prev - 1 + total) % total));
+      } else if (e.key === 'ArrowRight' && total > 1) {
+        e.preventDefault();
+        setLightboxLoaded(false);
+        setLightboxUseFallback(false);
+        setLightboxIndex((prev) => (prev === null ? 0 : (prev + 1) % total));
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [lightboxIndex, validGalleryImages.length]);
 
   const isFileInstalled = (filename?: string): boolean => {
     if (!filename || isModpack) return false;
@@ -832,7 +876,12 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
                   ? modpackMode === 'existing' && !targetInstance
                   : !targetInstance
               }
-              onClick={() => onInstallVersion(item, recommendedVersion)}
+              onClick={() =>
+                onInstallVersion(
+                  { ...item, icon_url: item.icon_url || details?.icon_url || null },
+                  recommendedVersion,
+                )
+              }
               icon={
                 isModpack && modpackMode === 'new' ? (
                   <Plus className="h-4 w-4" />
@@ -1181,7 +1230,12 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
                                       !targetInstance
                                     : !targetInstance
                                 }
-                                onClick={() => onInstallVersion(item, ver)}
+                                onClick={() =>
+                                  onInstallVersion(
+                                    { ...item, icon_url: item.icon_url || details?.icon_url || null },
+                                    ver,
+                                  )
+                                }
                                 icon={
                                   isModpack && modpackMode === 'new' ? (
                                     <Plus className="h-3.5 w-3.5" />
@@ -1240,48 +1294,48 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
 
           {activeTab === 'gallery' && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {galleryImages.map((img, idx) => {
-                const safeSrc = isSafeHttpUrl(img.url);
-                if (!safeSrc) return null;
-                return (
-                  <UiverseCard
-                    key={`${safeSrc}-${idx}`}
-                    padding="sm"
-                    className="flex flex-col gap-2"
+              {validGalleryImages.map((img, idx) => (
+                <UiverseCard
+                  key={`${img.thumbUrl}-${idx}`}
+                  padding="sm"
+                  className="flex flex-col gap-2"
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLightboxLoaded(false);
+                      setLightboxUseFallback(false);
+                      setLightboxIndex(idx);
+                    }}
+                    className="block w-full overflow-hidden cursor-zoom-in"
+                    style={{ borderRadius: 'var(--ui-radius-control)' }}
                   >
-                    <button
-                      type="button"
-                      onClick={() => setLightboxUrl(safeSrc)}
-                      className="block w-full overflow-hidden cursor-zoom-in"
-                      style={{ borderRadius: 'var(--ui-radius-control)' }}
-                    >
-                      <img
-                        src={safeSrc}
-                        alt={img.title ?? projectTitle}
-                        className="w-full h-48 object-cover"
-                        loading="lazy"
-                      />
-                    </button>
-                    {(img.title || img.description) && (
-                      <div className="px-1">
-                        {img.title && (
-                          <div className="text-xs font-semibold truncate">
-                            {img.title}
-                          </div>
-                        )}
-                        {img.description && (
-                          <div
-                            className="text-[11px] line-clamp-2"
-                            style={{ color: 'var(--ui-text-secondary)' }}
-                          >
-                            {img.description}
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </UiverseCard>
-                );
-              })}
+                    <img
+                      src={img.thumbUrl}
+                      alt={img.title ?? projectTitle}
+                      className="w-full h-48 object-cover transition-transform duration-200 hover:scale-[1.03]"
+                      loading="lazy"
+                    />
+                  </button>
+                  {(img.title || img.description) && (
+                    <div className="px-1">
+                      {img.title && (
+                        <div className="text-xs font-semibold truncate">
+                          {img.title}
+                        </div>
+                      )}
+                      {img.description && (
+                        <div
+                          className="text-[11px] line-clamp-2"
+                          style={{ color: 'var(--ui-text-secondary)' }}
+                        >
+                          {img.description}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </UiverseCard>
+              ))}
             </div>
           )}
         </div>
@@ -1447,33 +1501,144 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
         </div>
       </div>
 
-      {/* Gallery Image Lightbox */}
-      {lightboxUrl && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs"
-          onClick={() => setLightboxUrl(null)}
-        >
-          <div
-            className="relative max-w-5xl max-h-[90vh]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setLightboxUrl(null)}
-              className="ui-btn ui-btn-secondary h-9 w-9 p-0 absolute top-2 right-2 z-10"
-              aria-label="Close image preview"
+      {/* Full-Viewport Original-Quality Gallery Lightbox */}
+      {lightboxIndex !== null &&
+        validGalleryImages[lightboxIndex] &&
+        (() => {
+          const activeImg = validGalleryImages[lightboxIndex];
+          const activeSrc = lightboxUseFallback
+            ? activeImg.thumbUrl
+            : activeImg.fullUrl;
+          const total = validGalleryImages.length;
+          const goPrev = () => {
+            setLightboxLoaded(false);
+            setLightboxUseFallback(false);
+            setLightboxIndex((prev) =>
+              prev === null ? 0 : (prev - 1 + total) % total,
+            );
+          };
+          const goNext = () => {
+            setLightboxLoaded(false);
+            setLightboxUseFallback(false);
+            setLightboxIndex((prev) => (prev === null ? 0 : (prev + 1) % total));
+          };
+
+          return (
+            <div
+              className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-black/92 backdrop-blur-md p-4 sm:p-8"
+              role="dialog"
+              aria-modal="true"
+              aria-label={activeImg.title ?? projectTitle}
+              onClick={() => setLightboxIndex(null)}
             >
-              <X className="h-4 w-4" />
-            </button>
-            <img
-              src={lightboxUrl}
-              alt={projectTitle}
-              className="max-w-full max-h-[85vh] object-contain"
-              style={{ borderRadius: 'var(--ui-radius-card)' }}
-            />
-          </div>
-        </div>
-      )}
+              {/* Top Bar */}
+              <div
+                className="w-full max-w-[92vw] flex items-center justify-between gap-3 mb-3 shrink-0"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="rounded-full bg-white/10 border border-white/15 px-3 py-1 font-mono-tech text-xs font-bold text-white shrink-0">
+                    {lightboxIndex + 1} / {total}
+                  </span>
+                  {activeImg.title && (
+                    <span className="text-sm font-semibold text-white truncate">
+                      {activeImg.title}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void tauriClient
+                        .openExternalUrl(activeImg.fullUrl)
+                        .catch(() => {});
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 px-3 text-xs font-semibold text-white transition-colors"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">
+                      {language === 'vi' ? 'Mở ảnh gốc' : 'Open original'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLightboxIndex(null)}
+                    aria-label="Close image preview"
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white transition-colors"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Prev / Next Navigation Arrows */}
+              {total > 1 && (
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      goPrev();
+                    }}
+                    aria-label={language === 'vi' ? 'Ảnh trước' : 'Previous image'}
+                    className="fixed left-3 sm:left-6 top-1/2 -translate-y-1/2 z-[101] flex h-12 w-12 items-center justify-center rounded-full bg-black/65 hover:bg-white/20 border border-white/20 text-white shadow-2xl transition-colors"
+                  >
+                    <ChevronLeft className="h-6 w-6" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      goNext();
+                    }}
+                    aria-label={language === 'vi' ? 'Ảnh tiếp theo' : 'Next image'}
+                    className="fixed right-3 sm:right-6 top-1/2 -translate-y-1/2 z-[101] flex h-12 w-12 items-center justify-center rounded-full bg-black/65 hover:bg-white/20 border border-white/20 text-white shadow-2xl transition-colors"
+                  >
+                    <ChevronRight className="h-6 w-6" />
+                  </button>
+                </>
+              )}
+
+              {/* Center Image Stage */}
+              <div
+                className="relative w-[86vw] h-[78vh] flex items-center justify-center"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {!lightboxLoaded && (
+                  <Loader2 className="absolute h-8 w-8 animate-spin text-white/60 pointer-events-none" />
+                )}
+                <img
+                  key={activeSrc}
+                  src={activeSrc}
+                  alt={activeImg.title ?? projectTitle}
+                  onLoad={() => setLightboxLoaded(true)}
+                  onError={() => {
+                    if (
+                      !lightboxUseFallback &&
+                      activeImg.thumbUrl !== activeImg.fullUrl
+                    ) {
+                      setLightboxUseFallback(true);
+                    } else {
+                      setLightboxLoaded(true);
+                    }
+                  }}
+                  className="w-full h-full object-contain rounded-lg select-none"
+                />
+              </div>
+
+              {/* Bottom Caption */}
+              {activeImg.description && (
+                <div
+                  className="mt-3 max-w-[78vw] text-center text-xs text-white/80 line-clamp-2"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  {activeImg.description}
+                </div>
+              )}
+            </div>
+          );
+        })()}
     </div>
   );
 };

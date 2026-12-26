@@ -3,7 +3,6 @@ import {
   Check,
   Copy,
   ExternalLink,
-  Languages,
   Layers,
   Loader2,
   Minus,

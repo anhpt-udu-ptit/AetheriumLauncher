@@ -67,6 +67,7 @@ export const ConsoleLogsPage: React.FC = () => {
   const [manualReport, setManualReport] = useState<CrashAnalysisReport | null>(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [actionStatus, setActionStatus] = useState<string | null>(null);
+  const [showAllLogs, setShowAllLogs] = useState(false);
 
   const viewportRef = useRef<HTMLDivElement | null>(null);
 
@@ -298,6 +299,7 @@ export const ConsoleLogsPage: React.FC = () => {
               background: 'var(--ui-bg-canvas)',
               border: 'var(--ui-border-width) solid var(--ui-border-color)',
               borderRadius: 'var(--ui-radius-control)',
+              contain: 'content',
             }}
           >
             {filteredLogs.length === 0 ? (
@@ -307,22 +309,40 @@ export const ConsoleLogsPage: React.FC = () => {
                   : 'No log lines match the current filter.'}
               </div>
             ) : (
-              filteredLogs.map((line, index) => {
-                const lvl = detectLogLevel(line);
-                const color =
-                  lvl === 'ERROR'
-                    ? 'var(--ui-danger)'
-                    : lvl === 'WARN'
-                      ? 'var(--ui-warning)'
-                      : line.startsWith('[Launcher]') || line.startsWith('[CrashAnalyzer]')
-                        ? 'var(--ui-accent)'
-                        : 'var(--ui-text-secondary)';
-                return (
-                  <div key={`${index}-${line.slice(0, 16)}`} className="break-all" style={{ color }}>
-                    {line}
-                  </div>
-                );
-              })
+              <>
+                {!showAllLogs && filteredLogs.length > 1500 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllLogs(true)}
+                    className="mb-1 self-start rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors hover:brightness-110"
+                    style={{
+                      background: 'var(--ui-bg-elevated)',
+                      color: 'var(--ui-accent)',
+                      border: '1px solid var(--ui-border-color)',
+                    }}
+                  >
+                    {language === 'vi'
+                      ? `Đang hiển thị 1.500 dòng mới nhất — Nhấn để xem tất cả (${filteredLogs.length})`
+                      : `Showing latest 1,500 lines — Click to show all (${filteredLogs.length})`}
+                  </button>
+                )}
+                {(showAllLogs ? filteredLogs : filteredLogs.slice(-1500)).map((line, index) => {
+                  const lvl = detectLogLevel(line);
+                  const color =
+                    lvl === 'ERROR'
+                      ? 'var(--ui-danger)'
+                      : lvl === 'WARN'
+                        ? 'var(--ui-warning)'
+                        : line.startsWith('[Launcher]') || line.startsWith('[CrashAnalyzer]')
+                          ? 'var(--ui-accent)'
+                          : 'var(--ui-text-secondary)';
+                  return (
+                    <div key={`${index}-${line.slice(0, 16)}`} className="break-all" style={{ color }}>
+                      {line}
+                    </div>
+                  );
+                })}
+              </>
             )}
           </div>
         </UiverseCard>

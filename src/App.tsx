@@ -4,6 +4,7 @@ import { AuthGateScreen } from './components/auth/AuthGateScreen';
 import { ContextMenu } from './components/layout/ContextMenu';
 import { CreateProfileModal } from './components/layout/CreateProfileModal';
 import { DownloadTaskbar } from './components/layout/DownloadTaskbar';
+import { SeasonalAmbientCanvas } from './components/layout/SeasonalAmbientCanvas';
 import { Sidebar } from './components/layout/Sidebar';
 import { UpdateModal } from './components/layout/UpdateModal';
 import { WindowTitlebar } from './components/layout/WindowTitlebar';
@@ -12,6 +13,9 @@ import { useLauncherStore } from './store/useLauncherStore';
 
 const DashboardPage = React.lazy(() =>
   import('./pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+);
+const ProfilePage = React.lazy(() =>
+  import('./pages/ProfilePage').then((m) => ({ default: m.ProfilePage })),
 );
 const InstancesPage = React.lazy(() =>
   import('./pages/InstancesPage').then((m) => ({ default: m.InstancesPage })),
@@ -70,6 +74,8 @@ export const App: React.FC = () => {
     switch (activeTab) {
       case 'dashboard':
         return <DashboardPage onOpenCreateModal={() => setCreateModalOpen(true)} />;
+      case 'profile':
+        return <ProfilePage />;
       case 'instances':
         return <InstancesPage />;
       case 'servers':
@@ -90,6 +96,7 @@ export const App: React.FC = () => {
   if (initialized && accounts.length === 0) {
     return (
       <div className="ui-grid-bg relative h-screen w-screen overflow-hidden">
+        <SeasonalAmbientCanvas />
         <AetheriumBootSplash />
         <AuthGateScreen />
       </div>
@@ -104,6 +111,9 @@ export const App: React.FC = () => {
       {/* Custom User Wallpaper Layer */}
       <div className="ui-wallpaper-layer" aria-hidden="true" />
 
+      {/* 4-Season Ambient Particle Engine (auto-paused in game / hidden tab / reduced motion) */}
+      <SeasonalAmbientCanvas />
+
       {/* Single Unified 46px Frameless Titlebar + Top Navigation Chrome */}
       <WindowTitlebar />
 
@@ -113,7 +123,9 @@ export const App: React.FC = () => {
 
         <main className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6 sm:py-5 md:px-7">
           <div className="mx-auto max-w-[1680px]">
-            <Suspense fallback={<PageFallback />}>{renderActivePage()}</Suspense>
+            <div key={activeTab} className="ui-page-enter">
+              <Suspense fallback={<PageFallback />}>{renderActivePage()}</Suspense>
+            </div>
           </div>
         </main>
       </div>

@@ -47,6 +47,7 @@ export interface ContentItem {
 
 export interface ProjectGalleryImage {
   url: string;
+  raw_url?: string | null;
   title?: string | null;
   description?: string | null;
   featured?: boolean;

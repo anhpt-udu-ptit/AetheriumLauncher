@@ -67,8 +67,11 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCreateModal }) => {
     <div key={id} className="group relative flex w-full items-center justify-center">
       {isActive && (
         <span
-          className="absolute left-0 h-5 w-[3px] rounded-r-full"
-          style={{ background: 'var(--ui-text-primary)' }}
+          className="absolute left-0 h-5 w-[3px] rounded-r-full transition-all duration-200"
+          style={{
+            background: 'var(--ui-text-primary)',
+            boxShadow: '0 0 10px rgba(56, 189, 248, 0.35)',
+          }}
         />
       )}
       <button
@@ -77,10 +80,10 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCreateModal }) => {
         aria-label={label}
         title={label}
         className={clsx(
-          'relative flex h-11 w-11 items-center justify-center rounded-xl transition-all',
+          'relative flex h-11 w-11 items-center justify-center rounded-xl transition-all duration-150',
           isActive
             ? 'shadow-sm'
-            : 'hover:bg-[var(--ui-bg-hover)]',
+            : 'hover:bg-[var(--ui-bg-hover)] hover:scale-105 active:scale-95',
         )}
         style={{
           background: isActive ? 'var(--ui-bg-hover)' : undefined,
@@ -98,7 +101,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCreateModal }) => {
 
       {/* Instant right-side tooltip */}
       <span
-        className="pointer-events-none absolute left-[calc(100%+10px)] z-50 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium opacity-0 shadow-xl transition-opacity duration-150 group-hover:opacity-100"
+        className="pointer-events-none absolute left-[calc(100%+10px)] z-50 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-medium opacity-0 -translate-x-1 shadow-xl transition-all duration-150 group-hover:opacity-100 group-hover:translate-x-0"
         style={{
           background: 'var(--ui-bg-elevated)',
           color: 'var(--ui-text-primary)',

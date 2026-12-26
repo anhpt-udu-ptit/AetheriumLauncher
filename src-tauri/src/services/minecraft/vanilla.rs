@@ -163,11 +163,6 @@ pub(crate) fn rules_allow_windows_for_arch(rules: Option<&Value>, target_arch: &
     allowed
 }
 
-/// Evaluates Mojang/Loader `rules` array for the current Windows host runtime environment.
-pub(crate) fn rules_allow_windows(rules: Option<&Value>) -> bool {
-    rules_allow_windows_for_arch(rules, host_windows_arch())
-}
-
 fn token_matches_windows_native_arch(raw: &str, target_arch: &str) -> bool {
     let mut s = raw.trim().to_ascii_lowercase();
     if let Some((base, _)) = s.split_once('@') {

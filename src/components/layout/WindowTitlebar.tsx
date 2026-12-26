@@ -5,9 +5,12 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CloudOff,
   Copy,
   ExternalLink,
+  Flower2,
   Layers,
+  Leaf,
   Link2,
   Loader2,
   LogOut,
@@ -17,6 +20,8 @@ import {
   PlusCircle,
   Search,
   Settings,
+  Snowflake,
+  Sparkles,
   Square,
   Sun,
   Terminal,
@@ -26,12 +31,19 @@ import {
 } from 'lucide-react';
 import { isTauriRuntime, tauriClient } from '../../services/tauriClient';
 import { useLauncherStore } from '../../store/useLauncherStore';
-import type { DeviceCodeResponse, NavTabId } from '../../types';
+import type {
+  DeviceCodeResponse,
+  NavTabId,
+  SeasonalEffectIntensity,
+  SeasonalEffectMode,
+} from '../../types';
 import { AetheriumLogo } from '../common/AetheriumLogo';
 import { CommandPaletteModal } from './CommandPaletteModal';
+import { resolveActiveSeason } from './SeasonalAmbientCanvas';
 
 const TAB_LABELS: Record<NavTabId, { vi: string; en: string }> = {
   dashboard: { vi: 'Launchpad', en: 'Launchpad' },
+  profile: { vi: 'Hồ sơ', en: 'Profile' },
   instances: { vi: 'Instances', en: 'Instances' },
   content: { vi: 'Khám phá / Mods', en: 'Discover / Mods' },
   servers: { vi: 'Máy chủ', en: 'Servers' },
@@ -44,7 +56,7 @@ export const PlayerHeadAvatar: React.FC<{
   username?: string | null;
   size?: number;
   className?: string;
-}> = ({ username, size = 22, className = '' }) => {
+}> = React.memo(({ username, size = 22, className = '' }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
@@ -79,7 +91,8 @@ export const PlayerHeadAvatar: React.FC<{
       {username ? username.slice(0, 1) : <User className="h-3 w-3" />}
     </span>
   );
-};
+});
+PlayerHeadAvatar.displayName = 'PlayerHeadAvatar';
 
 export const WindowTitlebar: React.FC = () => {
   const activeKit = useLauncherStore((s) => s.activeKit);
@@ -98,9 +111,12 @@ export const WindowTitlebar: React.FC = () => {
   const pollMicrosoftLogin = useLauncherStore((s) => s.pollMicrosoftLogin);
   const updateInfo = useLauncherStore((s) => s.updateInfo);
   const setUpdateModalOpen = useLauncherStore((s) => s.setUpdateModalOpen);
+  const settings = useLauncherStore((s) => s.settings);
+  const updateSettings = useLauncherStore((s) => s.updateSettings);
 
   const [isMaximized, setIsMaximized] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [seasonMenuOpen, setSeasonMenuOpen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [addingPopup, setAddingPopup] = useState(false);
   const [deviceModalData, setDeviceModalData] = useState<DeviceCodeResponse | null>(null);
@@ -109,6 +125,7 @@ export const WindowTitlebar: React.FC = () => {
   const [deviceCopied, setDeviceCopied] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement | null>(null);
+  const seasonMenuRef = useRef<HTMLDivElement | null>(null);
 
   const activeAccount =
     accounts.find((a) => a.id === activeAccountId) ?? accounts[0] ?? null;
@@ -145,13 +162,28 @@ export const WindowTitlebar: React.FC = () => {
         e.preventDefault();
         setPaletteOpen((o) => !o);
       }
-      if (e.key === 'Escape' && accountMenuOpen) {
-        setAccountMenuOpen(false);
+      if (e.key === 'Escape') {
+        if (accountMenuOpen) setAccountMenuOpen(false);
+        if (seasonMenuOpen) setSeasonMenuOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [accountMenuOpen]);
+  }, [accountMenuOpen, seasonMenuOpen]);
+
+  useEffect(() => {
+    if (!seasonMenuOpen) return;
+    const onClickOutside = (e: MouseEvent) => {
+      if (
+        seasonMenuRef.current &&
+        !seasonMenuRef.current.contains(e.target as Node)
+      ) {
+        setSeasonMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onClickOutside);
+    return () => document.removeEventListener('mousedown', onClickOutside);
+  }, [seasonMenuOpen]);
 
   useEffect(() => {
     if (!accountMenuOpen) {
@@ -191,6 +223,30 @@ export const WindowTitlebar: React.FC = () => {
 
   const isLight = activeKit === 'aether-pearl';
   const sectionLabel = TAB_LABELS[activeTab]?.[language] ?? 'Launchpad';
+  const seasonalMode: SeasonalEffectMode = settings.seasonal_effect ?? 'auto';
+  const seasonalIntensity: SeasonalEffectIntensity =
+    settings.seasonal_intensity ?? 'balanced';
+  const resolvedSeason = resolveActiveSeason(seasonalMode);
+  const SeasonIcon =
+    resolvedSeason === 'spring'
+      ? Flower2
+      : resolvedSeason === 'summer'
+        ? Sparkles
+        : resolvedSeason === 'autumn'
+          ? Leaf
+          : resolvedSeason === 'winter'
+            ? Snowflake
+            : CloudOff;
+  const seasonIconColor =
+    resolvedSeason === 'spring'
+      ? '#F472B6'
+      : resolvedSeason === 'summer'
+        ? '#FBBF24'
+        : resolvedSeason === 'autumn'
+          ? '#F97316'
+          : resolvedSeason === 'winter'
+            ? '#38BDF8'
+            : 'var(--ui-text-muted)';
 
   return (
     <header
@@ -272,6 +328,104 @@ export const WindowTitlebar: React.FC = () => {
           <Search className="h-4 w-4" />
         </button>
 
+        {/* 4-Season Ambient Effect Quick Switcher */}
+        <div ref={seasonMenuRef} className="relative">
+          <button
+            type="button"
+            onClick={() => setSeasonMenuOpen((v) => !v)}
+            title={language === 'vi' ? 'Hiệu ứng nền 4 mùa' : '4-Season Background Effects'}
+            aria-label={language === 'vi' ? 'Hiệu ứng nền 4 mùa' : 'Seasonal effects'}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-[var(--ui-bg-hover)]"
+            style={{
+              background: seasonMenuOpen ? 'var(--ui-bg-hover)' : undefined,
+              color: seasonIconColor,
+            }}
+          >
+            <SeasonIcon className="h-4 w-4" />
+          </button>
+
+          {seasonMenuOpen && (
+            <div
+              className="ui-popover-enter absolute right-0 top-[calc(100%+6px)] z-50 w-56 rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5"
+              style={{
+                background: 'var(--ui-bg-surface)',
+                border: '1px solid var(--ui-border-strong)',
+              }}
+            >
+              <div
+                className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider"
+                style={{ color: 'var(--ui-text-muted)' }}
+              >
+                {language === 'vi' ? 'Hiệu ứng 4 mùa' : 'Seasonal Effects'}
+              </div>
+              {(
+                [
+                  { id: 'auto' as const, vi: 'Tự động theo tháng', en: 'Auto by month', Icon: Sparkles, color: 'var(--ui-accent)' },
+                  { id: 'spring' as const, vi: 'Xuân • Hoa đào rơi', en: 'Spring • Sakura', Icon: Flower2, color: '#F472B6' },
+                  { id: 'summer' as const, vi: 'Hạ • Đom đóm', en: 'Summer • Fireflies', Icon: Sparkles, color: '#FBBF24' },
+                  { id: 'autumn' as const, vi: 'Thu • Lá vàng rơi', en: 'Autumn • Maple', Icon: Leaf, color: '#F97316' },
+                  { id: 'winter' as const, vi: 'Đông • Tuyết rơi', en: 'Winter • Snow', Icon: Snowflake, color: '#38BDF8' },
+                  { id: 'off' as const, vi: 'Tắt hiệu ứng', en: 'Off', Icon: CloudOff, color: 'var(--ui-text-muted)' },
+                ]
+              ).map(({ id, vi, en, Icon, color }) => {
+                const active = seasonalMode === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => updateSettings({ seasonal_effect: id })}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors hover:bg-[var(--ui-bg-hover)]"
+                    style={{
+                      background: active ? 'var(--ui-bg-elevated)' : undefined,
+                      color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-secondary)',
+                    }}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <Icon className="h-3.5 w-3.5 shrink-0" style={{ color }} />
+                      <span className="truncate">{language === 'vi' ? vi : en}</span>
+                    </span>
+                    {active && <Check className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-success)' }} />}
+                  </button>
+                );
+              })}
+
+              <div
+                className="mt-1 pt-1.5 px-1 flex flex-col gap-1"
+                style={{ borderTop: '1px solid var(--ui-border-color)' }}
+              >
+                <span className="px-1.5 text-[10px] font-semibold" style={{ color: 'var(--ui-text-muted)' }}>
+                  {language === 'vi' ? 'Mật độ hạt' : 'Density'}
+                </span>
+                <div className="grid grid-cols-3 gap-0.5 rounded-lg p-0.5" style={{ background: 'var(--ui-bg-elevated)' }}>
+                  {(
+                    [
+                      { id: 'subtle' as const, vi: 'Nhẹ', en: 'Low' },
+                      { id: 'balanced' as const, vi: 'Vừa', en: 'Med' },
+                      { id: 'vivid' as const, vi: 'Đậm', en: 'High' },
+                    ]
+                  ).map((lvl) => {
+                    const active = seasonalIntensity === lvl.id;
+                    return (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        onClick={() => updateSettings({ seasonal_intensity: lvl.id })}
+                        className="rounded-md py-1 text-[10px] font-semibold transition-colors"
+                        style={{
+                          background: active ? 'var(--ui-bg-surface)' : 'transparent',
+                          color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-muted)',
+                        }}
+                      >
+                        {language === 'vi' ? lvl.vi : lvl.en}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* Theme Switcher Icon */}
         <button
           type="button"
@@ -345,15 +499,21 @@ export const WindowTitlebar: React.FC = () => {
 
           {accountMenuOpen && (
             <div
-              className="absolute right-0 top-[calc(100%+6px)] z-50 w-64 rounded-xl p-1.5 shadow-2xl"
+              className="ui-popover-enter absolute right-0 top-[calc(100%+6px)] z-50 w-64 rounded-xl p-1.5 shadow-2xl"
               style={{
                 background: 'var(--ui-bg-surface)',
                 border: '1px solid var(--ui-border-strong)',
               }}
             >
-              {/* Active account summary */}
-              <div
-                className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 mb-1"
+              {/* Active account summary -> opens Profile page */}
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('profile');
+                  setAccountMenuOpen(false);
+                }}
+                title={language === 'vi' ? 'Mở hồ sơ & thống kê' : 'Open profile & stats'}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 mb-1 text-left transition-colors hover:bg-[var(--ui-bg-hover)]"
                 style={{ background: 'var(--ui-bg-elevated)' }}
               >
                 <PlayerHeadAvatar username={activeAccount?.username} size={32} />
@@ -383,7 +543,11 @@ export const WindowTitlebar: React.FC = () => {
                     {activeAccount ? 'Microsoft Licensed' : 'Microsoft Required'}
                   </div>
                 </div>
-              </div>
+                <ChevronRight
+                  className="h-3.5 w-3.5 shrink-0"
+                  style={{ color: 'var(--ui-text-muted)' }}
+                />
+              </button>
 
               {/* Quick Switch Accounts Trigger + Left Flyout (Lunar Client style) */}
               <div className="relative flex flex-col gap-0.5">
@@ -406,7 +570,7 @@ export const WindowTitlebar: React.FC = () => {
 
                 {switcherOpen && (
                   <div
-                    className="absolute right-[calc(100%+8px)] top-0 z-50 w-64 rounded-xl p-1.5 shadow-2xl"
+                    className="ui-popover-enter absolute right-[calc(100%+8px)] top-0 z-50 w-64 rounded-xl p-1.5 shadow-2xl"
                     style={{
                       background: 'var(--ui-bg-surface)',
                       border: '1px solid var(--ui-border-strong)',

@@ -157,7 +157,7 @@ pub fn parse_gc_log_stats(gc_log_path: &Path) -> (u32, Option<f64>) {
         for token in line.split_whitespace() {
             if let Some(num_str) = token.strip_suffix("ms") {
                 if let Ok(val) = num_str.trim_matches(|c: char| !c.is_ascii_digit() && c != '.').parse::<f64>() {
-                    if val >= 0.0 && val < 60_000.0 {
+                    if (0.0..60_000.0).contains(&val) {
                         count += 1;
                         max_ms = Some(max_ms.map_or(val, |prev| prev.max(val)));
                         break;

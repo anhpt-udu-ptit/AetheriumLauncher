@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -9,12 +9,14 @@ use crate::models::account::AccountProfile;
 use crate::models::instance::InstanceConfig;
 use crate::models::performance::HardwareProfile;
 use crate::models::settings::LauncherSettings;
+use crate::services::player_stats::{normalize_account_activity_key, AccountPlayActivity};
 
 pub struct AppState {
     pub settings: Mutex<LauncherSettings>,
     pub accounts: Arc<Mutex<Vec<AccountProfile>>>,
     pub active_account_id: Mutex<Option<String>>,
     pub instances: Mutex<Vec<InstanceConfig>>,
+    pub account_activity: Mutex<HashMap<String, AccountPlayActivity>>,
     pub hardware_profile: Mutex<Option<HardwareProfile>>,
     pub active_game_pids: Mutex<HashSet<u32>>,
 }
@@ -101,11 +103,41 @@ impl AppState {
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
 
+        let activity_path = data_root.join("account_activity.json");
+        let mut account_activity: HashMap<String, AccountPlayActivity> =
+            std::fs::read_to_string(&activity_path)
+                .ok()
+                .and_then(|s| serde_json::from_str(&s).ok())
+                .unwrap_or_default();
+
+        // Migrate legacy global play_dates/total_sessions onto the active account once
+        if account_activity.is_empty()
+            && (!settings.play_dates.is_empty() || settings.total_sessions > 0)
+        {
+            let active_acc = active_account_id
+                .as_deref()
+                .and_then(|id| accounts.iter().find(|a| a.id == id))
+                .or_else(|| accounts.first());
+            let key = normalize_account_activity_key(
+                active_acc.map(|a| a.uuid.as_str()),
+                active_acc.map(|a| a.username.as_str()),
+            );
+            let mut migrated = AccountPlayActivity {
+                total_sessions: settings.total_sessions,
+                ..AccountPlayActivity::default()
+            };
+            for d in &settings.play_dates {
+                migrated.daily_sessions.entry(d.trim().to_string()).or_insert(1);
+            }
+            account_activity.insert(key, migrated);
+        }
+
         Self {
             settings: Mutex::new(settings),
             accounts: Arc::new(Mutex::new(accounts)),
             active_account_id: Mutex::new(active_account_id),
             instances: Mutex::new(instances),
+            account_activity: Mutex::new(account_activity),
             hardware_profile: Mutex::new(None),
             active_game_pids: Mutex::new(HashSet::new()),
         }
@@ -170,6 +202,16 @@ impl AppState {
                 }
             }
         }
+
+        let activity_path = new_root.join("account_activity.json");
+        if activity_path.is_file() {
+            if let Ok(raw) = std::fs::read_to_string(&activity_path) {
+                if let Ok(loaded) = serde_json::from_str::<HashMap<String, AccountPlayActivity>>(&raw)
+                {
+                    *self.account_activity.lock().unwrap() = loaded;
+                }
+            }
+        }
     }
 
     pub fn data_root(&self) -> PathBuf {
@@ -202,6 +244,7 @@ impl AppState {
         let accounts = self.accounts.lock().unwrap().clone();
         let active_account_id = self.active_account_id.lock().unwrap().clone();
         let instances = self.instances.lock().unwrap().clone();
+        let account_activity = self.account_activity.lock().unwrap().clone();
 
         let default_dir = Self::default_config_dir();
         let data_root = PathBuf::from(&settings.data_root);
@@ -227,6 +270,11 @@ impl AppState {
         atomic_write_str(
             &data_root.join("instances.json"),
             &serde_json::to_string_pretty(&instances)?,
+        )?;
+
+        atomic_write_str(
+            &data_root.join("account_activity.json"),
+            &serde_json::to_string_pretty(&account_activity)?,
         )?;
 
         Ok(())

@@ -815,7 +815,6 @@ impl QuestFileData {
 }
 
 struct PatchouliEntryData {
-    key: (String, String, String),
     output_zip_path: String,
     raw_json: Value,
     strings: Vec<String>,
@@ -2211,9 +2210,8 @@ fn record_patchouli_json(
     let (strings, _) = process_patchouli_json(&mut val, None);
     if !strings.is_empty() {
         en_map.insert(
-            key.clone(),
+            key,
             PatchouliEntryData {
-                key,
                 output_zip_path,
                 raw_json: val,
                 strings,

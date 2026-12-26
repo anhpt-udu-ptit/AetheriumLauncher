@@ -4,12 +4,23 @@ import type { ThemeTokens, UiverseKitId } from './theme';
 
 export type NavTabId =
   | 'dashboard'
+  | 'profile'
   | 'instances'
   | 'servers'
   | 'content'
   | 'accounts'
   | 'console'
   | 'settings';
+
+export type SeasonalEffectMode =
+  | 'auto'
+  | 'spring'
+  | 'summer'
+  | 'autumn'
+  | 'winter'
+  | 'off';
+
+export type SeasonalEffectIntensity = 'subtle' | 'balanced' | 'vivid';
 
 export interface LauncherSettings {
   data_root: string;
@@ -33,6 +44,8 @@ export interface LauncherSettings {
   play_dates?: string[];
   total_sessions?: number;
   hypixel_api_key?: string | null;
+  seasonal_effect?: SeasonalEffectMode;
+  seasonal_intensity?: SeasonalEffectIntensity;
 }
 
 export interface DayActivity {
@@ -41,13 +54,25 @@ export interface DayActivity {
   active: boolean;
 }
 
+export interface HeatmapDay {
+  date: string;
+  seconds: number;
+  sessions: number;
+  level: 0 | 1 | 2 | 3 | 4;
+}
+
 export interface PlayActivitySummary {
+  account_key?: string | null;
   current_streak: number;
   longest_streak: number;
   played_today: boolean;
   total_sessions: number;
   total_play_time_seconds: number;
+  active_days_year: number;
+  year_play_time_seconds: number;
+  instance_play_seconds?: Record<string, number>;
   last_7_days: DayActivity[];
+  heatmap_days: HeatmapDay[];
 }
 
 export interface ServerStatMetric {

@@ -11,7 +11,6 @@ import {
   FolderOpen,
   Gamepad2,
   Globe,
-  HardDrive,
   Image as ImageIcon,
   Languages,
   Maximize2,
@@ -56,7 +55,6 @@ import type {
   WorldInfo,
 } from '../types';
 import {
-  LoaderBadge,
   QuestSearchInput,
   TactileButton,
   UiverseBadge,
@@ -227,6 +225,7 @@ export const InstancesPage: React.FC = () => {
     type: 'ok' | 'err';
     text: string;
   } | null>(null);
+  const [brokenIconIds, setBrokenIconIds] = useState<Record<string, boolean>>({});
 
   // Create Instance Modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -1141,11 +1140,15 @@ export const InstancesPage: React.FC = () => {
                 const isSelected = inst.id === selectedInstance?.id;
                 const visual = getPosterVisual(inst.mc_version, inst.loader);
                 const isRunningThis = runningPid !== null && isSelected;
+                const iconSrc =
+                  inst.icon && !brokenIconIds[inst.id]
+                    ? tauriClient.resolveMediaSrc(inst.icon)
+                    : null;
                 return (
                   <div
                     key={inst.id}
                     data-context-instance-id={inst.id}
-                    className="group flex flex-col gap-2 min-w-0"
+                    className="ui-cv-auto group flex flex-col gap-2 min-w-0"
                   >
                     {/* Poster Cover (3:4 vertical) */}
                     <button
@@ -1159,24 +1162,41 @@ export const InstancesPage: React.FC = () => {
                           : '0 6px 20px rgba(0,0,0,0.28)',
                       }}
                     >
-                      {/* Subtle voxel grid overlay */}
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 opacity-[0.09] transition-opacity duration-200 group-hover:opacity-[0.14]"
-                        style={{
-                          backgroundImage:
-                            'linear-gradient(rgba(255,255,255,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.5) 1px, transparent 1px)',
-                          backgroundSize: '20px 20px',
-                        }}
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="absolute inset-0 transition-transform duration-300 group-hover:scale-105"
-                        style={{
-                          background: `radial-gradient(circle at 50% 38%, ${visual.glow} 0%, transparent 68%)`,
-                        }}
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20" />
+                      {iconSrc ? (
+                        <>
+                          <img
+                            src={iconSrc}
+                            alt={inst.name}
+                            onError={() =>
+                              setBrokenIconIds((m) => ({ ...m, [inst.id]: true }))
+                            }
+                            className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                            loading="lazy"
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/35" />
+                        </>
+                      ) : (
+                        <>
+                          {/* Subtle voxel grid overlay */}
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-0 opacity-[0.09] transition-opacity duration-200 group-hover:opacity-[0.14]"
+                            style={{
+                              backgroundImage:
+                                'linear-gradient(rgba(255,255,255,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.5) 1px, transparent 1px)',
+                              backgroundSize: '20px 20px',
+                            }}
+                          />
+                          <div
+                            aria-hidden="true"
+                            className="absolute inset-0 transition-transform duration-300 group-hover:scale-105"
+                            style={{
+                              background: `radial-gradient(circle at 50% 38%, ${visual.glow} 0%, transparent 68%)`,
+                            }}
+                          />
+                          <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20" />
+                        </>
+                      )}
 
                       {/* Minimal top-left loader pill */}
                       <span
@@ -1190,19 +1210,23 @@ export const InstancesPage: React.FC = () => {
                         {inst.loader}
                       </span>
 
-                      {/* Center Version Typography */}
-                      <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 flex flex-col items-center text-center pointer-events-none">
-                        <span className="font-mono-tech text-[10px] font-bold tracking-[0.2em] text-white/75 drop-shadow">
-                          {visual.era}
-                        </span>
-                        <span className="font-display text-2xl sm:text-[26px] font-extrabold tracking-tight text-white drop-shadow-lg leading-none mt-1">
-                          {inst.mc_version}
-                        </span>
-                      </div>
+                      {/* Center Version Typography (only when no modpack artwork) */}
+                      {!iconSrc && (
+                        <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 flex flex-col items-center text-center pointer-events-none">
+                          <span className="font-mono-tech text-[10px] font-bold tracking-[0.2em] text-white/75 drop-shadow">
+                            {visual.era}
+                          </span>
+                          <span className="font-display text-2xl sm:text-[26px] font-extrabold tracking-tight text-white drop-shadow-lg leading-none mt-1">
+                            {inst.mc_version}
+                          </span>
+                        </div>
+                      )}
 
-                      {/* Subtle bottom RAM label */}
-                      <span className="absolute bottom-2.5 left-2.5 font-mono-tech text-[10px] font-semibold text-white/80">
-                        {(inst.ram_mb / 1024).toFixed(1)} GB
+                      {/* Subtle bottom metadata label */}
+                      <span className="absolute bottom-2.5 left-2.5 font-mono-tech text-[10px] font-semibold text-white/85 drop-shadow">
+                        {iconSrc
+                          ? `${inst.mc_version} • ${(inst.ram_mb / 1024).toFixed(1)} GB`
+                          : `${(inst.ram_mb / 1024).toFixed(1)} GB`}
                       </span>
                     </button>
 
@@ -1315,6 +1339,10 @@ export const InstancesPage: React.FC = () => {
           {selectedInstance ? (() => {
             const selVisual = getPosterVisual(selectedInstance.mc_version, selectedInstance.loader);
             const isRunningSelected = runningPid !== null;
+            const selIconSrc =
+              selectedInstance.icon && !brokenIconIds[selectedInstance.id]
+                ? tauriClient.resolveMediaSrc(selectedInstance.icon)
+                : null;
             return (
             <>
               {/* Cover Banner Header */}
@@ -1322,13 +1350,25 @@ export const InstancesPage: React.FC = () => {
                 className="relative h-[116px] shrink-0 overflow-hidden flex flex-col justify-between p-4"
                 style={{ background: selVisual.gradient }}
               >
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute inset-0"
-                  style={{
-                    background: `radial-gradient(circle at 80% 20%, ${selVisual.glow} 0%, transparent 65%)`,
-                  }}
-                />
+                {selIconSrc ? (
+                  <img
+                    src={selIconSrc}
+                    alt=""
+                    aria-hidden="true"
+                    onError={() =>
+                      setBrokenIconIds((m) => ({ ...m, [selectedInstance.id]: true }))
+                    }
+                    className="pointer-events-none absolute inset-0 h-full w-full object-cover opacity-55 blur-[2px] scale-105"
+                  />
+                ) : (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0"
+                    style={{
+                      background: `radial-gradient(circle at 80% 20%, ${selVisual.glow} 0%, transparent 65%)`,
+                    }}
+                  />
+                )}
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/82 via-black/35 to-black/15"
@@ -1431,18 +1471,27 @@ export const InstancesPage: React.FC = () => {
                 </div>
 
                 {/* Bottom-left Title & Inline Metadata */}
-                <div className="relative z-10 min-w-0">
-                  <h2 className="font-display text-lg font-extrabold text-white truncate drop-shadow leading-tight">
-                    {selectedInstance.name}
-                  </h2>
-                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-white/80 mt-0.5">
-                    <span>MC {selectedInstance.mc_version}</span>
-                    <span>•</span>
-                    <span>{selectedInstance.loader}</span>
-                    <span>•</span>
-                    <span>{(selectedInstance.ram_mb / 1024).toFixed(1)} GB</span>
-                    <span>•</span>
-                    <span>{formatPlayTime(selectedInstance.play_time_seconds)}</span>
+                <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+                  {selIconSrc && (
+                    <img
+                      src={selIconSrc}
+                      alt={selectedInstance.name}
+                      className="h-9 w-9 rounded-lg object-cover shrink-0 shadow-lg ring-1 ring-white/20"
+                    />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <h2 className="font-display text-lg font-extrabold text-white truncate drop-shadow leading-tight">
+                      {selectedInstance.name}
+                    </h2>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium text-white/80 mt-0.5">
+                      <span>MC {selectedInstance.mc_version}</span>
+                      <span>•</span>
+                      <span>{selectedInstance.loader}</span>
+                      <span>•</span>
+                      <span>{(selectedInstance.ram_mb / 1024).toFixed(1)} GB</span>
+                      <span>•</span>
+                      <span>{formatPlayTime(selectedInstance.play_time_seconds)}</span>
+                    </div>
                   </div>
                 </div>
               </div>

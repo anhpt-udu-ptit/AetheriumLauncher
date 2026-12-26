@@ -873,9 +873,11 @@ pub async fn get_curseforge_project_details(
         .into_iter()
         .enumerate()
         .filter_map(|(idx, s)| {
-            let url = s.url.or(s.thumbnail_url)?;
+            let url = s.thumbnail_url.clone().or_else(|| s.url.clone())?;
+            let raw_url = s.url.or(s.thumbnail_url);
             Some(ProjectGalleryImage {
                 url,
+                raw_url,
                 title: s.title,
                 description: s.description,
                 featured: idx == 0,

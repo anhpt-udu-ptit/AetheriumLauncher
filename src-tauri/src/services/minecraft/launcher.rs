@@ -1136,7 +1136,6 @@ pub async fn prepare_and_launch_instance(
     };
     let user_type = match account.account_type {
         AccountType::Microsoft => "msa".to_string(),
-        _ => "mojang".to_string(),
     };
 
     let mut vars: HashMap<&str, String> = HashMap::new();

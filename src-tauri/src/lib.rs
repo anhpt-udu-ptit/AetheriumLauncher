@@ -453,10 +453,9 @@ async fn apply_mojang_skin(
             .decode(pure_b64.trim())
             .map_err(|e| AppError::from(format!("Invalid skin base64: {}", e)))?;
         crate::services::auth::microsoft::upload_microsoft_skin(&token, &bytes, &variant).await?;
-        let data_url = crate::services::auth::save_custom_skin_base64(
+        crate::services::auth::save_custom_skin_base64(
             &data_root, &acc.uuid, &raw_b64, false,
-        )?;
-        data_url
+        )?
     } else if let Some(url) = skin_url.filter(|s| !s.trim().is_empty()) {
         let bytes =
             crate::services::auth::microsoft::apply_microsoft_skin_url(&token, &url, &variant)
@@ -1156,6 +1155,17 @@ async fn launch_instance(
         }
         {
             let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+            let acct_key = services::player_stats::normalize_account_activity_key(
+                Some(&account.uuid),
+                Some(&account.username),
+            );
+            {
+                let mut activity_map = state.account_activity.lock().unwrap();
+                let entry = activity_map.entry(acct_key).or_default();
+                *entry.daily_sessions.entry(today.clone()).or_insert(0) += 1;
+                entry.daily_seconds.entry(today.clone()).or_insert(0);
+                entry.total_sessions = entry.total_sessions.saturating_add(1);
+            }
             let mut settings = state.settings.lock().unwrap();
             if !settings.play_dates.contains(&today) {
                 settings.play_dates.push(today);
@@ -1320,16 +1330,6 @@ async fn list_curseforge_categories(
     .await
 }
 
-fn parse_loader_str_for_modpack(raw: Option<&str>) -> ModLoaderType {
-    match raw.map(str::trim).unwrap_or("").to_ascii_lowercase().as_str() {
-        "neoforge" => ModLoaderType::NeoForge,
-        "forge" => ModLoaderType::Forge,
-        "quilt" => ModLoaderType::Quilt,
-        "vanilla" => ModLoaderType::Vanilla,
-        _ => ModLoaderType::Fabric,
-    }
-}
-
 #[tauri::command]
 async fn get_content_project_details(
     state: State<'_, AppState>,
@@ -1412,6 +1412,9 @@ async fn install_content_item(
         };
 
         if item.project_type.eq_ignore_ascii_case("modpack") {
+            if item.icon_url.as_ref().is_some_and(|u| !u.trim().is_empty()) {
+                instance.icon = item.icon_url.clone();
+            }
             {
                 let mut instances = state.instances.lock().unwrap();
                 if let Some(existing) = instances.iter_mut().find(|i| i.id == instance_id) {
@@ -1473,6 +1476,10 @@ async fn install_modpack_as_instance(
                     concurrency,
                 )
                 .await?;
+            }
+
+            if item.icon_url.as_ref().is_some_and(|u| !u.trim().is_empty()) {
+                instance.icon = item.icon_url.clone();
             }
 
             {
@@ -1999,6 +2006,7 @@ async fn record_instance_playtime(
     state: State<'_, AppState>,
     instance_id: String,
     elapsed_seconds: u64,
+    account_uuid: Option<String>,
 ) -> AppResult<u64> {
     let total = {
         let mut instances = state.instances.lock().unwrap();
@@ -2009,6 +2017,27 @@ async fn record_instance_playtime(
         target.play_time_seconds = target.play_time_seconds.saturating_add(elapsed_seconds);
         target.play_time_seconds
     };
+
+    if elapsed_seconds > 0 {
+        let active_acc = state.get_active_account();
+        let acct_key = if let Some(u) = account_uuid.as_deref().filter(|s| !s.trim().is_empty()) {
+            services::player_stats::normalize_account_activity_key(Some(u), None)
+        } else {
+            services::player_stats::normalize_account_activity_key(
+                active_acc.as_ref().map(|a| a.uuid.as_str()),
+                active_acc.as_ref().map(|a| a.username.as_str()),
+            )
+        };
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        let mut activity_map = state.account_activity.lock().unwrap();
+        let entry = activity_map.entry(acct_key).or_default();
+        *entry.daily_seconds.entry(today).or_insert(0) += elapsed_seconds;
+        entry.total_play_time_seconds = entry
+            .total_play_time_seconds
+            .saturating_add(elapsed_seconds);
+        *entry.instance_play_seconds.entry(instance_id).or_insert(0) += elapsed_seconds;
+    }
+
     state.save_all()?;
     Ok(total)
 }
@@ -2576,20 +2605,37 @@ async fn clear_hero_background(state: State<'_, AppState>) -> AppResult<Launcher
 #[tauri::command]
 async fn get_player_activity(
     state: State<'_, AppState>,
+    account_uuid: Option<String>,
 ) -> AppResult<services::player_stats::PlayActivitySummary> {
-    let (play_dates, total_sessions) = {
-        let s = state.settings.lock().unwrap();
-        (s.play_dates.clone(), s.total_sessions)
+    let active_acc = state.get_active_account();
+    let acct_key = if let Some(u) = account_uuid.as_deref().filter(|s| !s.trim().is_empty()) {
+        services::player_stats::normalize_account_activity_key(Some(u), None)
+    } else {
+        services::player_stats::normalize_account_activity_key(
+            active_acc.as_ref().map(|a| a.uuid.as_str()),
+            active_acc.as_ref().map(|a| a.username.as_str()),
+        )
     };
-    let total_play_time_seconds: u64 = {
-        let instances = state.instances.lock().unwrap();
-        instances.iter().map(|i| i.play_time_seconds).sum()
-    };
+    let activity = state
+        .account_activity
+        .lock()
+        .unwrap()
+        .get(&acct_key)
+        .cloned()
+        .unwrap_or_default();
+    let account_count = state.accounts.lock().unwrap().len();
+    let fallback_total_play_time_seconds: u64 =
+        if account_count <= 1 && activity.total_play_time_seconds == 0 {
+            let instances = state.instances.lock().unwrap();
+            instances.iter().map(|i| i.play_time_seconds).sum()
+        } else {
+            0
+        };
     let today = chrono::Local::now().date_naive();
-    Ok(services::player_stats::compute_play_activity(
-        &play_dates,
-        total_sessions,
-        total_play_time_seconds,
+    Ok(services::player_stats::compute_account_activity(
+        &activity,
+        Some(acct_key),
+        fallback_total_play_time_seconds,
         today,
     ))
 }

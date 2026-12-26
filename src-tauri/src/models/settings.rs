@@ -15,6 +15,14 @@ fn default_update_repo() -> String {
     "anhpt-udu-ptit/AetheriumLauncher".to_string()
 }
 
+fn default_seasonal_effect() -> String {
+    "auto".to_string()
+}
+
+fn default_seasonal_intensity() -> String {
+    "balanced".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LauncherSettings {
     pub data_root: String,
@@ -53,6 +61,10 @@ pub struct LauncherSettings {
     pub total_sessions: u32,
     #[serde(default)]
     pub hypixel_api_key: Option<String>,
+    #[serde(default = "default_seasonal_effect")]
+    pub seasonal_effect: String,
+    #[serde(default = "default_seasonal_intensity")]
+    pub seasonal_intensity: String,
 }
 
 impl Default for LauncherSettings {
@@ -85,6 +97,8 @@ impl Default for LauncherSettings {
             play_dates: Vec::new(),
             total_sessions: 0,
             hypixel_api_key: None,
+            seasonal_effect: default_seasonal_effect(),
+            seasonal_intensity: default_seasonal_intensity(),
         }
     }
 }

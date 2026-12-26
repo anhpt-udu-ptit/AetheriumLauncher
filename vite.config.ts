@@ -22,6 +22,8 @@ export default defineConfig(async () => ({
     },
   },
   build: {
+    target: "es2022",
+    cssMinify: true,
     rollupOptions: {
       output: {
         manualChunks: {

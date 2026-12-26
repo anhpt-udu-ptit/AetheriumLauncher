@@ -23,14 +23,3 @@
     box-sizing: border-box;
   }
 }
-
-.ui-wallpaper-layer {
-  position: fixed;
-  inset: 0;
-  pointer-events: none;
-  background-image: var(--ui-wallpaper-url);
-  background-size: cover;
-  background-position: center;
-  opacity: var(--ui-wallpaper-opacity);
-  z-index: 0;
-}

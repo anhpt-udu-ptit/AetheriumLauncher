@@ -5,7 +5,7 @@ export default {
     extend: {
       fontFamily: {
         display: ["var(--ui-font-display)", "Space Grotesk", "sans-serif"],
-        body: ["var(--ui-font-body)", "Plus Jakarta Sans", "Inter", "sans-serif"],
+        body: ["var(--ui-font-body)", "Be Vietnam Pro", "Segoe UI", "sans-serif"],
         mono: ["var(--ui-font-mono)", "JetBrains Mono", "monospace"],
       },
     },

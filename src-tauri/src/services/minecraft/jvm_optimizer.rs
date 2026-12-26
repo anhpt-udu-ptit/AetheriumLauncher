@@ -12,7 +12,7 @@ pub struct JvmFlagValidationResult {
 /// Build safe minimal flags used when Safe Fallback Mode is triggered after a JVM/early crash.
 pub fn build_safe_fallback_flags(ram_mb: u32) -> Vec<String> {
     let safe_ram = ram_mb.clamp(1024, 4096);
-    let xms = safe_ram.min(1024).max(512);
+    let xms = safe_ram.clamp(512, 1024);
     vec![
         format!("-Xms{}M", xms),
         format!("-Xmx{}M", safe_ram),
@@ -109,7 +109,7 @@ pub fn validate_and_merge_jvm_flags(
             }
         }
         JvmPreset::Standard => {
-            let xms = ram.min(1024).max(512);
+            let xms = ram.clamp(512, 1024);
             base_flags.push(format!("-Xms{}M", xms));
             base_flags.push(format!("-Xmx{}M", ram));
             base_flags.push("-XX:+UseG1GC".to_string());
@@ -118,7 +118,7 @@ pub fn validate_and_merge_jvm_flags(
             let has_xms = custom_args.iter().any(|arg| arg.trim().starts_with("-Xms"));
             let has_xmx = custom_args.iter().any(|arg| arg.trim().starts_with("-Xmx"));
             if !has_xms {
-                base_flags.push(format!("-Xms{}M", ram.min(1024).max(512)));
+                base_flags.push(format!("-Xms{}M", ram.clamp(512, 1024)));
             }
             if !has_xmx {
                 base_flags.push(format!("-Xmx{}M", ram));
@@ -167,7 +167,7 @@ pub fn validate_and_merge_jvm_flags(
     // 3. Filter incompatible custom flags per Java version and append.
     let mut seen_gc_in_custom: Option<String> = None;
     for flag in cleaned_custom {
-        if flag == "-XX:+ZGenerational" && (java_major < 21 || java_major >= 24) {
+        if flag == "-XX:+ZGenerational" && !(21..24).contains(&java_major) {
             conflicts_resolved.push(format!(
                 "Stripped incompatible flag '{}' on Java {}.",
                 flag, java_major
