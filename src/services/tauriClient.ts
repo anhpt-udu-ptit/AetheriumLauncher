@@ -43,6 +43,11 @@ import type {
   TranslateProgressPayload,
   TranslateInstanceResult,
   NewsArticleItem,
+  MojangCosmeticsProfile,
+  MojangSkinLookupResult,
+  SavedSkinOutfit,
+  GlobalServerItem,
+  GlobalServerSearchResponse,
 } from '../types';
 
 const MOCK_STORAGE_KEY = 'aethercraft_mock_state_v1';
@@ -2446,6 +2451,268 @@ export async function getMinecraftNews(limit = 6): Promise<NewsArticleItem[]> {
   return [];
 }
 
+export async function getMojangCosmetics(
+  accountId: string,
+): Promise<MojangCosmeticsProfile> {
+  if (isTauriRuntime()) {
+    return invoke<MojangCosmeticsProfile>('get_mojang_cosmetics', { accountId });
+  }
+  const acc = loadMockState().accounts.find((a) => a.id === accountId);
+  return {
+    skin_url: acc?.skin_url ?? null,
+    skin_variant: acc?.skin_variant ?? 'Classic',
+    capes: [],
+    active_cape_id: null,
+  };
+}
+
+export async function lookupMojangSkin(
+  username: string,
+): Promise<MojangSkinLookupResult> {
+  if (isTauriRuntime()) {
+    return invoke<MojangSkinLookupResult>('lookup_mojang_skin', { username });
+  }
+  const clean = username.trim() || 'Notch';
+  return {
+    username: clean,
+    uuid: '069a79f4-44e9-4726-a5be-fca90e38aaf5',
+    skin_url: `https://minotar.net/skin/${encodeURIComponent(clean)}`,
+    variant: 'Classic',
+  };
+}
+
+export async function applyMojangSkin(
+  accountId: string,
+  variant: SkinVariant,
+  pngBase64?: string | null,
+  skinUrl?: string | null,
+): Promise<AccountProfile> {
+  if (isTauriRuntime()) {
+    return invoke<AccountProfile>('apply_mojang_skin', {
+      accountId,
+      variant,
+      pngBase64: pngBase64 ?? null,
+      skinUrl: skinUrl ?? null,
+    });
+  }
+  const state = loadMockState();
+  const target = state.accounts.find((a) => a.id === accountId);
+  if (!target) {
+    throw new Error('Account not found');
+  }
+  if (pngBase64 && pngBase64.trim()) {
+    target.skin_url = pngBase64.startsWith('data:')
+      ? pngBase64
+      : `data:image/png;base64,${pngBase64}`;
+  } else if (skinUrl && skinUrl.trim()) {
+    target.skin_url = skinUrl.trim();
+  }
+  target.skin_variant = variant;
+  saveMockState(state);
+  return { ...target };
+}
+
+export async function resetMojangSkin(accountId: string): Promise<AccountProfile> {
+  if (isTauriRuntime()) {
+    return invoke<AccountProfile>('reset_mojang_skin', { accountId });
+  }
+  const state = loadMockState();
+  const target = state.accounts.find((a) => a.id === accountId);
+  if (!target) {
+    throw new Error('Account not found');
+  }
+  target.skin_url = null;
+  target.skin_variant = 'Classic';
+  saveMockState(state);
+  return { ...target };
+}
+
+export async function setMojangCape(
+  accountId: string,
+  capeId?: string | null,
+  capeUrl?: string | null,
+): Promise<AccountProfile> {
+  if (isTauriRuntime()) {
+    return invoke<AccountProfile>('set_mojang_cape', {
+      accountId,
+      capeId: capeId ?? null,
+      capeUrl: capeUrl ?? null,
+    });
+  }
+  const state = loadMockState();
+  const target = state.accounts.find((a) => a.id === accountId);
+  if (!target) {
+    throw new Error('Account not found');
+  }
+  target.cape_url = capeId ? (capeUrl ?? null) : null;
+  saveMockState(state);
+  return { ...target };
+}
+
+const MOCK_OUTFITS_KEY = 'aetherium_mock_outfits_v1';
+
+export async function listSkinOutfits(): Promise<SavedSkinOutfit[]> {
+  if (isTauriRuntime()) {
+    return invoke<SavedSkinOutfit[]>('list_skin_outfits');
+  }
+  try {
+    const raw = localStorage.getItem(MOCK_OUTFITS_KEY);
+    return raw ? (JSON.parse(raw) as SavedSkinOutfit[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function saveSkinOutfit(
+  outfit: SavedSkinOutfit,
+): Promise<SavedSkinOutfit[]> {
+  if (isTauriRuntime()) {
+    return invoke<SavedSkinOutfit[]>('save_skin_outfit', { outfit });
+  }
+  const current = await listSkinOutfits();
+  const next = [outfit, ...current.filter((o) => o.id !== outfit.id)];
+  try {
+    localStorage.setItem(MOCK_OUTFITS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
+
+export async function deleteSkinOutfit(
+  outfitId: string,
+): Promise<SavedSkinOutfit[]> {
+  if (isTauriRuntime()) {
+    return invoke<SavedSkinOutfit[]>('delete_skin_outfit', { outfitId });
+  }
+  const current = await listSkinOutfits();
+  const next = current.filter((o) => o.id !== outfitId);
+  try {
+    localStorage.setItem(MOCK_OUTFITS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+  return next;
+}
+
+let browserServerCatalogCache: GlobalServerItem[] | null = null;
+
+export async function searchGlobalServers(params?: {
+  query?: string;
+  region?: string;
+  gamemode?: string;
+  sort?: 'popular' | 'players' | 'name';
+  page?: number;
+  pageSize?: number;
+}): Promise<GlobalServerSearchResponse> {
+  const query = params?.query ?? '';
+  const region = params?.region ?? 'ALL';
+  const gamemode = params?.gamemode ?? 'ALL';
+  const sort = params?.sort ?? 'popular';
+  const page = params?.page ?? 0;
+  const pageSize = params?.pageSize ?? 24;
+
+  if (isTauriRuntime()) {
+    return invoke<GlobalServerSearchResponse>('search_global_servers', {
+      query,
+      region,
+      gamemode,
+      sort,
+      page,
+      pageSize,
+    });
+  }
+
+  // Browser preview fallback: directly load ServerMappings JSON (CORS-enabled CDN)
+  if (!browserServerCatalogCache) {
+    try {
+      const resp = await fetch('https://servermappings.lunarclientcdn.com/servers.json');
+      if (resp.ok) {
+        const arr = (await resp.json()) as Array<Record<string, unknown>>;
+        browserServerCatalogCache = arr
+          .filter((it) => !it.inactive && (it.primaryAddress || Array.isArray(it.addresses)))
+          .map((it) => {
+            const imgs = (it.images as Record<string, string> | undefined) ?? {};
+            const locs = (it.localizedDescriptions as Record<string, string> | undefined) ?? {};
+            const addrs = Array.isArray(it.addresses) ? (it.addresses as string[]) : [];
+            const regions = Array.isArray(it.regions)
+              ? (it.regions as string[]).map((r) => String(r).toUpperCase())
+              : [];
+            return {
+              id: String(it.id ?? ''),
+              name: String(it.name ?? it.id ?? ''),
+              address: String(it.primaryAddress ?? addrs[0] ?? ''),
+              description: String(it.description ?? ''),
+              description_vi: locs['vi-VN'] ?? locs['vi'] ?? null,
+              logo_url: imgs['logo-128'] ?? imgs['logo-256'] ?? imgs['logo'] ?? null,
+              background_url: imgs['background-720'] ?? imgs['background-480'] ?? imgs['background'] ?? null,
+              primary_color: typeof it.primaryColor === 'string' ? it.primaryColor : null,
+              secondary_color: typeof it.secondaryColor === 'string' ? it.secondaryColor : null,
+              region: String(it.primaryRegion ?? regions[0] ?? 'GLOBAL').toUpperCase(),
+              regions,
+              gamemodes: Array.isArray(it.gameTypes) ? (it.gameTypes as string[]) : [],
+              versions: Array.isArray(it.minecraftVersions) ? (it.minecraftVersions as string[]) : [],
+              crossplay: Boolean(it.crossplay),
+              players_online: null,
+              players_max: null,
+              source: 'servermappings',
+            } satisfies GlobalServerItem;
+          })
+          .filter((s) => Boolean(s.address));
+      }
+    } catch {
+      browserServerCatalogCache = [];
+    }
+  }
+
+  const all = browserServerCatalogCache ?? [];
+  const q = query.trim().toLowerCase();
+  const reg = region.trim().toUpperCase();
+  const gm = gamemode.trim().toLowerCase();
+
+  const regionSet = new Set<string>();
+  const gmCounts = new Map<string, number>();
+  for (const s of all) {
+    if (s.region && s.region !== 'GLOBAL') regionSet.add(s.region);
+    for (const r of s.regions) if (r && r !== 'GLOBAL') regionSet.add(r);
+    for (const g of s.gamemodes) gmCounts.set(g, (gmCounts.get(g) ?? 0) + 1);
+  }
+
+  const filtered = all
+    .filter((s) => {
+      if (reg && reg !== 'ALL' && s.region !== reg && !s.regions.includes(reg)) return false;
+      if (gm && gm !== 'all' && !s.gamemodes.some((g) => g.toLowerCase() === gm)) return false;
+      if (q) {
+        const hit =
+          s.name.toLowerCase().includes(q) ||
+          s.address.toLowerCase().includes(q) ||
+          s.description.toLowerCase().includes(q) ||
+          (s.description_vi?.toLowerCase().includes(q) ?? false) ||
+          s.gamemodes.some((g) => g.toLowerCase().includes(q));
+        if (!hit) return false;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (sort === 'name') return a.name.localeCompare(b.name);
+      const sa = (a.background_url ? 10000 : 0) + (a.logo_url ? 2000 : 0) + (a.players_online ?? 0);
+      const sb = (b.background_url ? 10000 : 0) + (b.logo_url ? 2000 : 0) + (b.players_online ?? 0);
+      return sb - sa || a.name.localeCompare(b.name);
+    });
+
+  return {
+    total: filtered.length,
+    page,
+    page_size: pageSize,
+    available_regions: Array.from(regionSet).sort(),
+    available_gamemodes: Array.from(gmCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 24)
+      .map(([k]) => k),
+    servers: filtered.slice(page * pageSize, (page + 1) * pageSize),
+  };
+}
+
 export const tauriClient = {
   isTauriRuntime,
   getSettings,
@@ -2534,4 +2801,13 @@ export const tauriClient = {
   clearTranslationCache,
   listenTranslateProgress,
   getMinecraftNews,
+  getMojangCosmetics,
+  lookupMojangSkin,
+  applyMojangSkin,
+  resetMojangSkin,
+  setMojangCape,
+  listSkinOutfits,
+  saveSkinOutfit,
+  deleteSkinOutfit,
+  searchGlobalServers,
 };

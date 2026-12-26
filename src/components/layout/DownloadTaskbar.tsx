@@ -26,7 +26,12 @@ export const DownloadTaskbar: React.FC = () => {
   const activeTask =
     downloads.find(
       (d) => d.status === 'downloading' || d.status === 'verifying',
-    ) ?? downloads[0] ?? null;
+    ) ?? null;
+
+  // Render nothing when idle — zero wasted screen space
+  if (!activeTask && !isLaunching && !latestCrash) {
+    return null;
+  }
 
   const progressPct = activeTask
     ? activeTask.total_bytes > 0
@@ -47,106 +52,88 @@ export const DownloadTaskbar: React.FC = () => {
     : 0;
 
   return (
-    <footer
-      className="relative z-10 flex h-10 shrink-0 items-center justify-between gap-4 px-5 text-xs"
+    <div
+      className="fixed bottom-4 right-4 z-40 flex items-center gap-3 rounded-xl px-4 py-2.5 text-xs shadow-2xl max-w-[440px]"
       style={{
         background: 'var(--ui-bg-surface)',
-        backdropFilter: 'var(--ui-backdrop-blur)',
-        WebkitBackdropFilter: 'var(--ui-backdrop-blur)',
-        borderTop: 'var(--ui-border-width) solid var(--ui-border-color)',
+        border: '1px solid var(--ui-border-strong)',
         color: 'var(--ui-text-secondary)',
       }}
     >
-      {/* Left: Task Status */}
-      <div className="flex items-center gap-3 min-w-0 flex-1">
-        {activeTask ? (
-          <>
-            {activeTask.status === 'completed' ? (
-              <CheckCircle2
-                className="h-3.5 w-3.5 shrink-0"
-                style={{ color: 'var(--ui-success)' }}
-              />
-            ) : (
-              <DownloadCloud
-                className="h-3.5 w-3.5 shrink-0 animate-bounce"
-                style={{ color: 'var(--ui-accent)' }}
-              />
-            )}
-            <span
-              className="font-medium truncate max-w-[240px]"
-              style={{ color: 'var(--ui-text-primary)' }}
-            >
-              {activeTask.title}
-            </span>
+      {activeTask ? (
+        <>
+          {activeTask.status === 'completed' ? (
+            <CheckCircle2
+              className="h-4 w-4 shrink-0"
+              style={{ color: 'var(--ui-success)' }}
+            />
+          ) : (
+            <DownloadCloud
+              className="h-4 w-4 shrink-0 animate-pulse"
+              style={{ color: 'var(--ui-play-to)' }}
+            />
+          )}
+          <div className="flex flex-col gap-1 min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-2">
+              <span
+                className="font-semibold truncate"
+                style={{ color: 'var(--ui-text-primary)' }}
+              >
+                {activeTask.title}
+              </span>
+              <span className="font-mono-tech text-[10px] shrink-0">
+                {progressPct}%
+                {activeTask.speed_bps > 0
+                  ? ` • ${formatSpeed(activeTask.speed_bps)}`
+                  : ''}
+              </span>
+            </div>
             <div
-              className="hidden sm:block w-36 h-1.5 overflow-hidden shrink-0"
-              style={{
-                background: 'var(--ui-bg-elevated)',
-                borderRadius: 'var(--ui-radius-pill)',
-                border: '1px solid var(--ui-border-color)',
-              }}
+              className="h-1.5 w-full overflow-hidden rounded-full"
+              style={{ background: 'var(--ui-bg-hover)' }}
             >
               <div
-                className="h-full transition-all duration-300"
+                className="h-full rounded-full transition-all duration-300"
                 style={{
                   width: `${progressPct}%`,
                   background:
                     activeTask.status === 'error'
                       ? 'var(--ui-danger)'
-                      : 'var(--ui-accent)',
+                      : 'var(--ui-play-to)',
                 }}
               />
             </div>
-            <span className="font-mono-tech text-[11px] shrink-0">
-              {activeTask.completed_files}/{activeTask.total_files} •{' '}
-              {progressPct}%
-              {activeTask.speed_bps > 0
-                ? ` • ${formatSpeed(activeTask.speed_bps)}`
-                : ''}
-            </span>
-          </>
-        ) : (
-          <div className="flex items-center gap-2">
-            <Activity
-              className="h-3.5 w-3.5 shrink-0"
-              style={{
-                color: isLaunching
-                  ? 'var(--ui-accent)'
-                  : 'var(--ui-success)',
-              }}
-            />
-            <span className="font-mono-tech text-[11px]">
-              {isLaunching
-                ? translate(language, 'dashboard.launching')
-                : translate(language, 'taskbar.idle')}
-            </span>
           </div>
-        )}
-      </div>
-
-      {/* Right: Crash Indicator & Console Link */}
-      <div className="flex items-center gap-3 shrink-0">
-        {latestCrash && (
-          <button
-            type="button"
-            onClick={() => setActiveTab('console')}
-            className="inline-flex items-center gap-1.5 font-mono-tech text-[11px] font-semibold hover:underline"
-            style={{ color: 'var(--ui-danger)' }}
+        </>
+      ) : isLaunching ? (
+        <div className="flex items-center gap-2">
+          <Activity
+            className="h-4 w-4 shrink-0 animate-pulse"
+            style={{ color: 'var(--ui-play-to)' }}
+          />
+          <span
+            className="font-semibold"
+            style={{ color: 'var(--ui-text-primary)' }}
           >
-            <AlertTriangle className="h-3.5 w-3.5" />
-            <span>{latestCrash.category}</span>
-          </button>
-        )}
+            {translate(language, 'dashboard.launching')}
+          </span>
+        </div>
+      ) : latestCrash ? (
         <button
           type="button"
           onClick={() => setActiveTab('console')}
-          className="inline-flex items-center gap-1.5 font-mono-tech text-[11px] hover:underline"
-          style={{ color: 'var(--ui-text-primary)' }}
+          className="flex items-center gap-2 font-semibold hover:underline"
+          style={{ color: 'var(--ui-danger)' }}
         >
-          <Terminal className="h-3.5 w-3.5" />
-          <span>{translate(language, 'taskbar.logsLink')}</span>
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span className="truncate">
+            {language === 'vi'
+              ? `Phát hiện Crash: ${latestCrash.category}`
+              : `Crash Detected: ${latestCrash.category}`}
+          </span>
+          <Terminal className="h-3.5 w-3.5 shrink-0 ml-1" />
         </button>
-      </div>
-    </footer>
+      ) : null}
+    </div>
   );
 };

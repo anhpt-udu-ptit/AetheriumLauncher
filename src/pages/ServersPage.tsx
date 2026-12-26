@@ -1,33 +1,36 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
-  Filter,
   Globe,
-  Layers,
+  Info,
+  Loader2,
   Play,
   Plus,
   RefreshCw,
+  Search,
   Server,
-  Shield,
-  ShieldOff,
   Trash2,
   Users,
   Wifi,
-  WifiOff,
+  X,
 } from 'lucide-react';
 import { tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
-import type { ServerDirectoryEntry, ServerEntry } from '../types';
+import type {
+  GlobalServerItem,
+  ServerDirectoryEntry,
+  ServerEntry,
+} from '../types';
 import {
-  QuestSearchInput,
   TactileButton,
-  UiverseBadge,
-  UiverseCard,
   UiverseSelect,
 } from '../components/common/UiverseComponents';
 import { MinecraftText, stripMinecraftCodes } from '../components/common/MinecraftText';
 
+// Kept exported for InstancesPage.tsx compatibility
 export const CURATED_SERVERS: ServerDirectoryEntry[] = [
   {
     id: 'hypixel',
@@ -37,7 +40,7 @@ export const CURATED_SERVERS: ServerDirectoryEntry[] = [
     descriptionEn: 'World largest Minigames, BedWars, and SkyBlock network.',
     authMode: 'premium',
     gamemodes: ['BedWars', 'Skyblock', 'PvP'],
-    versions: ['1.8.9', '1.20.4', '1.21.1', '1.21.4'],
+    versions: ['1.8.9', '1.20.4', '1.21.4'],
     region: 'Global',
     featured: true,
   },
@@ -49,7 +52,7 @@ export const CURATED_SERVERS: ServerDirectoryEntry[] = [
     descriptionEn: 'Vietnamese Minecraft community: Survival, SkyBlock, BedWars.',
     authMode: 'cracked',
     gamemodes: ['SMP', 'Skyblock', 'BedWars'],
-    versions: ['1.16.5', '1.20.4', '1.21.1', '1.21.4'],
+    versions: ['1.16.5', '1.20.4', '1.21.4'],
     region: 'VN',
     featured: true,
   },
@@ -57,11 +60,11 @@ export const CURATED_SERVERS: ServerDirectoryEntry[] = [
     id: 'pikanetwork',
     name: 'PikaNetwork',
     address: 'play.pika-network.net',
-    descriptionVi: 'Hỗ trợ cả Offline & Online: BedWars, SkyBlock, Practice PvP.',
-    descriptionEn: 'Cracked & Premium friendly: BedWars, SkyBlock, Practice PvP.',
+    descriptionVi: 'BedWars, SkyBlock, Practice PvP.',
+    descriptionEn: 'BedWars, SkyBlock, Practice PvP.',
     authMode: 'cracked',
     gamemodes: ['BedWars', 'Skyblock', 'PvP'],
-    versions: ['1.8.9', '1.16.5', '1.20.4', '1.21.1', '1.21.4'],
+    versions: ['1.8.9', '1.20.4', '1.21.4'],
     region: 'Global',
     featured: true,
   },
@@ -69,11 +72,11 @@ export const CURATED_SERVERS: ServerDirectoryEntry[] = [
     id: 'heomc',
     name: 'HeoMC Vietnam',
     address: 'heomc.net',
-    descriptionVi: 'Máy chủ Việt Nam đa chế độ BoxPvP, SkyBlock, Sinh tồn hỗ trợ đa phiên bản.',
-    descriptionEn: 'Vietnamese multi-version BoxPvP, SkyBlock & Survival server.',
+    descriptionVi: 'BoxPvP, SkyBlock, Sinh tồn.',
+    descriptionEn: 'BoxPvP, SkyBlock & Survival.',
     authMode: 'cracked',
     gamemodes: ['PvP', 'Skyblock', 'SMP'],
-    versions: ['1.8.9', '1.16.5', '1.20.4', '1.21.1', '1.21.4'],
+    versions: ['1.8.9', '1.20.4', '1.21.4'],
     region: 'VN',
     featured: true,
   },
@@ -81,870 +84,825 @@ export const CURATED_SERVERS: ServerDirectoryEntry[] = [
     id: 'luckyvn',
     name: 'LuckyVN',
     address: 'luckyvn.com',
-    descriptionVi: 'Máy chủ Việt Nam ping thấp: BedWars, Skyblock, SMP.',
-    descriptionEn: 'Low-latency Vietnam server: BedWars, Skyblock, SMP.',
+    descriptionVi: 'BedWars, Skyblock, SMP.',
+    descriptionEn: 'BedWars, Skyblock, SMP.',
     authMode: 'cracked',
     gamemodes: ['BedWars', 'Skyblock', 'SMP'],
-    versions: ['1.8.9', '1.16.5', '1.20.4', '1.21.1', '1.21.4'],
+    versions: ['1.8.9', '1.20.4', '1.21.4'],
     region: 'VN',
     featured: true,
   },
-  {
-    id: 'minevn',
-    name: 'MineVN Network',
-    address: 'play.minevn.net',
-    descriptionVi: 'Máy chủ Việt Nam lâu đời: RPG, SkyBlock, Towny & Sinh tồn.',
-    descriptionEn: 'Long-running Vietnam server: RPG, SkyBlock & Survival.',
-    authMode: 'cracked',
-    gamemodes: ['SMP', 'RPG', 'Skyblock'],
-    versions: ['1.16.5', '1.20.4', '1.21.1', '1.21.4'],
-    region: 'VN',
-  },
-  {
-    id: 'stellavn',
-    name: 'StellaMC Vietnam',
-    address: 'play.stellamc.vn',
-    descriptionVi: 'Máy chủ Sinh tồn, SkyBlock, OneBlock & RPG Việt Nam.',
-    descriptionEn: 'Vietnamese Survival, SkyBlock, OneBlock & RPG network.',
-    authMode: 'cracked',
-    gamemodes: ['SMP', 'Skyblock', 'RPG'],
-    versions: ['1.16.5', '1.20.1', '1.21.1', '1.21.4'],
-    region: 'VN',
-  },
-  {
-    id: 'jartex',
-    name: 'JartexNetwork',
-    address: 'play.jartexnetwork.com',
-    descriptionVi: 'Máy chủ Cracked đông người chơi với SkyBlock, Factions, BedWars.',
-    descriptionEn: 'Popular Cracked network featuring SkyBlock, Factions & BedWars.',
-    authMode: 'cracked',
-    gamemodes: ['Skyblock', 'BedWars', 'RPG'],
-    versions: ['1.8.9', '1.16.5', '1.20.4', '1.21.1'],
-    region: 'Global',
-  },
-  {
-    id: 'blocksmc',
-    name: 'BlocksMC',
-    address: 'blocksmc.com',
-    descriptionVi: 'Mạng Minigames & BedWars hỗ trợ tài khoản Offline.',
-    descriptionEn: 'Cracked Minigames & BedWars server.',
-    authMode: 'cracked',
-    gamemodes: ['BedWars', 'PvP'],
-    versions: ['1.8.9', '1.16.5', '1.20.4', '1.21.1'],
-    region: 'SEA',
-  },
-  {
-    id: 'minemen',
-    name: 'Minemen Club',
-    address: 'na.minemen.club',
-    descriptionVi: 'Máy chủ PvP Practice và Boxing hàng đầu.',
-    descriptionEn: 'Competitive PvP Practice & Boxing network.',
-    authMode: 'premium',
-    gamemodes: ['PvP'],
-    versions: ['1.8.9', '1.20.4'],
-    region: 'Global',
-  },
-  {
-    id: '2b2t',
-    name: '2b2t Anarchy',
-    address: '2b2t.org',
-    descriptionVi: 'Máy chủ Anarchy lâu đời nhất Minecraft không luật lệ.',
-    descriptionEn: 'The oldest anarchy server in Minecraft.',
-    authMode: 'premium',
-    gamemodes: ['Anarchy', 'SMP'],
-    versions: ['1.20.4', '1.21.1', '1.21.4'],
-    region: 'Global',
-  },
-  {
-    id: 'wynncraft',
-    name: 'Wynncraft MMORPG',
-    address: 'play.wynncraft.com',
-    descriptionVi: 'Thế giới nhập vai MMORPG quy mô lớn với nhiệm vụ, boss và bang hội.',
-    descriptionEn: 'Massive Minecraft MMORPG with quests, bosses and dungeons.',
-    authMode: 'premium',
-    gamemodes: ['RPG', 'SMP'],
-    versions: ['1.20.4', '1.21.1', '1.21.4'],
-    region: 'Global',
-  },
-  {
-    id: 'cubecraft',
-    name: 'CubeCraft Games',
-    address: 'play.cubecraft.net',
-    descriptionVi: 'EggWars, SkyWars, Lucky Islands và Parkour cổ điển.',
-    descriptionEn: 'Classic EggWars, SkyWars, Lucky Islands and Parkour.',
-    authMode: 'premium',
-    gamemodes: ['BedWars', 'PvP'],
-    versions: ['1.19.4', '1.20.4', '1.21.1', '1.21.4'],
-    region: 'Global',
-  },
-  {
-    id: 'hoplite',
-    name: 'Hoplite Battle Royale',
-    address: 'play.hoplite.gg',
-    descriptionVi: 'Chế độ Sinh tồn Battle Royale với vũ khí huyền thoại và chế tạo đặc biệt.',
-    descriptionEn: 'Custom Battle Royale UHC with legendary gear and crafts.',
-    authMode: 'premium',
-    gamemodes: ['PvP', 'SMP'],
-    versions: ['1.20.4', '1.21.1', '1.21.4'],
-    region: 'Global',
-  },
-  {
-    id: 'mccisland',
-    name: 'MCC Island',
-    address: 'play.mccisland.net',
-    descriptionVi: 'Máy chủ chính thức của giải đấu MC Championship với nhiều minigame độc quyền.',
-    descriptionEn: 'Official MC Championship public minigames network.',
-    authMode: 'premium',
-    gamemodes: ['PvP', 'BedWars'],
-    versions: ['1.20.4', '1.21.1', '1.21.4'],
-    region: 'Global',
-  },
-  {
-    id: 'cobblemon-sea',
-    name: 'Cobblemon SEA Hub',
-    address: 'play.cobblemonsea.net',
-    descriptionVi: 'Thế giới Modded Cobblemon khu vực Đông Nam Á.',
-    descriptionEn: 'Southeast Asia Modded Cobblemon community server.',
-    authMode: 'cracked',
-    gamemodes: ['Modded', 'SMP', 'RPG'],
-    versions: ['1.20.1', '1.21.1'],
-    region: 'SEA',
-  },
-  {
-    id: 'vincraft',
-    name: 'VinhMC Network',
-    address: 'vinhmc.net',
-    descriptionVi: 'Máy chủ Việt Nam phong phú: Sinh tồn, Skyblock, Prison, Towny.',
-    descriptionEn: 'Vietnamese Survival, Skyblock, Prison & Towny server.',
-    authMode: 'cracked',
-    gamemodes: ['SMP', 'Skyblock', 'RPG'],
-    versions: ['1.16.5', '1.20.4', '1.21.1', '1.21.4'],
-    region: 'VN',
-  },
-  {
-    id: 'purpleprison',
-    name: 'Purple Prison',
-    address: 'purpleprison.net',
-    descriptionVi: 'Máy chủ OP Prison & PvP lâu đời hàng đầu thế giới.',
-    descriptionEn: 'Leading classic OP Prison and PvP server.',
-    authMode: 'premium',
-    gamemodes: ['RPG', 'PvP'],
-    versions: ['1.8.9', '1.16.5', '1.20.4', '1.21.4'],
-    region: 'Global',
-  },
 ];
 
-const GAMEMODES = ['All', 'SMP', 'Skyblock', 'BedWars', 'PvP', 'RPG', 'Modded', 'Anarchy'];
-const REGIONS = ['All', 'VN', 'SEA', 'Global'] as const;
-const VERSIONS = ['All', '1.21.4', '1.21.1', '1.20.4', '1.20.1', '1.19.4', '1.16.5', '1.8.9'];
+const ServerArtworkCard: React.FC<{
+  server: GlobalServerItem;
+  live?: ServerEntry;
+  copied: boolean;
+  canJoin: boolean;
+  onCopy: () => void;
+  onSave: () => void;
+  onJoin: () => void;
+  onOpenDetail: () => void;
+}> = ({
+  server,
+  live,
+  copied,
+  canJoin,
+  onCopy,
+  onSave,
+  onJoin,
+  onOpenDetail,
+}) => {
+  const [bgFailed, setBgFailed] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
 
-interface AggregatedSavedServer extends ServerEntry {
-  instanceIds: string[];
-  instanceNames: string[];
-}
+  const logoSrc = live?.favicon_base64 || (!logoFailed ? server.logo_url : null);
+  const primaryCol = server.primary_color || '#1E293B';
+  const secondaryCol = server.secondary_color || '#0B0C10';
+  const playerCount = live?.online
+    ? live.players_online
+    : server.players_online ?? null;
+
+  return (
+    <div className="group flex flex-col gap-2.5 min-w-0">
+      {/* Real Official Server Banner Artwork (16:9) */}
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={onOpenDetail}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onOpenDetail();
+          }
+        }}
+        className="relative aspect-[16/9] w-full overflow-hidden rounded-xl cursor-pointer transition-all group-hover:ring-1 group-hover:ring-white/20"
+        style={{
+          background: `linear-gradient(135deg, ${primaryCol}35 0%, ${secondaryCol} 100%)`,
+          border: '1px solid var(--ui-border-color)',
+        }}
+      >
+        {server.background_url && !bgFailed ? (
+          <img
+            src={server.background_url}
+            alt={server.name}
+            loading="lazy"
+            onError={() => setBgFailed(true)}
+            className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+          />
+        ) : server.logo_url && !logoFailed ? (
+          <>
+            <img
+              src={server.logo_url}
+              alt=""
+              aria-hidden="true"
+              className="h-full w-full object-cover opacity-35 blur-2xl scale-150"
+            />
+            <div className="absolute inset-0 flex items-center justify-center">
+              <img
+                src={server.logo_url}
+                alt={server.name}
+                loading="lazy"
+                onError={() => setLogoFailed(true)}
+                className="h-16 w-16 object-contain drop-shadow-2xl transition-transform duration-300 group-hover:scale-110"
+              />
+            </div>
+          </>
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <Server className="h-10 w-10 text-white/30" />
+          </div>
+        )}
+
+        {/* Minimal Ping Pill (top-right, only when online) */}
+        {live?.online && typeof live.latency_ms === 'number' && (
+          <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-full bg-black/60 backdrop-blur-md px-2 py-0.5 font-mono-tech text-[10px] font-semibold text-emerald-300">
+            <Wifi className="h-3 w-3" />
+            {live.latency_ms}ms
+          </span>
+        )}
+      </div>
+
+      {/* Clean Borderless Footer (Lunar-Style) */}
+      <div className="flex items-center justify-between gap-2.5 px-0.5 min-w-0">
+        <button
+          type="button"
+          onClick={onOpenDetail}
+          className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+        >
+          <div
+            className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-lg"
+            style={{ background: 'var(--ui-bg-elevated)' }}
+          >
+            {logoSrc ? (
+              <img
+                src={logoSrc}
+                alt={server.name}
+                onError={() => setLogoFailed(true)}
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              <Server className="h-4 w-4" style={{ color: 'var(--ui-text-muted)' }} />
+            )}
+          </div>
+          <div className="min-w-0">
+            <div
+              className="text-[13px] font-bold truncate"
+              style={{ color: 'var(--ui-text-primary)' }}
+            >
+              {server.name}
+            </div>
+            <div
+              className="text-[11px] truncate flex items-center gap-1"
+              style={{ color: 'var(--ui-text-secondary)' }}
+            >
+              {playerCount !== null ? (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0" />
+                  <span>{playerCount.toLocaleString()}</span>
+                </>
+              ) : (
+                <span className="font-mono-tech">{server.address}</span>
+              )}
+            </div>
+          </div>
+        </button>
+
+        {/* Minimal Icon Actions */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={onCopy}
+            title="Copy IP"
+            aria-label={`Copy ${server.address}`}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-[var(--ui-bg-hover)]"
+            style={{ color: copied ? 'var(--ui-success)' : 'var(--ui-text-muted)' }}
+          >
+            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={onSave}
+            title="Save"
+            aria-label={`Save ${server.name}`}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:bg-[var(--ui-bg-hover)]"
+            style={{ color: 'var(--ui-text-muted)' }}
+          >
+            <Plus className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onJoin}
+            disabled={!canJoin}
+            title="Join"
+            aria-label={`Join ${server.name}`}
+            className="inline-flex h-8 w-8 items-center justify-center rounded-lg transition-colors hover:brightness-110 disabled:opacity-40"
+            style={{
+              background: 'var(--ui-install-bg)',
+              color: 'var(--ui-install-text)',
+            }}
+          >
+            <Play className="h-3.5 w-3.5 fill-current" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export const ServersPage: React.FC = () => {
   const language = useLauncherStore((s) => s.language);
   const instances = useLauncherStore((s) => s.instances);
   const selectedInstanceId = useLauncherStore((s) => s.selectedInstanceId);
-  const selectInstance = useLauncherStore((s) => s.selectInstance);
   const launchInstance = useLauncherStore((s) => s.launchInstance);
   const isLaunching = useLauncherStore((s) => s.isLaunching);
   const accounts = useLauncherStore((s) => s.accounts);
   const activeAccountId = useLauncherStore((s) => s.activeAccountId);
 
-  const activeAccount = useMemo(
-    () => accounts.find((a) => a.id === activeAccountId) ?? accounts[0] ?? null,
-    [accounts, activeAccountId],
-  );
-  const selectedInstance = useMemo(
-    () => instances.find((i) => i.id === selectedInstanceId) ?? instances[0] ?? null,
-    [instances, selectedInstanceId],
-  );
+  const selectedInstance =
+    instances.find((i) => i.id === selectedInstanceId) ?? instances[0] ?? null;
+  const activeAccount =
+    accounts.find((a) => a.id === activeAccountId) ?? accounts[0] ?? null;
 
-  const [viewMode, setViewMode] = useState<'directory' | 'favorites'>('directory');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [authFilter, setAuthFilter] = useState<'all' | 'cracked' | 'premium'>('all');
-  const [gamemodeFilter, setGamemodeFilter] = useState<string>('All');
-  const [regionFilter, setRegionFilter] = useState<(typeof REGIONS)[number]>('All');
-  const [versionFilter, setVersionFilter] = useState<string>('All');
-  const [sortBy, setSortBy] = useState<'featured' | 'ping' | 'players' | 'online'>('featured');
-  const [savedScope, setSavedScope] = useState<'all' | 'current'>('all');
+  const [viewMode, setViewMode] = useState<'global' | 'saved'>('global');
+  const [query, setQuery] = useState('');
+  const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [region, setRegion] = useState('ALL');
+  const [gamemode, setGamemode] = useState('ALL');
+  const [sort, setSort] = useState<'popular' | 'players' | 'name'>('popular');
+  const [page, setPage] = useState(0);
 
-  const [liveStatusMap, setLiveStatusMap] = useState<Record<string, ServerEntry>>({});
-  const [pingingAll, setPingingAll] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [total, setTotal] = useState(0);
+  const [regions, setRegions] = useState<string[]>([]);
+  const [gamemodes, setGamemodes] = useState<string[]>([]);
+  const [servers, setServers] = useState<GlobalServerItem[]>([]);
+  const [liveMap, setLiveMap] = useState<Record<string, ServerEntry>>({});
+  const [pinging, setPinging] = useState(false);
 
-  const [allSavedServers, setAllSavedServers] = useState<AggregatedSavedServer[]>([]);
-  const [instanceServers, setInstanceServers] = useState<ServerEntry[]>([]);
-  const [customName, setCustomName] = useState('');
-  const [customAddress, setCustomAddress] = useState('');
+  const [savedServers, setSavedServers] = useState<ServerEntry[]>([]);
+  const [newName, setNewName] = useState('');
+  const [newAddr, setNewAddr] = useState('');
+
   const [copiedAddr, setCopiedAddr] = useState<string | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
+  const [detailServer, setDetailServer] = useState<GlobalServerItem | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
-  const loadAllSavedServers = async () => {
-    if (instances.length === 0) {
-      setAllSavedServers([]);
-      setInstanceServers([]);
+  const PAGE_SIZE = 24;
+
+  const flash = (msg: string) => {
+    setToast(msg);
+    setTimeout(() => setToast((cur) => (cur === msg ? null : cur)), 2500);
+  };
+
+  useEffect(() => {
+    if (!detailServer) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDetailServer(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [detailServer]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedQuery(query);
+      setPage(0);
+    }, 250);
+    return () => clearTimeout(t);
+  }, [query]);
+
+  // Load global catalog page
+  useEffect(() => {
+    if (viewMode !== 'global') return;
+    let active = true;
+    setLoading(true);
+    tauriClient
+      .searchGlobalServers({
+        query: debouncedQuery,
+        region,
+        gamemode,
+        sort,
+        page,
+        pageSize: PAGE_SIZE,
+      })
+      .then((res) => {
+        if (!active) return;
+        setTotal(res.total);
+        setServers(res.servers);
+        if (res.available_regions.length > 0) setRegions(res.available_regions);
+        if (res.available_gamemodes.length > 0) setGamemodes(res.available_gamemodes);
+
+        // Background batch-ping visible page (Tauri runtime only)
+        if (tauriClient.isTauriRuntime() && res.servers.length > 0) {
+          const addrs = res.servers.map((s) => s.address);
+          tauriClient
+            .pingServersBatch(addrs)
+            .then((results) => {
+              if (!active) return;
+              setLiveMap((prev) => {
+                const next = { ...prev };
+                for (const r of results) next[r.address.toLowerCase()] = r;
+                return next;
+              });
+            })
+            .catch(() => {});
+        }
+      })
+      .catch(() => {
+        if (active) setServers([]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [viewMode, debouncedQuery, region, gamemode, sort, page]);
+
+  // Load saved servers for selected instance
+  useEffect(() => {
+    if (!selectedInstance) {
+      setSavedServers([]);
       return;
     }
+    tauriClient
+      .listInstanceServers(selectedInstance.id)
+      .then(setSavedServers)
+      .catch(() => setSavedServers([]));
+  }, [selectedInstance?.id]);
 
-    const entries = await Promise.all(
-      instances.map(async (inst) => {
-        try {
-          const list = await tauriClient.listInstanceServers(inst.id);
-          return { inst, list };
-        } catch {
-          return { inst, list: [] as ServerEntry[] };
-        }
-      }),
-    );
-
-    const currentEntry = entries.find((e) => e.inst.id === selectedInstance?.id);
-    setInstanceServers(currentEntry?.list ?? []);
-
-    const byAddr = new Map<string, AggregatedSavedServer>();
-    for (const { inst, list } of entries) {
-      for (const srv of list) {
-        const key = srv.address.trim().toLowerCase();
-        const existing = byAddr.get(key);
-        if (existing) {
-          if (!existing.instanceIds.includes(inst.id)) {
-            existing.instanceIds.push(inst.id);
-            existing.instanceNames.push(inst.name);
-          }
-        } else {
-          byAddr.set(key, {
-            ...srv,
-            instanceIds: [inst.id],
-            instanceNames: [inst.name],
-          });
-        }
-      }
-    }
-    setAllSavedServers(Array.from(byAddr.values()));
+  const handleCopyIp = (addr: string) => {
+    navigator.clipboard?.writeText(addr).catch(() => {});
+    setCopiedAddr(addr);
+    setTimeout(() => setCopiedAddr((c) => (c === addr ? null : c)), 1600);
   };
 
-  useEffect(() => {
-    loadAllSavedServers().catch(() => {});
-  }, [instances, selectedInstance?.id]);
-
-  const handleBatchPing = async (addresses: string[]) => {
-    if (addresses.length === 0) return;
-    setPingingAll(true);
-    try {
-      const results = await tauriClient.pingServersBatch(addresses);
-      setLiveStatusMap((prev) => {
-        const next = { ...prev };
-        for (const r of results) {
-          next[r.address.toLowerCase()] = r;
-        }
-        return next;
-      });
-    } finally {
-      setPingingAll(false);
-    }
-  };
-
-  useEffect(() => {
-    handleBatchPing(CURATED_SERVERS.map((s) => s.address)).catch(() => {});
-  }, []);
-
-  const filteredDirectory = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    const list = CURATED_SERVERS.filter((srv) => {
-      if (authFilter !== 'all' && srv.authMode !== authFilter) return false;
-      if (gamemodeFilter !== 'All' && !srv.gamemodes.includes(gamemodeFilter)) return false;
-      if (regionFilter !== 'All' && srv.region !== regionFilter) return false;
-      if (versionFilter !== 'All' && !srv.versions.includes(versionFilter)) return false;
-      if (
-        q &&
-        !srv.name.toLowerCase().includes(q) &&
-        !srv.address.toLowerCase().includes(q) &&
-        !srv.gamemodes.some((g) => g.toLowerCase().includes(q))
-      ) {
-        return false;
-      }
-      return true;
-    });
-
-    return [...list].sort((a, b) => {
-      const stA = liveStatusMap[a.address.toLowerCase()];
-      const stB = liveStatusMap[b.address.toLowerCase()];
-      if (sortBy === 'ping') {
-        const pA = stA?.online && stA.latency_ms ? stA.latency_ms : 99999;
-        const pB = stB?.online && stB.latency_ms ? stB.latency_ms : 99999;
-        return pA - pB;
-      }
-      if (sortBy === 'players') {
-        return (stB?.players_online ?? 0) - (stA?.players_online ?? 0);
-      }
-      if (sortBy === 'online') {
-        return Number(Boolean(stB?.online)) - Number(Boolean(stA?.online));
-      }
-      return Number(Boolean(b.featured)) - Number(Boolean(a.featured));
-    });
-  }, [searchQuery, authFilter, gamemodeFilter, regionFilter, versionFilter, sortBy, liveStatusMap]);
-
-  const displayedSavedServers = useMemo(() => {
-    if (savedScope === 'current' && selectedInstance) {
-      return allSavedServers.filter((s) => s.instanceIds.includes(selectedInstance.id));
-    }
-    return allSavedServers;
-  }, [allSavedServers, savedScope, selectedInstance]);
-
-  const handleAddServerToInstance = async (name: string, address: string) => {
+  const handleSaveServer = async (name: string, address: string) => {
     if (!selectedInstance) return;
-    const cleanAddr = address.trim();
-    if (!cleanAddr) return;
-    const live = liveStatusMap[cleanAddr.toLowerCase()];
-    const entry: ServerEntry = live
-      ? { ...live, name: name.trim() || cleanAddr }
-      : {
-          name: name.trim() || cleanAddr,
-          address: cleanAddr,
-          online: false,
-          players_online: 0,
-          players_max: 0,
-        };
-    const merged = [
-      entry,
-      ...instanceServers.filter((s) => s.address.toLowerCase() !== cleanAddr.toLowerCase()),
+    const exists = savedServers.some(
+      (s) => s.address.toLowerCase() === address.toLowerCase(),
+    );
+    if (exists) {
+      flash(language === 'vi' ? 'Đã có trong danh sách' : 'Already saved');
+      return;
+    }
+    const next: ServerEntry[] = [
+      ...savedServers,
+      { name, address, online: false, players_online: 0, players_max: 0 },
     ];
-    await tauriClient.saveInstanceServers(selectedInstance.id, merged);
-    await loadAllSavedServers();
-    setFeedback(
-      language === 'vi'
-        ? `Đã thêm "${entry.name}" vào "${selectedInstance.name}" & đồng bộ .minecraft/servers.dat`
-        : `Added "${entry.name}" to "${selectedInstance.name}" & synced .minecraft/servers.dat`,
-    );
+    await tauriClient.saveInstanceServers(selectedInstance.id, next);
+    setSavedServers(next);
+    flash(language === 'vi' ? `Đã lưu ${name}` : `Saved ${name}`);
   };
 
-  const handleRemoveInstanceServer = async (address: string) => {
+  const handleRemoveSaved = async (address: string) => {
     if (!selectedInstance) return;
-    const next = instanceServers.filter(
+    const next = savedServers.filter(
       (s) => s.address.toLowerCase() !== address.toLowerCase(),
     );
     await tauriClient.saveInstanceServers(selectedInstance.id, next);
-    await loadAllSavedServers();
+    setSavedServers(next);
   };
 
-  const handleCopyIp = (address: string) => {
-    navigator.clipboard?.writeText(address).catch(() => {});
-    setCopiedAddr(address);
-    setTimeout(() => setCopiedAddr(null), 1500);
+  const handleAddCustomSaved = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedInstance || !newAddr.trim()) return;
+    await handleSaveServer(newName.trim() || newAddr.trim(), newAddr.trim());
+    setNewName('');
+    setNewAddr('');
   };
 
-  const handleQuickJoin = async (address: string) => {
-    if (!selectedInstance) return;
-    await launchInstance(selectedInstance.id, {
+  const handleJoin = (address: string) => {
+    if (!selectedInstance || !activeAccount) return;
+    launchInstance(selectedInstance.id, {
       mode: 'multiplayer',
       identifier: address,
     });
   };
 
+  const handlePingVisible = async () => {
+    const addrs =
+      viewMode === 'global'
+        ? servers.map((s) => s.address)
+        : savedServers.map((s) => s.address);
+    if (addrs.length === 0) return;
+    setPinging(true);
+    try {
+      const results = await tauriClient.pingServersBatch(addrs);
+      setLiveMap((prev) => {
+        const next = { ...prev };
+        for (const r of results) next[r.address.toLowerCase()] = r;
+        return next;
+      });
+    } catch {
+      // ignore
+    } finally {
+      setPinging(false);
+    }
+  };
+
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const canJoin = Boolean(selectedInstance && activeAccount && !isLaunching);
+
   return (
     <div className="flex flex-col gap-5">
-      {/* Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1
-            className="text-xl font-bold"
-            style={{ fontFamily: 'var(--ui-font-display)', color: 'var(--ui-text-primary)' }}
+      {/* Sleek Single Toolbar (Lunar-Style) */}
+      <div className="flex flex-wrap items-center gap-2.5">
+        <div
+          className="inline-flex rounded-xl p-1 gap-0.5"
+          style={{
+            background: 'var(--ui-bg-surface)',
+            border: '1px solid var(--ui-border-color)',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setViewMode('global')}
+            className="rounded-lg px-3 py-1.5 text-xs font-semibold transition-all whitespace-nowrap"
+            style={{
+              background: viewMode === 'global' ? 'var(--ui-bg-hover)' : 'transparent',
+              color: viewMode === 'global' ? 'var(--ui-text-primary)' : 'var(--ui-text-secondary)',
+            }}
           >
-            {language === 'vi' ? 'Danh bạ Máy chủ & Bộ lọc' : 'Server Browser & Filters'}
-          </h1>
-          <p className="text-xs mt-1" style={{ color: 'var(--ui-text-secondary)' }}>
-            {language === 'vi'
-              ? 'Hiển thị toàn bộ máy chủ ở mọi phiên bản, lọc Offline/Online, ping đa luồng và đồng bộ vào .minecraft/servers.dat'
-              : 'Browse all servers across every version, filter Offline/Online, batch ping, and sync to .minecraft/servers.dat'}
-          </p>
+            {language === 'vi' ? 'Toàn cầu' : 'Global'}
+            {total > 0 ? ` (${total.toLocaleString()})` : ''}
+          </button>
+          <button
+            type="button"
+            onClick={() => setViewMode('saved')}
+            className="rounded-lg px-3 py-1.5 text-xs font-semibold transition-all whitespace-nowrap"
+            style={{
+              background: viewMode === 'saved' ? 'var(--ui-bg-hover)' : 'transparent',
+              color: viewMode === 'saved' ? 'var(--ui-text-primary)' : 'var(--ui-text-secondary)',
+            }}
+          >
+            {language === 'vi' ? 'Đã lưu' : 'Saved'} ({savedServers.length})
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {instances.length > 0 && (
+        {viewMode === 'global' && (
+          <>
+            <div
+              className="flex flex-1 min-w-[200px] items-center gap-2 rounded-xl px-3 h-10"
+              style={{
+                background: 'var(--ui-bg-surface)',
+                border: '1px solid var(--ui-border-color)',
+              }}
+            >
+              <Search className="h-4 w-4 shrink-0" style={{ color: 'var(--ui-text-muted)' }} />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={
+                  language === 'vi'
+                    ? 'Tìm 1.500+ máy chủ toàn cầu...'
+                    : 'Search 1,500+ global servers...'
+                }
+                className="w-full bg-transparent text-xs outline-none border-0"
+                style={{ color: 'var(--ui-text-primary)' }}
+              />
+              {query && (
+                <button type="button" onClick={() => setQuery('')} style={{ color: 'var(--ui-text-muted)' }}>
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
             <UiverseSelect
-              ariaLabel="Target Instance"
-              value={selectedInstance?.id ?? ''}
-              onChange={(val) => selectInstance(val)}
-              options={instances.map((inst) => ({
-                value: inst.id,
-                label: `${inst.name} (${inst.mc_version})`,
-              }))}
-              className="w-full sm:w-auto sm:min-w-[190px]"
+              ariaLabel="Region"
+              size="sm"
+              value={region}
+              onChange={(v) => {
+                setRegion(v);
+                setPage(0);
+              }}
+              options={[
+                { value: 'ALL', label: language === 'vi' ? 'Mọi khu vực' : 'All Regions' },
+                ...Array.from(new Set(['VN', 'AS', 'NA', 'EU', 'OC', 'SA', ...regions])).map(
+                  (r) => ({ value: r, label: r }),
+                ),
+              ]}
+              className="w-32"
             />
-          )}
-          <TactileButton
-            variant={viewMode === 'directory' ? 'primary' : 'secondary'}
-            size="sm"
-            icon={<Globe className="h-3.5 w-3.5" />}
-            onClick={() => setViewMode('directory')}
-          >
-            {language === 'vi'
-              ? `Danh bạ Server (${CURATED_SERVERS.length})`
-              : `Directory (${CURATED_SERVERS.length})`}
-          </TactileButton>
-          <TactileButton
-            variant={viewMode === 'favorites' ? 'primary' : 'secondary'}
-            size="sm"
-            icon={<Server className="h-3.5 w-3.5" />}
-            onClick={() => setViewMode('favorites')}
-          >
-            {language === 'vi'
-              ? `Đã lưu (${allSavedServers.length})`
-              : `Saved (${allSavedServers.length})`}
-          </TactileButton>
-          <TactileButton
-            variant="secondary"
-            size="sm"
-            loading={pingingAll}
-            icon={<RefreshCw className="h-3.5 w-3.5" />}
-            onClick={() =>
-              handleBatchPing(
-                viewMode === 'directory'
-                  ? CURATED_SERVERS.map((s) => s.address)
-                  : displayedSavedServers.map((s) => s.address),
-              )
-            }
-          >
-            {language === 'vi' ? 'Ping Tất cả' : 'Ping All'}
-          </TactileButton>
-        </div>
+
+            <UiverseSelect
+              ariaLabel="Gamemode"
+              size="sm"
+              value={gamemode}
+              onChange={(v) => {
+                setGamemode(v);
+                setPage(0);
+              }}
+              options={[
+                { value: 'ALL', label: language === 'vi' ? 'Mọi chế độ' : 'All Modes' },
+                ...gamemodes.map((g) => ({ value: g, label: g })),
+              ]}
+              className="w-36"
+            />
+
+            <UiverseSelect
+              ariaLabel="Sort"
+              size="sm"
+              value={sort}
+              onChange={(v) => {
+                setSort(v as 'popular' | 'players' | 'name');
+                setPage(0);
+              }}
+              options={[
+                { value: 'popular', label: language === 'vi' ? 'Phổ biến' : 'Popular' },
+                { value: 'players', label: language === 'vi' ? 'Đông nhất' : 'Players' },
+                { value: 'name', label: language === 'vi' ? 'Tên A-Z' : 'Name A-Z' },
+              ]}
+              className="w-32"
+            />
+          </>
+        )}
+
+        <TactileButton
+          variant="secondary"
+          size="sm"
+          loading={pinging}
+          onClick={handlePingVisible}
+          icon={<RefreshCw className="h-3.5 w-3.5" />}
+        >
+          Ping
+        </TactileButton>
       </div>
 
-      {feedback && (
+      {toast && (
         <div
-          className="ui-card flex items-center justify-between px-4 py-2.5 text-xs font-medium"
-          style={{ borderColor: 'var(--ui-accent)', color: 'var(--ui-accent)' }}
+          className="w-fit rounded-lg px-3 py-1.5 text-xs font-medium"
+          style={{
+            background: 'rgba(16, 185, 129, 0.14)',
+            color: '#6EE7B7',
+          }}
         >
-          <span>{feedback}</span>
-          <button type="button" onClick={() => setFeedback(null)} className="opacity-70 hover:opacity-100">
-            ×
-          </button>
+          {toast}
         </div>
       )}
 
-      {viewMode === 'directory' ? (
+      {/* GLOBAL 3-COLUMN REAL ARTWORK GRID */}
+      {viewMode === 'global' ? (
         <>
-          {/* Multi-Filter Bar */}
-          <UiverseCard className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <div className="w-full sm:flex-1 sm:min-w-[220px]">
-                <QuestSearchInput
-                  value={searchQuery}
-                  onChange={setSearchQuery}
-                  placeholder={
-                    language === 'vi'
-                      ? 'Tìm tên server, IP hoặc thể loại...'
-                      : 'Search server name, IP or gamemode...'
-                  }
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-                <Filter className="h-4 w-4 shrink-0" style={{ color: 'var(--ui-text-muted)' }} />
-
-                <UiverseSelect
-                  ariaLabel="Auth Filter"
-                  value={authFilter}
-                  onChange={(val) => setAuthFilter(val as 'all' | 'cracked' | 'premium')}
-                  options={[
-                    { value: 'all', label: language === 'vi' ? 'Tất cả Tài khoản' : 'All Auth Modes' },
-                    { value: 'cracked', label: language === 'vi' ? 'Hỗ trợ Offline (Cracked)' : 'Offline / Cracked' },
-                    { value: 'premium', label: language === 'vi' ? 'Chỉ Online (Bản quyền)' : 'Online (Premium)' },
-                  ]}
-                  className="flex-1 sm:flex-none min-w-[140px]"
-                />
-
-                <UiverseSelect
-                  ariaLabel="Region Filter"
-                  value={regionFilter}
-                  onChange={(val) => setRegionFilter(val as (typeof REGIONS)[number])}
-                  options={REGIONS.map((r) => ({
-                    value: r,
-                    label: r === 'All' ? (language === 'vi' ? 'Mọi khu vực' : 'All Regions') : r,
-                  }))}
-                  className="flex-1 sm:flex-none min-w-[125px]"
-                />
-
-                <UiverseSelect
-                  ariaLabel="Version Filter"
-                  value={versionFilter}
-                  onChange={setVersionFilter}
-                  options={VERSIONS.map((v) => ({
-                    value: v,
-                    label: v === 'All' ? (language === 'vi' ? 'Mọi phiên bản' : 'All Versions') : v,
-                  }))}
-                  className="flex-1 sm:flex-none min-w-[130px]"
-                />
-
-                <UiverseSelect
-                  ariaLabel="Sort Order"
-                  value={sortBy}
-                  onChange={(val) => setSortBy(val as typeof sortBy)}
-                  options={[
-                    { value: 'featured', label: language === 'vi' ? 'Nổi bật' : 'Featured' },
-                    { value: 'ping', label: language === 'vi' ? 'Ping thấp nhất' : 'Lowest Ping' },
-                    { value: 'players', label: language === 'vi' ? 'Đông người chơi' : 'Most Players' },
-                    { value: 'online', label: language === 'vi' ? 'Đang Online' : 'Online First' },
-                  ]}
-                  className="flex-1 sm:flex-none min-w-[135px]"
-                />
-              </div>
+          {loading ? (
+            <div className="flex items-center justify-center gap-2 py-20 text-sm" style={{ color: 'var(--ui-text-muted)' }}>
+              <Loader2 className="h-4 w-4 animate-spin" />
+              <span>{language === 'vi' ? 'Đang tải danh sách máy chủ...' : 'Loading global servers...'}</span>
             </div>
+          ) : servers.length === 0 ? (
+            <div
+              className="rounded-2xl py-16 text-center text-sm"
+              style={{
+                background: 'var(--ui-bg-surface)',
+                border: '1px solid var(--ui-border-color)',
+                color: 'var(--ui-text-muted)',
+              }}
+            >
+              {language === 'vi' ? 'Không tìm thấy máy chủ phù hợp.' : 'No matching servers found.'}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-5 gap-y-6">
+              {servers.map((srv) => (
+                <ServerArtworkCard
+                  key={srv.id}
+                  server={srv}
+                  live={liveMap[srv.address.toLowerCase()]}
+                  copied={copiedAddr === srv.address}
+                  canJoin={canJoin}
+                  onCopy={() => handleCopyIp(srv.address)}
+                  onSave={() => handleSaveServer(srv.name, srv.address)}
+                  onJoin={() => handleJoin(srv.address)}
+                  onOpenDetail={() => setDetailServer(srv)}
+                />
+              ))}
+            </div>
+          )}
 
-            {/* Gamemode chips + Active account quick hint */}
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {GAMEMODES.map((gm) => (
-                  <button
-                    key={gm}
-                    type="button"
-                    onClick={() => setGamemodeFilter(gm)}
-                    className={
-                      gamemodeFilter === gm
-                        ? 'ui-btn-primary px-2.5 py-1 text-xs'
-                        : 'ui-btn-secondary px-2.5 py-1 text-xs'
-                    }
+          {/* Pagination */}
+          {totalPages > 1 && (
+            <div className="flex items-center justify-center gap-3 pt-2">
+              <TactileButton
+                variant="secondary"
+                size="sm"
+                disabled={page === 0}
+                onClick={() => setPage((p) => Math.max(0, p - 1))}
+                icon={<ChevronLeft className="h-4 w-4" />}
+              >
+                {language === 'vi' ? 'Trước' : 'Prev'}
+              </TactileButton>
+              <span className="font-mono-tech text-xs" style={{ color: 'var(--ui-text-secondary)' }}>
+                {page + 1} / {totalPages}
+              </span>
+              <TactileButton
+                variant="secondary"
+                size="sm"
+                disabled={page + 1 >= totalPages}
+                onClick={() => setPage((p) => p + 1)}
+                rightIcon={<ChevronRight className="h-4 w-4" />}
+              >
+                {language === 'vi' ? 'Sau' : 'Next'}
+              </TactileButton>
+            </div>
+          )}
+        </>
+      ) : (
+        /* SAVED SERVERS */
+        <div className="flex flex-col gap-4">
+          <form onSubmit={handleAddCustomSaved} className="flex flex-wrap gap-2">
+            <input
+              type="text"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder={language === 'vi' ? 'Tên hiển thị...' : 'Display name...'}
+              className="ui-input text-xs sm:w-52"
+            />
+            <input
+              type="text"
+              value={newAddr}
+              onChange={(e) => setNewAddr(e.target.value)}
+              placeholder="play.example.com"
+              className="ui-input text-xs flex-1 min-w-[200px]"
+            />
+            <TactileButton
+              variant="play"
+              size="sm"
+              type="submit"
+              disabled={!selectedInstance || !newAddr.trim()}
+              icon={<Plus className="h-3.5 w-3.5" />}
+            >
+              {language === 'vi' ? 'Thêm' : 'Add'}
+            </TactileButton>
+          </form>
+
+          {savedServers.length === 0 ? (
+            <div
+              className="rounded-2xl py-14 text-center text-xs"
+              style={{
+                background: 'var(--ui-bg-surface)',
+                border: '1px solid var(--ui-border-color)',
+                color: 'var(--ui-text-muted)',
+              }}
+            >
+              {language === 'vi' ? 'Chưa lưu máy chủ nào cho hồ sơ này.' : 'No saved servers for this profile.'}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {savedServers.map((srv) => {
+                const live = liveMap[srv.address.toLowerCase()];
+                return (
+                  <div
+                    key={srv.address}
+                    className="flex items-center justify-between gap-3 rounded-xl px-4 py-3"
+                    style={{
+                      background: 'var(--ui-bg-surface)',
+                      border: '1px solid var(--ui-border-color)',
+                    }}
                   >
-                    {gm === 'All' ? (language === 'vi' ? 'Tất cả' : 'All') : gm}
-                  </button>
-                ))}
-              </div>
-            </div>
-          </UiverseCard>
-
-          {/* Directory List */}
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-            {filteredDirectory.map((srv) => {
-              const live = liveStatusMap[srv.address.toLowerCase()];
-              const isOnline = live?.online ?? false;
-              const isIncompatibleWithOffline = false;
-
-              return (
-                <UiverseCard key={srv.id} interactive className="flex flex-col justify-between gap-3 min-w-0">
-                  <div className="flex items-start justify-between gap-3 min-w-0">
-                    <div className="flex items-start gap-3 min-w-0 flex-1">
+                    <div className="flex items-center gap-3 min-w-0">
                       <div
-                        className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden"
-                        style={{
-                          background: 'var(--ui-bg-elevated)',
-                          borderRadius: 'var(--ui-radius-control)',
-                          border: '1px solid var(--ui-border-color)',
-                        }}
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg overflow-hidden"
+                        style={{ background: 'var(--ui-bg-elevated)' }}
                       >
-                        {live?.favicon_base64 ? (
+                        {live?.favicon_base64 || srv.favicon_base64 ? (
                           <img
-                            src={live.favicon_base64}
+                            src={live?.favicon_base64 || srv.favicon_base64 || ''}
                             alt={srv.name}
-                            className="h-full w-full object-cover pixelated"
+                            className="h-full w-full object-cover"
                           />
                         ) : (
-                          <Server className="h-5 w-5" style={{ color: 'var(--ui-accent)' }} />
+                          <Globe className="h-4 w-4" style={{ color: 'var(--ui-text-muted)' }} />
                         )}
                       </div>
-
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-bold text-sm truncate" style={{ color: 'var(--ui-text-primary)' }}>
-                            {srv.name}
-                          </span>
-                          <UiverseBadge tone={srv.authMode === 'cracked' ? 'success' : 'secondary'}>
-                            {srv.authMode === 'cracked' ? (
-                              <span className="flex items-center gap-1">
-                                <ShieldOff className="h-3 w-3" /> Offline OK
-                              </span>
-                            ) : (
-                              <span className="flex items-center gap-1">
-                                <Shield className="h-3 w-3" /> Premium
-                              </span>
-                            )}
-                          </UiverseBadge>
-                          <UiverseBadge tone="neutral">{srv.region}</UiverseBadge>
+                      <div className="min-w-0">
+                        <div className="text-sm font-bold truncate" style={{ color: 'var(--ui-text-primary)' }}>
+                          {srv.name}
                         </div>
-
-                        <div className="font-mono-tech text-xs mt-0.5 truncate" style={{ color: 'var(--ui-accent)' }}>
+                        <div className="font-mono-tech text-[11px] truncate" style={{ color: 'var(--ui-text-muted)' }}>
                           {srv.address}
-                        </div>
-
-                        <div className="mt-1.5">
-                          {live?.motd && isOnline ? (
-                            <MinecraftText text={live.motd} plate />
-                          ) : (
-                            <p className="text-xs line-clamp-2" style={{ color: 'var(--ui-text-secondary)' }}>
-                              {language === 'vi' ? srv.descriptionVi : srv.descriptionEn}
-                            </p>
-                          )}
+                          {live?.online ? ` • ${live.latency_ms ?? '--'}ms • ${live.players_online}/${live.players_max}` : ''}
                         </div>
                       </div>
-                    </div>
-
-                    {/* Ping & Players */}
-                    <div className="flex flex-col items-end shrink-0 gap-1">
-                      <UiverseBadge tone={isOnline ? 'success' : 'danger'}>
-                        {isOnline ? (
-                          <span className="flex items-center gap-1">
-                            <Wifi className="h-3 w-3" /> {live?.latency_ms ?? '--'} ms
-                          </span>
-                        ) : (
-                          <span className="flex items-center gap-1">
-                            <WifiOff className="h-3 w-3" /> Offline
-                          </span>
-                        )}
-                      </UiverseBadge>
-                      {isOnline && (
-                        <span
-                          className="font-mono-tech flex items-center gap-1 text-[11px]"
-                          style={{ color: 'var(--ui-text-muted)' }}
-                        >
-                          <Users className="h-3 w-3" />
-                          {live?.players_online}/{live?.players_max}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Tags & Actions */}
-                  <div
-                    className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t"
-                    style={{ borderColor: 'var(--ui-border-color)' }}
-                  >
-                    <div className="flex flex-wrap items-center gap-1 min-w-0 flex-1">
-                      {srv.gamemodes.map((g) => (
-                        <span
-                          key={g}
-                          className="px-1.5 py-0.5 text-[10px] font-medium"
-                          style={{
-                            background: 'var(--ui-bg-elevated)',
-                            color: 'var(--ui-text-secondary)',
-                            borderRadius: 'var(--ui-radius-control)',
-                          }}
-                        >
-                          {g}
-                        </span>
-                      ))}
-                      <span
-                        className="font-mono-tech px-1.5 py-0.5 text-[10px] truncate max-w-[200px]"
-                        style={{ color: 'var(--ui-text-muted)' }}
-                      >
-                        {live?.version_name ? stripMinecraftCodes(live.version_name) : srv.versions.join(', ')}
-                      </span>
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
                       <TactileButton
                         variant="ghost"
                         size="sm"
-                        icon={copiedAddr === srv.address ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                        onClick={() => handleCopyIp(srv.address)}
-                      >
-                        {copiedAddr === srv.address ? 'Copied' : 'IP'}
-                      </TactileButton>
+                        icon={<Trash2 className="h-3.5 w-3.5" />}
+                        onClick={() => handleRemoveSaved(srv.address)}
+                      />
                       <TactileButton
-                        variant="secondary"
+                        variant="play"
                         size="sm"
-                        icon={<Plus className="h-3.5 w-3.5" />}
-                        disabled={!selectedInstance}
-                        onClick={() => handleAddServerToInstance(srv.name, srv.address)}
+                        disabled={!canJoin}
+                        icon={<Play className="h-3.5 w-3.5 fill-current" />}
+                        onClick={() => handleJoin(srv.address)}
                       >
-                        {language === 'vi' ? 'Lưu' : 'Save'}
-                      </TactileButton>
-                      <TactileButton
-                        variant="primary"
-                        size="sm"
-                        icon={<Play className="h-3.5 w-3.5" />}
-                        disabled={!selectedInstance || isLaunching || isIncompatibleWithOffline}
-                        title={
-                          isIncompatibleWithOffline
-                            ? language === 'vi'
-                              ? 'Máy chủ yêu cầu tài khoản Microsoft bản quyền'
-                              : 'Requires Microsoft Premium account'
-                            : undefined
-                        }
-                        onClick={() => handleQuickJoin(srv.address)}
-                      >
-                        {language === 'vi' ? 'Vào ngay' : 'Join'}
+                        {language === 'vi' ? 'Vào' : 'Join'}
                       </TactileButton>
                     </div>
                   </div>
-                </UiverseCard>
-              );
-            })}
-          </div>
-        </>
-      ) : (
-        /* Saved Servers across All Instances + NBT Sync */
-        <div className="flex flex-col gap-4">
-          <UiverseCard className="flex flex-wrap items-end gap-3">
-            <div className="w-full sm:flex-1 sm:min-w-[180px]">
-              <label htmlFor="custom-server-name" className="text-xs font-medium block mb-1" style={{ color: 'var(--ui-text-secondary)' }}>
-                {language === 'vi' ? 'Tên hiển thị' : 'Server Name'}
-              </label>
-              <input
-                id="custom-server-name"
-                name="serverName"
-                className="ui-input w-full px-3 py-2 text-xs"
-                value={customName}
-                onChange={(e) => setCustomName(e.target.value)}
-                placeholder="My Survival Server"
-              />
-            </div>
-            <div className="w-full sm:flex-1 sm:min-w-[220px]">
-              <label htmlFor="custom-server-address" className="text-xs font-medium block mb-1" style={{ color: 'var(--ui-text-secondary)' }}>
-                {language === 'vi' ? 'Địa chỉ IP / Domain' : 'Server Address'}
-              </label>
-              <input
-                id="custom-server-address"
-                name="serverAddress"
-                className="ui-input w-full px-3 py-2 text-xs"
-                value={customAddress}
-                onChange={(e) => setCustomAddress(e.target.value)}
-                placeholder="play.example.com:25565"
-              />
-            </div>
-            <TactileButton
-              variant="primary"
-              size="md"
-              icon={<Plus className="h-4 w-4" />}
-              disabled={!selectedInstance || !customAddress.trim()}
-              onClick={async () => {
-                await handleAddServerToInstance(customName || customAddress, customAddress);
-                setCustomName('');
-                setCustomAddress('');
-              }}
-            >
-              {language === 'vi' ? 'Thêm & Đồng bộ NBT' : 'Add & Sync NBT'}
-            </TactileButton>
-          </UiverseCard>
-
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <TactileButton
-                variant={savedScope === 'all' ? 'primary' : 'secondary'}
-                size="sm"
-                onClick={() => setSavedScope('all')}
-              >
-                {language === 'vi'
-                  ? `Tất cả Máy chủ đã lưu (${allSavedServers.length})`
-                  : `All Saved Servers (${allSavedServers.length})`}
-              </TactileButton>
-              {selectedInstance && (
-                <TactileButton
-                  variant={savedScope === 'current' ? 'primary' : 'secondary'}
-                  size="sm"
-                  onClick={() => setSavedScope('current')}
-                >
-                  {language === 'vi'
-                    ? `Chỉ ${selectedInstance.name} (${instanceServers.length})`
-                    : `${selectedInstance.name} Only (${instanceServers.length})`}
-                </TactileButton>
-              )}
-            </div>
-          </div>
-
-          {displayedSavedServers.length === 0 ? (
-            <UiverseCard className="text-center py-10 text-sm" style={{ color: 'var(--ui-text-muted)' }}>
-              <Layers className="h-8 w-8 mx-auto mb-2 opacity-60" />
-              {language === 'vi'
-                ? 'Chưa có máy chủ nào được lưu. Hãy thêm từ Danh bạ hoặc nhập IP ở trên!'
-                : 'No servers saved yet. Add from the Directory or enter an IP above!'}
-            </UiverseCard>
-          ) : (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {displayedSavedServers.map((srv) => {
-                const live = liveStatusMap[srv.address.toLowerCase()] ?? srv;
-                const inCurrent = selectedInstance
-                  ? srv.instanceIds.includes(selectedInstance.id)
-                  : false;
-
-                return (
-                  <UiverseCard key={srv.address} className="flex flex-col justify-between gap-3">
-                    <div className="flex items-start justify-between gap-3 min-w-0">
-                      <div className="flex items-start gap-3 min-w-0 flex-1">
-                        <div
-                          className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden"
-                          style={{
-                            background: 'var(--ui-bg-elevated)',
-                            borderRadius: 'var(--ui-radius-control)',
-                            border: '1px solid var(--ui-border-color)',
-                          }}
-                        >
-                          {live.favicon_base64 ? (
-                            <img
-                              src={live.favicon_base64}
-                              alt={srv.name}
-                              className="h-full w-full object-cover pixelated"
-                            />
-                          ) : (
-                            <Server className="h-5 w-5" style={{ color: 'var(--ui-accent)' }} />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <div className="font-bold text-sm truncate">
-                            <MinecraftText text={srv.name} />
-                          </div>
-                          <div className="font-mono-tech text-xs truncate" style={{ color: 'var(--ui-accent)' }}>
-                            {srv.address}
-                          </div>
-                          <div className="flex flex-wrap items-center gap-1 mt-1">
-                            {srv.instanceNames.map((iname) => (
-                              <UiverseBadge key={iname} tone="secondary" className="text-[10px]">
-                                {iname}
-                              </UiverseBadge>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-col items-end shrink-0 gap-1">
-                        <UiverseBadge tone={live.online ? 'success' : 'danger'}>
-                          {live.online ? `${live.latency_ms ?? '--'} ms` : 'Offline'}
-                        </UiverseBadge>
-                        {live.online && (
-                          <span className="text-[10px] font-mono-tech" style={{ color: 'var(--ui-text-muted)' }}>
-                            {live.players_online}/{live.players_max}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {live.motd && (
-                      <MinecraftText text={live.motd} plate />
-                    )}
-
-                    <div className="flex items-center justify-end gap-1.5 shrink-0 pt-2 border-t border-[var(--ui-border-color)]">
-                      {selectedInstance && !inCurrent && (
-                        <TactileButton
-                          variant="secondary"
-                          size="sm"
-                          icon={<Plus className="h-3.5 w-3.5" />}
-                          onClick={() => handleAddServerToInstance(srv.name, srv.address)}
-                        >
-                          {language === 'vi' ? `Thêm vào ${selectedInstance.name}` : 'Sync Here'}
-                        </TactileButton>
-                      )}
-                      <TactileButton
-                        variant="primary"
-                        size="sm"
-                        icon={<Play className="h-3.5 w-3.5" />}
-                        disabled={!selectedInstance || isLaunching}
-                        onClick={() => handleQuickJoin(srv.address)}
-                      >
-                        {language === 'vi' ? 'Chơi' : 'Join'}
-                      </TactileButton>
-                      {inCurrent && (
-                        <TactileButton
-                          variant="danger"
-                          size="sm"
-                          icon={<Trash2 className="h-3.5 w-3.5" />}
-                          onClick={() => handleRemoveInstanceServer(srv.address)}
-                        />
-                      )}
-                    </div>
-                  </UiverseCard>
                 );
               })}
             </div>
           )}
+        </div>
+      )}
+
+      {/* SERVER DETAIL MODAL */}
+      {detailServer && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setDetailServer(null);
+          }}
+        >
+          <div
+            className="w-full max-w-[540px] overflow-hidden rounded-2xl shadow-2xl"
+            style={{
+              background: 'var(--ui-bg-surface)',
+              border: '1px solid var(--ui-border-strong)',
+            }}
+          >
+            <div className="relative h-44 w-full bg-slate-900">
+              {detailServer.background_url && (
+                <img
+                  src={detailServer.background_url}
+                  alt={detailServer.name}
+                  className="h-full w-full object-cover"
+                />
+              )}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-transparent" />
+              <button
+                type="button"
+                onClick={() => setDetailServer(null)}
+                className="absolute top-3 right-3 inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/80"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              <div className="absolute bottom-3 left-4 flex items-center gap-3">
+                {detailServer.logo_url && (
+                  <img
+                    src={detailServer.logo_url}
+                    alt={detailServer.name}
+                    className="h-12 w-12 rounded-xl object-cover shadow-xl"
+                  />
+                )}
+                <div>
+                  <h2 className="font-display text-lg font-bold text-white leading-tight">
+                    {detailServer.name}
+                  </h2>
+                  <div className="font-mono-tech text-xs text-emerald-300">
+                    {detailServer.address}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-5 flex flex-col gap-4">
+              <p className="text-sm leading-relaxed" style={{ color: 'var(--ui-text-secondary)' }}>
+                {language === 'vi'
+                  ? detailServer.description_vi || detailServer.description
+                  : detailServer.description}
+              </p>
+
+              {liveMap[detailServer.address.toLowerCase()]?.motd && (
+                <MinecraftText
+                  text={liveMap[detailServer.address.toLowerCase()].motd || ''}
+                  plate
+                />
+              )}
+
+              <div className="flex flex-wrap gap-1.5 text-[11px]">
+                {detailServer.gamemodes.map((gm) => (
+                  <span
+                    key={gm}
+                    className="rounded-md px-2 py-0.5 font-medium"
+                    style={{ background: 'var(--ui-bg-elevated)', color: 'var(--ui-text-secondary)' }}
+                  >
+                    {gm}
+                  </span>
+                ))}
+                {detailServer.versions.length > 0 && (
+                  <span
+                    className="rounded-md px-2 py-0.5 font-mono-tech"
+                    style={{ background: 'var(--ui-bg-elevated)', color: 'var(--ui-text-muted)' }}
+                  >
+                    {detailServer.versions.slice(0, 4).join(', ')}
+                  </span>
+                )}
+                {liveMap[detailServer.address.toLowerCase()]?.online && (
+                  <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 bg-emerald-500/15 text-emerald-300 font-mono-tech">
+                    <Users className="h-3 w-3" />
+                    {liveMap[detailServer.address.toLowerCase()].players_online}
+                  </span>
+                )}
+                {liveMap[detailServer.address.toLowerCase()]?.version_name && (
+                  <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5" style={{ background: 'var(--ui-bg-elevated)', color: 'var(--ui-text-muted)' }}>
+                    <Info className="h-3 w-3" />
+                    {stripMinecraftCodes(liveMap[detailServer.address.toLowerCase()].version_name || '')}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 pt-2">
+                <TactileButton
+                  variant="secondary"
+                  size="md"
+                  icon={<Copy className="h-4 w-4" />}
+                  onClick={() => handleCopyIp(detailServer.address)}
+                >
+                  {copiedAddr === detailServer.address ? 'Copied' : 'Copy IP'}
+                </TactileButton>
+                <TactileButton
+                  variant="secondary"
+                  size="md"
+                  icon={<Plus className="h-4 w-4" />}
+                  disabled={!selectedInstance}
+                  onClick={() => handleSaveServer(detailServer.name, detailServer.address)}
+                >
+                  {language === 'vi' ? 'Lưu' : 'Save'}
+                </TactileButton>
+                <TactileButton
+                  variant="play"
+                  size="md"
+                  fullWidth
+                  disabled={!canJoin}
+                  icon={<Play className="h-4 w-4 fill-current" />}
+                  onClick={() => {
+                    handleJoin(detailServer.address);
+                    setDetailServer(null);
+                  }}
+                >
+                  {language === 'vi' ? 'Vào ngay' : 'Join Now'}
+                </TactileButton>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

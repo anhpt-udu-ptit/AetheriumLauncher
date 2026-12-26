@@ -68,3 +68,32 @@ export interface UpdaterProgressPayload {
   speed_bps: number;
   status: 'downloading' | 'ready_to_install' | 'installing' | 'error';
 }
+
+export interface GlobalServerItem {
+  id: string;
+  name: string;
+  address: string;
+  description: string;
+  description_vi?: string | null;
+  logo_url?: string | null;
+  background_url?: string | null;
+  primary_color?: string | null;
+  secondary_color?: string | null;
+  region: string;
+  regions: string[];
+  gamemodes: string[];
+  versions: string[];
+  crossplay: boolean;
+  players_online?: number | null;
+  players_max?: number | null;
+  source: string;
+}
+
+export interface GlobalServerSearchResponse {
+  total: number;
+  page: number;
+  page_size: number;
+  available_regions: string[];
+  available_gamemodes: string[];
+  servers: GlobalServerItem[];
+}

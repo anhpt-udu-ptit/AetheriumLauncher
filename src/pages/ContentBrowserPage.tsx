@@ -1045,26 +1045,40 @@ export const ContentBrowserPage: React.FC = () => {
               />
             )}
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              {(['Modrinth', 'CurseForge', 'FTB', 'Technic', 'ATLauncher'] as const).map((src) => (
-                <TactileButton
-                  key={src}
-                  variant={source === src ? 'primary' : 'secondary'}
-                  size="sm"
-                  onClick={() => {
-                    if (source === src) return;
-                    setSource(src);
-                    if (src === 'FTB' || src === 'Technic' || src === 'ATLauncher') {
-                      setCategory('modpack');
-                    }
-                    setSelectedCategories([]);
-                    setSearchError(null);
-                    setPageIndex(0);
-                  }}
-                >
-                  {src}
-                </TactileButton>
-              ))}
+            <div
+              className="flex flex-wrap items-center gap-0.5 rounded-xl p-1"
+              style={{
+                background: 'var(--ui-bg-elevated)',
+                border: '1px solid var(--ui-border-color)',
+              }}
+            >
+              {(['Modrinth', 'CurseForge', 'FTB', 'Technic', 'ATLauncher'] as const).map((src) => {
+                const active = source === src;
+                return (
+                  <button
+                    key={src}
+                    type="button"
+                    onClick={() => {
+                      if (source === src) return;
+                      setSource(src);
+                      if (src === 'FTB' || src === 'Technic' || src === 'ATLauncher') {
+                        setCategory('modpack');
+                      }
+                      setSelectedCategories([]);
+                      setSearchError(null);
+                      setPageIndex(0);
+                    }}
+                    className="rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all whitespace-nowrap"
+                    style={{
+                      background: active ? 'var(--ui-bg-surface)' : 'transparent',
+                      color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-secondary)',
+                      boxShadow: active ? '0 1px 4px rgba(0,0,0,0.22)' : 'none',
+                    }}
+                  >
+                    {src}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -1811,7 +1825,7 @@ export const ContentBrowserPage: React.FC = () => {
                           </UiverseBadge>
                         ) : (
                           <TactileButton
-                            variant="primary"
+                            variant="install"
                             size="sm"
                             disabled={
                               item.project_type === 'modpack'

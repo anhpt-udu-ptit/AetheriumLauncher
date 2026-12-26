@@ -1,6 +1,6 @@
 [package]
 name = "mc-launcher"
-version = "0.9.0"
+version = "0.9.1"
 description = "Aetherium Launcher — Modern Cross-Platform Minecraft Gaming Launcher"
 authors = ["Aetherium Team"]
 edition = "2021"

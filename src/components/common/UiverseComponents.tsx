@@ -6,10 +6,10 @@ import {
   Box,
   Check,
   ChevronDown,
-  Compass,
   Feather,
   Flame,
   Loader2,
+  Search,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -17,7 +17,7 @@ import type { ModLoaderType } from '../../types';
 
 export interface TactileButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
+  variant?: 'primary' | 'secondary' | 'danger' | 'ghost' | 'play' | 'install';
   size?: 'sm' | 'md' | 'lg' | 'xl';
   subtitle?: string;
   icon?: React.ReactNode;
@@ -27,9 +27,9 @@ export interface TactileButtonProps
 }
 
 const SIZE_CLASSES: Record<NonNullable<TactileButtonProps['size']>, string> = {
-  sm: 'min-h-[36px] px-3 py-1.5 text-xs',
-  md: 'min-h-[40px] px-4 py-2 text-sm',
-  lg: 'min-h-[44px] px-5 py-2.5 text-sm',
+  sm: 'min-h-[34px] px-3 py-1.5 text-xs',
+  md: 'min-h-[38px] px-3.5 py-2 text-sm',
+  lg: 'min-h-[42px] px-4.5 py-2.5 text-sm',
   xl: 'min-h-[52px] px-6 py-3 text-base',
 };
 
@@ -41,6 +41,8 @@ const VARIANT_CLASSES: Record<
   secondary: 'ui-btn-secondary',
   danger: 'ui-btn-danger',
   ghost: 'ui-btn-ghost',
+  play: 'ui-btn-play',
+  install: 'ui-btn-install',
 };
 
 export const TactileButton: React.FC<TactileButtonProps> = ({
@@ -139,9 +141,9 @@ export const QuestSearchInput = React.forwardRef<
       <div className={clsx('ui-search-quest', containerClassName)}>
         <span
           className="shrink-0 inline-flex items-center"
-          style={{ color: 'var(--ui-accent)' }}
+          style={{ color: 'var(--ui-text-muted)' }}
         >
-          {icon ?? <Compass className="h-4 w-4" />}
+          {icon ?? <Search className="h-4 w-4" />}
         </span>
         <input
           ref={ref}
@@ -314,32 +316,41 @@ export const UiverseBadge: React.FC<UiverseBadgeProps> = ({
     switch (tone) {
       case 'accent':
         return {
-          borderColor: 'var(--ui-accent)',
+          background: 'rgba(56, 189, 248, 0.12)',
+          borderColor: 'rgba(56, 189, 248, 0.24)',
           color: 'var(--ui-accent)',
         };
       case 'secondary':
         return {
-          borderColor: 'var(--ui-accent-secondary)',
+          background: 'rgba(129, 140, 248, 0.12)',
+          borderColor: 'rgba(129, 140, 248, 0.24)',
           color: 'var(--ui-accent-secondary)',
         };
       case 'success':
         return {
-          borderColor: 'var(--ui-success)',
+          background: 'rgba(34, 197, 94, 0.12)',
+          borderColor: 'rgba(34, 197, 94, 0.26)',
           color: 'var(--ui-success)',
         };
       case 'warning':
         return {
-          borderColor: 'var(--ui-warning)',
+          background: 'rgba(245, 158, 11, 0.12)',
+          borderColor: 'rgba(245, 158, 11, 0.28)',
           color: 'var(--ui-warning)',
         };
       case 'danger':
         return {
-          borderColor: 'var(--ui-danger)',
+          background: 'rgba(239, 68, 68, 0.12)',
+          borderColor: 'rgba(239, 68, 68, 0.28)',
           color: 'var(--ui-danger)',
         };
       case 'neutral':
       default:
-        return {};
+        return {
+          background: 'var(--ui-bg-elevated)',
+          borderColor: 'var(--ui-border-color)',
+          color: 'var(--ui-text-secondary)',
+        };
     }
   })();
 

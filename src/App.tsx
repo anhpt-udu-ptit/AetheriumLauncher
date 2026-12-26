@@ -1,9 +1,9 @@
-import React, { Suspense, useEffect } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { AetheriumBootSplash } from './components/common/AetheriumLogo';
 import { ContextMenu } from './components/layout/ContextMenu';
+import { CreateProfileModal } from './components/layout/CreateProfileModal';
 import { DownloadTaskbar } from './components/layout/DownloadTaskbar';
 import { Sidebar } from './components/layout/Sidebar';
-import { Topbar } from './components/layout/Topbar';
 import { UpdateModal } from './components/layout/UpdateModal';
 import { WindowTitlebar } from './components/layout/WindowTitlebar';
 import { translate } from './i18n';
@@ -52,6 +52,7 @@ export const App: React.FC = () => {
   const activeTab = useLauncherStore((s) => s.activeTab);
   const language = useLauncherStore((s) => s.language);
   const initialize = useLauncherStore((s) => s.initialize);
+  const [createModalOpen, setCreateModalOpen] = useState(false);
 
   useEffect(() => {
     initialize();
@@ -65,7 +66,7 @@ export const App: React.FC = () => {
   const renderActivePage = () => {
     switch (activeTab) {
       case 'dashboard':
-        return <DashboardPage />;
+        return <DashboardPage onOpenCreateModal={() => setCreateModalOpen(true)} />;
       case 'instances':
         return <InstancesPage />;
       case 'servers':
@@ -79,7 +80,7 @@ export const App: React.FC = () => {
       case 'settings':
         return <SettingsPage />;
       default:
-        return <DashboardPage />;
+        return <DashboardPage onOpenCreateModal={() => setCreateModalOpen(true)} />;
     }
   };
 
@@ -91,30 +92,33 @@ export const App: React.FC = () => {
       {/* Custom User Wallpaper Layer */}
       <div className="ui-wallpaper-layer" aria-hidden="true" />
 
-      {/* Custom Frameless Window Titlebar */}
+      {/* Single Unified 46px Frameless Titlebar + Top Navigation Chrome */}
       <WindowTitlebar />
 
-      {/* Body: Left Sidebar + Main Content Shell */}
+      {/* Body: Slim 64px Icon Rail + Spacious Main Canvas */}
       <div className="relative z-10 flex min-h-0 flex-1 overflow-hidden">
-        <Sidebar />
+        <Sidebar onOpenCreateModal={() => setCreateModalOpen(true)} />
 
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <Topbar />
-
-          <main className="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-5 md:p-6">
-            <div className="mx-auto max-w-7xl">
-              <Suspense fallback={<PageFallback />}>{renderActivePage()}</Suspense>
-            </div>
-          </main>
-
-          <DownloadTaskbar />
-        </div>
+        <main className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6 sm:py-5 md:px-7">
+          <div className="mx-auto max-w-[1680px]">
+            <Suspense fallback={<PageFallback />}>{renderActivePage()}</Suspense>
+          </div>
+        </main>
       </div>
+
+      {/* Floating Download / Launch / Crash Status Pill (hidden when idle) */}
+      <DownloadTaskbar />
+
+      {/* Quick Create Profile Modal */}
+      <CreateProfileModal
+        open={createModalOpen}
+        onClose={() => setCreateModalOpen(false)}
+      />
 
       {/* Auto-Updater Modal */}
       <UpdateModal />
 
-      {/* Custom Theme-Synced Context Menu (replaces browser Inspect menu) */}
+      {/* Custom Theme-Synced Context Menu */}
       <ContextMenu />
     </div>
   );

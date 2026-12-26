@@ -11,7 +11,10 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
 use crate::error::{AppError, AppResult};
-use crate::models::account::{AccountProfile, AccountType, DeviceCodeResponse, SkinVariant};
+use crate::models::account::{
+    AccountProfile, AccountType, DeviceCodeResponse, MojangCosmeticsProfile,
+    MojangSkinLookupResult, SavedSkinOutfit, SkinVariant,
+};
 use crate::models::instance::{
     InstanceConfig, JvmPreset, ModLoaderType, ScreenshotInfo, ServerEntry, WorldBackupInfo,
     WorldInfo,
@@ -279,6 +282,265 @@ async fn poll_microsoft_device_login(
     )
     .await?;
     upsert_account(&state, profile).map(|p| p.redacted_for_ipc())
+}
+
+async fn resolve_fresh_ms_token(
+    state: &State<'_, AppState>,
+    account_id: &str,
+) -> AppResult<(AccountProfile, String)> {
+    let (ms_client_id, snapshot) = {
+        let accounts = state.accounts.lock().unwrap();
+        let acc = accounts
+            .iter()
+            .find(|a| a.id == account_id)
+            .cloned()
+            .ok_or_else(|| AppError::from(format!("Account '{}' not found", account_id)))?;
+        let cid = state
+            .settings
+            .lock()
+            .unwrap()
+            .microsoft_client_id
+            .clone()
+            .filter(|s| !s.trim().is_empty());
+        (cid, acc)
+    };
+
+    let now_ts = chrono::Utc::now().timestamp();
+    let needs_refresh = snapshot
+        .expires_at
+        .map(|exp| exp <= now_ts + 300)
+        .unwrap_or(false);
+
+    if needs_refresh && snapshot.refresh_token.is_some() {
+        if let Ok(refreshed) = crate::services::auth::microsoft::refresh_microsoft_account(
+            ms_client_id.as_deref(),
+            &snapshot,
+        )
+        .await
+        {
+            {
+                let mut accounts = state.accounts.lock().unwrap();
+                if let Some(target) = accounts.iter_mut().find(|a| a.id == account_id) {
+                    target.access_token = refreshed.access_token.clone();
+                    target.refresh_token = refreshed.refresh_token.clone();
+                    target.expires_at = refreshed.expires_at;
+                }
+            }
+            let _ = state.save_all();
+            let token = refreshed.access_token.clone();
+            return Ok((refreshed, token));
+        }
+    }
+
+    let token = snapshot.access_token.clone();
+    Ok((snapshot, token))
+}
+
+fn outfits_file_path(data_root: &std::path::Path) -> PathBuf {
+    data_root.join("skin_outfits.json")
+}
+
+#[tauri::command]
+async fn get_mojang_cosmetics(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> AppResult<MojangCosmeticsProfile> {
+    let (_acc, token) = resolve_fresh_ms_token(&state, &account_id).await?;
+    let cosmetics = crate::services::auth::microsoft::fetch_mojang_cosmetics(&token).await?;
+    {
+        let mut accounts = state.accounts.lock().unwrap();
+        if let Some(target) = accounts.iter_mut().find(|a| a.id == account_id) {
+            if let Some(ref url) = cosmetics.skin_url {
+                target.skin_url = Some(url.clone());
+            }
+            target.skin_variant = cosmetics.skin_variant.clone();
+            target.cape_url = cosmetics
+                .active_cape_id
+                .as_ref()
+                .and_then(|cid| cosmetics.capes.iter().find(|c| &c.id == cid))
+                .map(|c| c.url.clone());
+        }
+    }
+    let _ = state.save_all();
+    Ok(cosmetics)
+}
+
+#[tauri::command]
+async fn lookup_mojang_skin(username: String) -> AppResult<MojangSkinLookupResult> {
+    crate::services::auth::microsoft::lookup_mojang_skin_by_username(&username).await
+}
+
+#[tauri::command]
+async fn apply_mojang_skin(
+    state: State<'_, AppState>,
+    account_id: String,
+    variant: SkinVariant,
+    png_base64: Option<String>,
+    skin_url: Option<String>,
+) -> AppResult<AccountProfile> {
+    let (acc, token) = resolve_fresh_ms_token(&state, &account_id).await?;
+    let data_root = state.data_root();
+
+    let next_skin_url = if let Some(raw_b64) = png_base64.filter(|s| !s.trim().is_empty()) {
+        let pure_b64 = raw_b64
+            .split_once("base64,")
+            .map(|(_, b)| b)
+            .unwrap_or(&raw_b64);
+        let bytes = STANDARD
+            .decode(pure_b64.trim())
+            .map_err(|e| AppError::from(format!("Invalid skin base64: {}", e)))?;
+        crate::services::auth::microsoft::upload_microsoft_skin(&token, &bytes, &variant).await?;
+        let data_url = crate::services::auth::save_custom_skin_base64(
+            &data_root, &acc.uuid, &raw_b64, false,
+        )?;
+        data_url
+    } else if let Some(url) = skin_url.filter(|s| !s.trim().is_empty()) {
+        let bytes =
+            crate::services::auth::microsoft::apply_microsoft_skin_url(&token, &url, &variant)
+                .await?;
+        let b64 = STANDARD.encode(&bytes);
+        let _ = crate::services::auth::save_custom_skin_base64(&data_root, &acc.uuid, &b64, false);
+        url
+    } else {
+        return Err(AppError::from("Please provide a skin PNG file or URL."));
+    };
+
+    let updated = {
+        let mut accounts = state.accounts.lock().unwrap();
+        let target = accounts
+            .iter_mut()
+            .find(|a| a.id == account_id)
+            .ok_or_else(|| AppError::from(format!("Account '{}' not found", account_id)))?;
+        target.skin_url = Some(next_skin_url);
+        target.skin_variant = variant;
+        target.redacted_for_ipc()
+    };
+    state.save_all()?;
+    Ok(updated)
+}
+
+#[tauri::command]
+async fn reset_mojang_skin(
+    state: State<'_, AppState>,
+    account_id: String,
+) -> AppResult<AccountProfile> {
+    let (_acc, token) = resolve_fresh_ms_token(&state, &account_id).await?;
+    crate::services::auth::microsoft::reset_microsoft_skin(&token).await?;
+    let updated = {
+        let mut accounts = state.accounts.lock().unwrap();
+        let target = accounts
+            .iter_mut()
+            .find(|a| a.id == account_id)
+            .ok_or_else(|| AppError::from(format!("Account '{}' not found", account_id)))?;
+        target.skin_url = None;
+        target.skin_variant = SkinVariant::Classic;
+        target.redacted_for_ipc()
+    };
+    state.save_all()?;
+    Ok(updated)
+}
+
+#[tauri::command]
+async fn set_mojang_cape(
+    state: State<'_, AppState>,
+    account_id: String,
+    cape_id: Option<String>,
+    cape_url: Option<String>,
+) -> AppResult<AccountProfile> {
+    let (_acc, token) = resolve_fresh_ms_token(&state, &account_id).await?;
+    crate::services::auth::microsoft::set_microsoft_cape(&token, cape_id.as_deref()).await?;
+    let updated = {
+        let mut accounts = state.accounts.lock().unwrap();
+        let target = accounts
+            .iter_mut()
+            .find(|a| a.id == account_id)
+            .ok_or_else(|| AppError::from(format!("Account '{}' not found", account_id)))?;
+        target.cape_url = cape_id.as_deref().filter(|s| !s.is_empty()).and(cape_url);
+        target.redacted_for_ipc()
+    };
+    state.save_all()?;
+    Ok(updated)
+}
+
+#[tauri::command]
+async fn list_skin_outfits(state: State<'_, AppState>) -> AppResult<Vec<SavedSkinOutfit>> {
+    let path = outfits_file_path(&state.data_root());
+    if !path.is_file() {
+        return Ok(Vec::new());
+    }
+    let raw = std::fs::read_to_string(&path)?;
+    if raw.trim().is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(serde_json::from_str(&raw).unwrap_or_default())
+}
+
+#[tauri::command]
+async fn save_skin_outfit(
+    state: State<'_, AppState>,
+    outfit: SavedSkinOutfit,
+) -> AppResult<Vec<SavedSkinOutfit>> {
+    let path = outfits_file_path(&state.data_root());
+    let mut outfits: Vec<SavedSkinOutfit> = if path.is_file() {
+        std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|r| serde_json::from_str(&r).ok())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    outfits.retain(|o| o.id != outfit.id);
+    outfits.insert(0, outfit);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(&outfits)?)?;
+    Ok(outfits)
+}
+
+#[tauri::command]
+async fn delete_skin_outfit(
+    state: State<'_, AppState>,
+    outfit_id: String,
+) -> AppResult<Vec<SavedSkinOutfit>> {
+    let path = outfits_file_path(&state.data_root());
+    let mut outfits: Vec<SavedSkinOutfit> = if path.is_file() {
+        std::fs::read_to_string(&path)
+            .ok()
+            .and_then(|r| serde_json::from_str(&r).ok())
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    outfits.retain(|o| o.id != outfit_id);
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(&path, serde_json::to_string_pretty(&outfits)?)?;
+    Ok(outfits)
+}
+
+#[tauri::command]
+async fn search_global_servers(
+    state: State<'_, AppState>,
+    query: Option<String>,
+    region: Option<String>,
+    gamemode: Option<String>,
+    sort: Option<String>,
+    page: Option<usize>,
+    page_size: Option<usize>,
+) -> AppResult<crate::services::instance_io::server_directory::GlobalServerSearchResponse> {
+    let data_root = state.data_root();
+    crate::services::instance_io::server_directory::search_global_servers(
+        &data_root,
+        query.as_deref().unwrap_or(""),
+        region.as_deref().unwrap_or("ALL"),
+        gamemode.as_deref().unwrap_or("ALL"),
+        sort.as_deref().unwrap_or("popular"),
+        page.unwrap_or(0),
+        page_size.unwrap_or(24),
+    )
+    .await
 }
 
 #[tauri::command]
@@ -2275,6 +2537,15 @@ pub fn run() {
             translate_instance_mods,
             clear_translation_cache,
             get_minecraft_news,
+            get_mojang_cosmetics,
+            lookup_mojang_skin,
+            apply_mojang_skin,
+            reset_mojang_skin,
+            set_mojang_cape,
+            list_skin_outfits,
+            save_skin_outfit,
+            delete_skin_outfit,
+            search_global_servers,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

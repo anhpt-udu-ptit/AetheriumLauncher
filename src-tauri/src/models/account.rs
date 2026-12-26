@@ -48,6 +48,45 @@ pub struct DeviceCodeResponse {
     pub interval: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MojangCapeInfo {
+    pub id: String,
+    pub state: String,
+    pub url: String,
+    pub alias: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MojangCosmeticsProfile {
+    pub skin_url: Option<String>,
+    pub skin_variant: SkinVariant,
+    pub capes: Vec<MojangCapeInfo>,
+    pub active_cape_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MojangSkinLookupResult {
+    pub username: String,
+    pub uuid: String,
+    pub skin_url: String,
+    pub variant: SkinVariant,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SavedSkinOutfit {
+    pub id: String,
+    pub name: String,
+    pub skin_url: String,
+    pub variant: SkinVariant,
+    #[serde(default)]
+    pub cape_id: Option<String>,
+    #[serde(default)]
+    pub cape_url: Option<String>,
+    #[serde(default)]
+    pub cape_alias: Option<String>,
+    pub created_at: String,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

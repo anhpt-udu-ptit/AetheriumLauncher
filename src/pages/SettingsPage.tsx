@@ -316,47 +316,71 @@ export const SettingsPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setUiKit('aether-prismatic')}
-              className="ui-panel p-4 text-left flex flex-col gap-2 transition-all hover:brightness-110"
+              className="rounded-xl p-4 text-left flex flex-col gap-3 transition-all hover:bg-[var(--ui-bg-hover)]"
               style={{
-                borderRadius: 'var(--ui-radius-card)',
-                borderColor:
-                  activeKit === 'aether-prismatic'
-                    ? 'var(--ui-accent)'
-                    : 'var(--ui-border-color)',
-                borderWidth: '2px',
+                background: 'var(--ui-bg-elevated)',
+                border: `2px solid ${activeKit === 'aether-prismatic' ? 'var(--ui-success)' : 'var(--ui-border-color)'}`,
               }}
             >
+              {/* Mini UI preview swatch */}
+              <div className="h-20 w-full rounded-lg overflow-hidden flex border border-white/10" style={{ background: '#0B0C10' }}>
+                <div className="w-5 h-full" style={{ background: '#0D0E13', borderRight: '1px solid rgba(255,255,255,0.06)' }} />
+                <div className="flex-1 p-2 flex flex-col justify-between">
+                  <div className="h-2 w-16 rounded-full" style={{ background: 'rgba(255,255,255,0.16)' }} />
+                  <div className="flex items-center justify-center flex-1">
+                    <div className="h-5 w-16 rounded-md" style={{ background: 'linear-gradient(135deg,#22C55E,#10B981)' }} />
+                  </div>
+                  <div className="flex gap-1.5">
+                    <div className="h-3 flex-1 rounded" style={{ background: '#13151C' }} />
+                    <div className="h-3 flex-1 rounded" style={{ background: '#13151C' }} />
+                  </div>
+                </div>
+              </div>
               <div className="flex items-center justify-between">
-                <span className="font-display text-sm font-bold">Aether Prismatic Dark</span>
-                <UiverseBadge tone="accent">DARK</UiverseBadge>
+                <span className="font-display text-sm font-bold">Obsidian Dark</span>
+                <UiverseBadge tone={activeKit === 'aether-prismatic' ? 'success' : 'neutral'}>
+                  {activeKit === 'aether-prismatic' ? 'ACTIVE' : 'DARK'}
+                </UiverseBadge>
               </div>
               <span className="text-xs" style={{ color: 'var(--ui-text-secondary)' }}>
                 {language === 'vi'
-                  ? 'Nền tối kiểu gaming hiện đại với hiệu ứng kính Cyan-Magenta.'
-                  : 'Modern dark gaming interface with Cyan-Magenta chromatic glass.'}
+                  ? 'Nền tối nhám Obsidian tinh gọn với nút khởi chạy Emerald nổi bật.'
+                  : 'Matte Obsidian dark gaming theme with signature Emerald play CTA.'}
               </span>
             </button>
             <button
               type="button"
               onClick={() => setUiKit('aether-pearl')}
-              className="ui-panel p-4 text-left flex flex-col gap-2 transition-all hover:brightness-105"
+              className="rounded-xl p-4 text-left flex flex-col gap-3 transition-all hover:bg-[var(--ui-bg-hover)]"
               style={{
-                borderRadius: 'var(--ui-radius-card)',
-                borderColor:
-                  activeKit === 'aether-pearl'
-                    ? 'var(--ui-accent)'
-                    : 'var(--ui-border-color)',
-                borderWidth: '2px',
+                background: 'var(--ui-bg-elevated)',
+                border: `2px solid ${activeKit === 'aether-pearl' ? 'var(--ui-success)' : 'var(--ui-border-color)'}`,
               }}
             >
+              {/* Mini UI preview swatch */}
+              <div className="h-20 w-full rounded-lg overflow-hidden flex border border-slate-200" style={{ background: '#F2F4F8' }}>
+                <div className="w-5 h-full" style={{ background: '#EAECEF', borderRight: '1px solid rgba(15,23,42,0.08)' }} />
+                <div className="flex-1 p-2 flex flex-col justify-between">
+                  <div className="h-2 w-16 rounded-full" style={{ background: 'rgba(15,23,42,0.18)' }} />
+                  <div className="flex items-center justify-center flex-1">
+                    <div className="h-5 w-16 rounded-md" style={{ background: 'linear-gradient(135deg,#22C55E,#10B981)' }} />
+                  </div>
+                  <div className="flex gap-1.5">
+                    <div className="h-3 flex-1 rounded" style={{ background: '#FFFFFF' }} />
+                    <div className="h-3 flex-1 rounded" style={{ background: '#FFFFFF' }} />
+                  </div>
+                </div>
+              </div>
               <div className="flex items-center justify-between">
-                <span className="font-display text-sm font-bold">Aether Frosted Pearl</span>
-                <UiverseBadge tone="secondary">LIGHT</UiverseBadge>
+                <span className="font-display text-sm font-bold">Pearl Light</span>
+                <UiverseBadge tone={activeKit === 'aether-pearl' ? 'success' : 'neutral'}>
+                  {activeKit === 'aether-pearl' ? 'ACTIVE' : 'LIGHT'}
+                </UiverseBadge>
               </div>
               <span className="text-xs" style={{ color: 'var(--ui-text-secondary)' }}>
                 {language === 'vi'
-                  ? 'Nền sáng kính mờ quang học gọn gàng và sắc nét.'
-                  : 'Clean light frosted glass interface with soft pearl surfaces.'}
+                  ? 'Nền sáng tối giản, sắc nét với điểm nhấn Emerald dịu mắt.'
+                  : 'Clean minimal light interface with crisp contrast and Emerald CTA.'}
               </span>
             </button>
           </div>
@@ -1035,8 +1059,8 @@ export const SettingsPage: React.FC = () => {
           </div>
           <UiverseBadge tone="success" icon={<ShieldCheck className="h-3.5 w-3.5" />}>
             {language === 'vi'
-              ? 'Offline, Skin Server, Modrinth: Không cần Key'
-              : 'Offline, Skin Server, Modrinth: Zero Keys Needed'}
+              ? 'Microsoft Auth, Modrinth, FTB, Technic, ATLauncher: Không cần Key'
+              : 'Microsoft Auth, Modrinth, FTB, Technic, ATLauncher: Zero Keys Needed'}
           </UiverseBadge>
         </div>
 

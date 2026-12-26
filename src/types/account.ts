@@ -22,3 +22,35 @@ export interface DeviceCodeResponse {
   expires_in: number;
   interval: number;
 }
+
+export interface MojangCapeInfo {
+  id: string;
+  state: string;
+  url: string;
+  alias: string;
+}
+
+export interface MojangCosmeticsProfile {
+  skin_url?: string | null;
+  skin_variant: SkinVariant;
+  capes: MojangCapeInfo[];
+  active_cape_id?: string | null;
+}
+
+export interface MojangSkinLookupResult {
+  username: string;
+  uuid: string;
+  skin_url: string;
+  variant: SkinVariant;
+}
+
+export interface SavedSkinOutfit {
+  id: string;
+  name: string;
+  skin_url: string;
+  variant: SkinVariant;
+  cape_id?: string | null;
+  cape_url?: string | null;
+  cape_alias?: string | null;
+  created_at: string;
+}

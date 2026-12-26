@@ -2,7 +2,10 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 use crate::error::{AppError, AppResult};
-use crate::models::account::{AccountProfile, AccountType, DeviceCodeResponse, SkinVariant};
+use crate::models::account::{
+    AccountProfile, AccountType, DeviceCodeResponse, MojangCapeInfo, MojangCosmeticsProfile,
+    MojangSkinLookupResult, SkinVariant,
+};
 
 /// Public OAuth2 client ID fallback supporting Microsoft `consumers` Device Code Flow.
 const DEFAULT_MICROSOFT_CLIENT_ID: &str = "c36a9fb6-4f2a-41ff-90bd-ae7cc92031eb";
@@ -101,9 +104,13 @@ struct McLoginResponse {
 
 #[derive(Deserialize, Debug)]
 struct McProfileTexture {
+    #[serde(default)]
+    id: Option<String>,
     state: Option<String>,
     url: String,
     variant: Option<String>,
+    #[serde(default)]
+    alias: Option<String>,
 }
 
 #[derive(Deserialize, Debug)]
@@ -541,6 +548,245 @@ pub async fn upload_microsoft_skin(
     }
 
     Ok(())
+}
+
+/// Fetches the authenticated player's live skin and owned capes directly from Mojang.
+pub async fn fetch_mojang_cosmetics(access_token: &str) -> AppResult<MojangCosmeticsProfile> {
+    let token = access_token.trim();
+    if token.is_empty() || token == "0" {
+        return Err(AppError::from("Microsoft access token is missing; please re-login."));
+    }
+
+    let client = build_client()?;
+    let resp = client
+        .get(MC_PROFILE_URL)
+        .bearer_auth(token)
+        .send()
+        .await?;
+
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let err_body = resp.text().await.unwrap_or_default();
+        return Err(AppError::from(format!(
+            "Failed to load Mojang profile (HTTP {}): {}",
+            status.as_u16(),
+            err_body
+        )));
+    }
+
+    let profile: McProfileResponse = resp.json().await?;
+    let active_skin = profile
+        .skins
+        .as_deref()
+        .and_then(|skins| {
+            skins
+                .iter()
+                .find(|s| s.state.as_deref() == Some("ACTIVE"))
+                .or_else(|| skins.first())
+        });
+
+    let skin_url = active_skin.map(|s| normalize_mojang_texture_url(&s.url));
+    let skin_variant = match active_skin
+        .and_then(|s| s.variant.as_deref())
+        .map(|v| v.to_ascii_uppercase())
+        .as_deref()
+    {
+        Some("SLIM") => SkinVariant::Slim,
+        _ => SkinVariant::Classic,
+    };
+
+    let mut active_cape_id: Option<String> = None;
+    let capes: Vec<MojangCapeInfo> = profile
+        .capes
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| {
+            let id = c.id.unwrap_or_default();
+            let state = c.state.unwrap_or_else(|| "INACTIVE".to_string());
+            if state.eq_ignore_ascii_case("ACTIVE") && !id.is_empty() {
+                active_cape_id = Some(id.clone());
+            }
+            MojangCapeInfo {
+                id,
+                state,
+                url: normalize_mojang_texture_url(&c.url),
+                alias: c.alias.unwrap_or_else(|| "Cape".to_string()),
+            }
+        })
+        .collect();
+
+    Ok(MojangCosmeticsProfile {
+        skin_url,
+        skin_variant,
+        capes,
+        active_cape_id,
+    })
+}
+
+/// Downloads a skin PNG from any URL (including default skins or Mojang textures) and uploads it to Mojang.
+pub async fn apply_microsoft_skin_url(
+    access_token: &str,
+    skin_url: &str,
+    variant: &SkinVariant,
+) -> AppResult<Vec<u8>> {
+    let trimmed = skin_url.trim();
+    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
+        return Err(AppError::from("Skin URL must start with http:// or https://"));
+    }
+
+    let client = build_client()?;
+    let resp = client.get(trimmed).send().await?;
+    if !resp.status().is_success() {
+        return Err(AppError::from(format!(
+            "Could not download skin texture (HTTP {})",
+            resp.status().as_u16()
+        )));
+    }
+    let bytes = resp.bytes().await?.to_vec();
+    if bytes.len() > 4 * 1024 * 1024 || !bytes.starts_with(&PNG_MAGIC) {
+        return Err(AppError::from("Downloaded skin file is not a valid PNG (max 4MB)."));
+    }
+
+    upload_microsoft_skin(access_token, &bytes, variant).await?;
+    Ok(bytes)
+}
+
+/// Resets the authenticated player's active skin on Mojang Services.
+pub async fn reset_microsoft_skin(access_token: &str) -> AppResult<()> {
+    let token = access_token.trim();
+    if token.is_empty() || token == "0" {
+        return Err(AppError::from("Microsoft access token is missing; please re-login."));
+    }
+    let client = build_client()?;
+    let resp = client
+        .delete("https://api.minecraftservices.com/minecraft/profile/skins/active")
+        .bearer_auth(token)
+        .send()
+        .await?;
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let err_body = resp.text().await.unwrap_or_default();
+        return Err(AppError::from(format!(
+            "Failed to reset Mojang skin (HTTP {}): {}",
+            status.as_u16(),
+            err_body
+        )));
+    }
+    Ok(())
+}
+
+/// Equips or hides the authenticated player's Minecraft cape on Mojang Services.
+pub async fn set_microsoft_cape(access_token: &str, cape_id: Option<&str>) -> AppResult<()> {
+    let token = access_token.trim();
+    if token.is_empty() || token == "0" {
+        return Err(AppError::from("Microsoft access token is missing; please re-login."));
+    }
+    let client = build_client()?;
+    let endpoint = "https://api.minecraftservices.com/minecraft/profile/capes/active";
+    let resp = match cape_id.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(id) => {
+            client
+                .put(endpoint)
+                .bearer_auth(token)
+                .json(&serde_json::json!({ "capeId": id }))
+                .send()
+                .await?
+        }
+        None => client.delete(endpoint).bearer_auth(token).send().await?,
+    };
+    if !resp.status().is_success() {
+        let status = resp.status();
+        let err_body = resp.text().await.unwrap_or_default();
+        return Err(AppError::from(format!(
+            "Failed to update Mojang cape (HTTP {}): {}",
+            status.as_u16(),
+            err_body
+        )));
+    }
+    Ok(())
+}
+
+/// Looks up a player's current Mojang skin URL and arm variant by Minecraft username.
+pub async fn lookup_mojang_skin_by_username(username: &str) -> AppResult<MojangSkinLookupResult> {
+    use base64::Engine as _;
+    let clean = username.trim();
+    if clean.is_empty() || clean.len() > 24 || !clean.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        return Err(AppError::from("Invalid Minecraft username."));
+    }
+
+    let client = build_client()?;
+    let profile_resp = client
+        .get(format!(
+            "https://api.mojang.com/users/profiles/minecraft/{}",
+            clean
+        ))
+        .send()
+        .await?;
+    if !profile_resp.status().is_success() {
+        return Err(AppError::from(format!("Player '{}' not found on Mojang.", clean)));
+    }
+    let profile_json: serde_json::Value = profile_resp.json().await?;
+    let uuid_raw = profile_json
+        .get("id")
+        .and_then(|v| v.as_str())
+        .ok_or_else(|| AppError::from("Mojang profile missing UUID."))?;
+    let actual_name = profile_json
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or(clean)
+        .to_string();
+
+    let sess_resp = client
+        .get(format!(
+            "https://sessionserver.mojang.com/session/minecraft/profile/{}",
+            uuid_raw
+        ))
+        .send()
+        .await?;
+    if !sess_resp.status().is_success() {
+        return Err(AppError::from("Could not fetch skin properties from Mojang session server."));
+    }
+    let sess_json: serde_json::Value = sess_resp.json().await?;
+    let b64 = sess_json
+        .get("properties")
+        .and_then(|v| v.as_array())
+        .and_then(|arr| {
+            arr.iter()
+                .find(|p| p.get("name").and_then(|n| n.as_str()) == Some("textures"))
+        })
+        .and_then(|p| p.get("value").and_then(|v| v.as_str()))
+        .ok_or_else(|| AppError::from("No texture property found for this player."))?;
+
+    let decoded_bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .map_err(|e| AppError::from(format!("Invalid texture base64: {}", e)))?;
+    let decoded: serde_json::Value = serde_json::from_slice(&decoded_bytes)?;
+    let skin_obj = decoded
+        .get("textures")
+        .and_then(|t| t.get("SKIN"))
+        .ok_or_else(|| AppError::from("Player does not have a custom skin texture."))?;
+
+    let raw_url = skin_obj
+        .get("url")
+        .and_then(|u| u.as_str())
+        .ok_or_else(|| AppError::from("Skin texture URL missing."))?;
+    let is_slim = skin_obj
+        .get("metadata")
+        .and_then(|m| m.get("model"))
+        .and_then(|m| m.as_str())
+        .map(|s| s.eq_ignore_ascii_case("slim"))
+        .unwrap_or(false);
+
+    Ok(MojangSkinLookupResult {
+        username: actual_name,
+        uuid: format_hyphenated_uuid(uuid_raw),
+        skin_url: normalize_mojang_texture_url(raw_url),
+        variant: if is_slim {
+            SkinVariant::Slim
+        } else {
+            SkinVariant::Classic
+        },
+    })
 }
 
 #[cfg(test)]
