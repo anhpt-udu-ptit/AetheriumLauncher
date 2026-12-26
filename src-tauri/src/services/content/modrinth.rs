@@ -530,7 +530,11 @@ fn pick_primary_file(version: &ModrinthVersion, is_modpack: bool) -> Option<&Mod
 
 fn is_standard_release_mc_version(ver: &str) -> bool {
     let trimmed = ver.trim();
-    trimmed.starts_with("1.") && !trimmed.contains('-') && !trimmed.contains('w')
+    let parts: Vec<&str> = trimmed.split('.').collect();
+    parts.len() >= 2
+        && parts
+            .iter()
+            .all(|seg| !seg.is_empty() && seg.chars().all(|c| c.is_ascii_digit()))
 }
 
 fn select_best_version(
@@ -560,59 +564,53 @@ fn select_best_version(
         .into_iter()
         .enumerate()
         .max_by(|(idx_a, a), (idx_b, b)| {
-            let score = |v: &ModrinthVersion| -> i32 {
-                let mut s: i32 = 0;
-
-                if let Some(loader) = preferred_loader {
+            let rank = |v: &ModrinthVersion| {
+                let (loader_match, conflict_free, fname_hint) = if let Some(loader) = preferred_loader {
                     let l_lower = loader.to_ascii_lowercase();
-                    let has_loader = v.loaders.iter().any(|x| x.eq_ignore_ascii_case(&l_lower));
-                    if has_loader {
-                        s += 100;
-                    }
-                    if let Some(primary) = pick_primary_file(v, is_modpack) {
+                    let lm = i32::from(v.loaders.iter().any(|x| x.eq_ignore_ascii_case(&l_lower)));
+                    let (cf, fh) = if let Some(primary) = pick_primary_file(v, is_modpack) {
                         let fname = primary.filename.to_ascii_lowercase();
-                        if fname.contains(&l_lower) {
-                            s += 40;
-                        }
-                        // Guard against projects that tag both "fabric" and "neoforge" on a single file
+                        let fh = i32::from(fname.contains(&l_lower));
                         let conflicting = ["neoforge", "forge", "quilt", "fabric"]
                             .iter()
                             .any(|other| *other != l_lower && fname.contains(other));
-                        if conflicting && !fname.contains(&l_lower) {
-                            s -= 60;
-                        }
-                    }
-                }
+                        (i32::from(!(conflicting && fh == 0)), fh)
+                    } else {
+                        (1, 0)
+                    };
+                    (lm, cf, fh)
+                } else {
+                    (1, 1, 0)
+                };
 
-                if v.version_type.as_deref() == Some("release") {
-                    s += 30;
-                } else if v.version_type.as_deref() == Some("beta") {
-                    s += 10;
-                }
+                let channel_rank = match v.version_type.as_deref().map(|s| s.to_ascii_lowercase()).as_deref() {
+                    Some("release") => 3,
+                    Some("beta") => 2,
+                    _ => 1,
+                };
 
-                // When no specific MC version was matched/requested, prefer stable 1.x releases over April Fools snapshots like 26.3
-                if !strict_mc_version
-                    && v.game_versions
-                        .iter()
-                        .any(|gv| is_standard_release_mc_version(gv))
-                {
-                    s += 50;
-                }
+                let standard_mc_rank = i32::from(
+                    !strict_mc_version
+                        && v.game_versions
+                            .iter()
+                            .any(|gv| is_standard_release_mc_version(gv)),
+                );
 
-                s
+                (loader_match, conflict_free, channel_rank, standard_mc_rank, fname_hint)
             };
 
-            let key_a = (
-                score(a),
-                a.date_published.as_deref().unwrap_or(""),
-                std::cmp::Reverse(*idx_a),
-            );
-            let key_b = (
-                score(b),
-                b.date_published.as_deref().unwrap_or(""),
-                std::cmp::Reverse(*idx_b),
-            );
-            key_a.cmp(&key_b)
+            let (lm_a, cf_a, ch_a, sm_a, fh_a) = rank(a);
+            let (lm_b, cf_b, ch_b, sm_b, fh_b) = rank(b);
+            let dt_a = a.date_published.as_deref().unwrap_or("");
+            let dt_b = b.date_published.as_deref().unwrap_or("");
+
+            if is_modpack {
+                (lm_a, cf_a, ch_a, sm_a, dt_a, fh_a, std::cmp::Reverse(*idx_a))
+                    .cmp(&(lm_b, cf_b, ch_b, sm_b, dt_b, fh_b, std::cmp::Reverse(*idx_b)))
+            } else {
+                (lm_a, cf_a, ch_a, sm_a, fh_a, dt_a, std::cmp::Reverse(*idx_a))
+                    .cmp(&(lm_b, cf_b, ch_b, sm_b, fh_b, dt_b, std::cmp::Reverse(*idx_b)))
+            }
         })
         .map(|(_, v)| v)
 }
@@ -1583,5 +1581,69 @@ mod tests {
         let without_raw: ProjectGalleryImage =
             serde_json::from_str(r#"{"url":"https://cdn.modrinth.com/thumb.webp"}"#).unwrap();
         assert!(without_raw.raw_url.is_none());
+    }
+
+    #[test]
+    fn test_select_best_version_modpack_prefers_newest_release_over_newer_alpha() {
+        let older_release = ModrinthVersion {
+            id: "rel_old".to_string(),
+            project_id: None,
+            version_number: Some("1.0.0".to_string()),
+            date_published: Some("2025-02-01T00:00:00Z".to_string()),
+            version_type: Some("release".to_string()),
+            game_versions: vec!["1.21.4".to_string()],
+            loaders: vec!["fabric".to_string()],
+            files: vec![ModrinthFile {
+                hashes: ModrinthFileHashes::default(),
+                url: "https://example.com/old.mrpack".to_string(),
+                filename: "pack-1.0.0.mrpack".to_string(),
+                primary: Some(true),
+                size: Some(1000),
+            }],
+            dependencies: None,
+        };
+        let newest_release = ModrinthVersion {
+            id: "rel_new".to_string(),
+            project_id: None,
+            version_number: Some("2.0.0".to_string()),
+            date_published: Some("2026-04-10T00:00:00Z".to_string()),
+            version_type: Some("release".to_string()),
+            game_versions: vec!["26.1".to_string()],
+            loaders: vec!["fabric".to_string()],
+            files: vec![ModrinthFile {
+                hashes: ModrinthFileHashes::default(),
+                url: "https://example.com/new.mrpack".to_string(),
+                filename: "pack-2.0.0.mrpack".to_string(),
+                primary: Some(true),
+                size: Some(1000),
+            }],
+            dependencies: None,
+        };
+        let newer_alpha = ModrinthVersion {
+            id: "alpha_newer".to_string(),
+            project_id: None,
+            version_number: Some("3.0.0-alpha.1".to_string()),
+            date_published: Some("2026-12-01T00:00:00Z".to_string()),
+            version_type: Some("alpha".to_string()),
+            game_versions: vec!["26.2".to_string()],
+            loaders: vec!["fabric".to_string()],
+            files: vec![ModrinthFile {
+                hashes: ModrinthFileHashes::default(),
+                url: "https://example.com/alpha.mrpack".to_string(),
+                filename: "pack-fabric-3.0.0-alpha.1.mrpack".to_string(),
+                primary: Some(true),
+                size: Some(1000),
+            }],
+            dependencies: None,
+        };
+
+        let picked = select_best_version(
+            vec![newer_alpha, older_release, newest_release],
+            Some("fabric"),
+            false,
+            true,
+        )
+        .expect("should pick newest release");
+        assert_eq!(picked.id, "rel_new");
     }
 }

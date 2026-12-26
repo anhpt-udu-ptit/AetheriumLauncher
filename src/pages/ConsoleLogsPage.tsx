@@ -195,9 +195,9 @@ export const ConsoleLogsPage: React.FC = () => {
   };
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div className="flex shrink-0 flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <Terminal className="h-5 w-5" style={{ color: 'var(--ui-accent)' }} />
           <h1 className="font-display text-lg font-bold">
@@ -244,9 +244,9 @@ export const ConsoleLogsPage: React.FC = () => {
       </div>
 
       {/* Main Split: Log Console (7 cols) + Crash Analyzer (5 cols) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-12 gap-4 overflow-hidden">
         {/* Console Log Viewer */}
-        <UiverseCard padding="md" className="xl:col-span-7 flex flex-col gap-3 min-w-0">
+        <UiverseCard padding="md" className="lg:col-span-7 flex flex-col gap-2.5 min-w-0 min-h-0 h-full overflow-hidden">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-1.5">
               {(
@@ -294,7 +294,7 @@ export const ConsoleLogsPage: React.FC = () => {
 
           <div
             ref={viewportRef}
-            className="h-[440px] overflow-y-auto p-3 font-mono-tech text-xs leading-relaxed flex flex-col gap-1 select-text"
+            className="flex-1 min-h-0 overflow-y-auto p-3 font-mono-tech text-xs leading-relaxed flex flex-col gap-1 select-text"
             style={{
               background: 'var(--ui-bg-canvas)',
               border: 'var(--ui-border-width) solid var(--ui-border-color)',
@@ -351,7 +351,7 @@ export const ConsoleLogsPage: React.FC = () => {
         <UiverseCard
           prismatic
           padding="md"
-          className="xl:col-span-5 flex flex-col gap-4 min-w-0"
+          className="lg:col-span-5 flex flex-col gap-3 min-w-0 min-h-0 h-full overflow-y-auto"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2">

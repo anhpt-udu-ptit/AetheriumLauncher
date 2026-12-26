@@ -128,6 +128,23 @@ export const AccountsSkinPage: React.FC = () => {
 
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
+  const [stageSize, setStageSize] = useState<{ width: number; height: number }>({
+    width: 280,
+    height: 340,
+  });
+
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (!rect || rect.width <= 0 || rect.height <= 0) return;
+      setStageSize({ width: rect.width, height: rect.height });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const flash = (type: 'ok' | 'err', text: string) => {
     setToast({ type, text });
@@ -423,9 +440,9 @@ export const AccountsSkinPage: React.FC = () => {
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[1fr_340px] gap-6 items-start">
+    <div className="grid h-full min-h-0 grid-cols-1 lg:grid-cols-[1fr_300px] xl:grid-cols-[1fr_340px] gap-4 overflow-hidden">
       {/* LEFT WORKSPACE */}
-      <div className="flex flex-col gap-5 min-w-0">
+      <div className="flex h-full min-h-0 min-w-0 flex-col gap-3.5 overflow-y-auto pr-1">
         {toast && (
           <div
             className="flex items-center justify-between gap-2 rounded-xl px-3.5 py-2 text-xs font-medium"
@@ -593,7 +610,7 @@ export const AccountsSkinPage: React.FC = () => {
                 </p>
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 xl:grid-cols-6 gap-3">
+              <div className="grid grid-cols-3 md:grid-cols-5 xl:grid-cols-6 gap-2.5">
                 {DEFAULT_MINECRAFT_SKINS.map((skin) => {
                   const isSelected = draftSkinUrl === skin.url;
                   return (
@@ -605,21 +622,21 @@ export const AccountsSkinPage: React.FC = () => {
                         setDraftSkinB64(null);
                         setDraftVariant(skin.variant);
                       }}
-                      className="group flex flex-col items-center gap-2 rounded-xl p-3 transition-all hover:bg-[var(--ui-bg-hover)]"
+                      className="group flex flex-col items-center gap-1.5 rounded-xl p-2.5 transition-all hover:bg-[var(--ui-bg-hover)]"
                       style={{
                         background: 'var(--ui-bg-surface)',
                         border: `1.5px solid ${isSelected ? 'var(--ui-success)' : 'var(--ui-border-color)'}`,
                       }}
                     >
                       <div
-                        className="flex h-[126px] w-full items-center justify-center rounded-lg"
+                        className="flex h-[92px] w-full items-center justify-center rounded-lg"
                         style={{ background: 'var(--ui-bg-elevated)' }}
                       >
                         <SkinCharacterCardPreview
                           skinUrl={skin.url}
                           variant={skin.variant}
-                          width={54}
-                          height={108}
+                          width={46}
+                          height={84}
                         />
                       </div>
                       <div className="text-center">
@@ -876,9 +893,9 @@ export const AccountsSkinPage: React.FC = () => {
       </div>
 
       {/* RIGHT STICKY 3D STAGE */}
-      <aside className="lg:sticky lg:top-4 flex flex-col gap-3">
+      <aside className="flex h-full min-h-0 flex-col gap-2.5 overflow-hidden">
         <div
-          className="rounded-2xl p-2 flex flex-col gap-2"
+          className="flex-1 min-h-0 rounded-2xl p-2 flex flex-col gap-2 overflow-hidden"
           style={{
             background: 'var(--ui-bg-surface)',
             border: '1px solid var(--ui-border-color)',
@@ -886,7 +903,7 @@ export const AccountsSkinPage: React.FC = () => {
         >
           {/* 3-Tab Segmented Switch */}
           <div
-            className="grid grid-cols-3 rounded-xl p-1 gap-0.5"
+            className="grid shrink-0 grid-cols-3 rounded-xl p-1 gap-0.5"
             style={{ background: 'var(--ui-bg-elevated)' }}
           >
             {(
@@ -916,7 +933,8 @@ export const AccountsSkinPage: React.FC = () => {
 
           {/* Tall Full-Body 3D Studio Stage (opaque studio lighting cone so wallpaper never bleeds through) */}
           <div
-            className="relative flex flex-col items-center justify-center rounded-xl py-2 overflow-hidden"
+            ref={stageRef}
+            className="relative flex-1 min-h-0 flex flex-col items-center justify-center rounded-xl overflow-hidden"
             style={{
               background:
                 activeKit === 'aether-pearl'
@@ -940,8 +958,8 @@ export const AccountsSkinPage: React.FC = () => {
                 skinUrl={draftSkinUrl}
                 capeUrl={activeCapeUrl}
                 variant={draftVariant}
-                width={300}
-                height={420}
+                width={Math.max(200, Math.min(310, Math.floor(stageSize.width - 8)))}
+                height={Math.max(190, Math.min(440, Math.floor(stageSize.height - 8)))}
                 animation="idle"
                 showOuterLayer
                 showElytra={showElytra}
@@ -956,7 +974,7 @@ export const AccountsSkinPage: React.FC = () => {
             <button
               type="button"
               onClick={() => setShowElytra((v) => !v)}
-              className="mx-auto inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors"
+              className="mx-auto shrink-0 inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors"
               style={{
                 background: showElytra ? 'rgba(56, 189, 248, 0.16)' : 'var(--ui-bg-elevated)',
                 color: showElytra ? 'var(--ui-accent)' : 'var(--ui-text-secondary)',
@@ -971,7 +989,7 @@ export const AccountsSkinPage: React.FC = () => {
 
         {/* Save Outfit Pill / Inline Form */}
         {saveOutfitOpen ? (
-          <form onSubmit={handleConfirmSaveOutfit} className="flex gap-1.5">
+          <form onSubmit={handleConfirmSaveOutfit} className="flex shrink-0 gap-1.5">
             <input
               type="text"
               autoFocus
@@ -991,7 +1009,7 @@ export const AccountsSkinPage: React.FC = () => {
           <button
             type="button"
             onClick={() => setSaveOutfitOpen(true)}
-            className="flex h-10 w-full items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-colors hover:brightness-110"
+            className="flex shrink-0 h-10 w-full items-center justify-center gap-2 rounded-xl text-xs font-semibold transition-colors hover:brightness-110"
             style={{
               background: 'rgba(56, 189, 248, 0.13)',
               border: '1px solid rgba(56, 189, 248, 0.28)',
@@ -1007,7 +1025,7 @@ export const AccountsSkinPage: React.FC = () => {
         <button
           type="button"
           onClick={() => setAccountModalOpen(true)}
-          className="flex h-10 w-full items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold transition-colors hover:bg-[var(--ui-bg-hover)]"
+          className="flex shrink-0 h-10 w-full items-center justify-center gap-2 rounded-xl px-3 text-xs font-semibold transition-colors hover:bg-[var(--ui-bg-hover)]"
           style={{
             background: 'var(--ui-bg-surface)',
             border: '1px solid var(--ui-border-color)',

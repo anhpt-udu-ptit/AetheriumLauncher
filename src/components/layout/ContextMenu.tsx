@@ -386,7 +386,7 @@ export const ContextMenu: React.FC = () => {
         top: clampedY,
         width: menuWidth,
         maxHeight: 'calc(100vh - 20px)',
-        background: 'var(--ui-bg-surface)',
+        background: 'var(--ui-bg-popover, var(--ui-bg-surface))',
         backdropFilter: 'var(--ui-backdrop-blur)',
         WebkitBackdropFilter: 'var(--ui-backdrop-blur)',
         border: 'var(--ui-border-width) solid var(--ui-border-strong)',

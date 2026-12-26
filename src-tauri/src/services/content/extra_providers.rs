@@ -122,7 +122,16 @@ pub async fn search_ftb_modpacks(query: &str, limit: usize) -> AppResult<Vec<Con
             latest_version_id: d
                 .get("versions")
                 .and_then(|v| v.as_array())
-                .and_then(|arr| arr.last())
+                .and_then(|arr| {
+                    arr.iter()
+                        .rev()
+                        .find(|ver| {
+                            ver.get("type")
+                                .and_then(|t| t.as_str())
+                                .is_some_and(|t| t.eq_ignore_ascii_case("release"))
+                        })
+                        .or_else(|| arr.last())
+                })
                 .and_then(|ver| ver.get("id"))
                 .and_then(|n| n.as_u64())
                 .map(|n| n.to_string()),

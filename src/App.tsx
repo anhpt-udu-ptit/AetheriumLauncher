@@ -43,7 +43,7 @@ const SettingsPage = React.lazy(() =>
 );
 
 const PageFallback: React.FC = () => (
-  <div className="flex h-64 items-center justify-center">
+  <div className="flex flex-1 min-h-0 items-center justify-center">
     <div
       className="ui-card px-5 py-3 text-sm font-medium"
       style={{ color: 'var(--ui-text-secondary)' }}
@@ -121,9 +121,9 @@ export const App: React.FC = () => {
       <div className="relative z-10 flex min-h-0 flex-1 overflow-hidden">
         <Sidebar onOpenCreateModal={() => setCreateModalOpen(true)} />
 
-        <main className="flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6 sm:py-5 md:px-7">
-          <div className="mx-auto max-w-[1680px]">
-            <div key={activeTab} className="ui-page-enter">
+        <main className="flex-1 min-w-0 min-h-0 overflow-hidden px-3 py-3 sm:px-5 sm:py-4">
+          <div className="mx-auto flex h-full w-full max-w-[1680px] min-h-0 flex-col">
+            <div key={activeTab} className="ui-page-enter flex h-full min-h-0 flex-col">
               <Suspense fallback={<PageFallback />}>{renderActivePage()}</Suspense>
             </div>
           </div>

@@ -185,7 +185,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   };
 
   return (
-    <div className="mx-auto max-w-[1440px] flex flex-col gap-6">
+    <div className="mx-auto flex h-full w-full max-w-[1440px] min-h-0 flex-col gap-3 sm:gap-4 overflow-hidden">
       {/* Hidden browser preview file picker fallback */}
       <input
         ref={browserFileRef}
@@ -196,7 +196,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       />
 
       {/* CLEAN TOP ROW: Active Player + Streak Pill | Quick-Join Real Server Logos */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
           {activeAccount && (
             <button
@@ -324,7 +324,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
       {/* FULL-WIDTH CINEMATIC HERO (Supports custom Video / Image background, auto-paused in hibernation) */}
       <section
-        className="relative overflow-hidden rounded-2xl min-h-[410px] flex flex-col items-center justify-center p-6"
+        className="relative flex-1 min-h-[200px] overflow-hidden rounded-2xl flex flex-col items-center justify-center p-5 sm:p-6"
         style={{
           background:
             'linear-gradient(145deg, #07090F 0%, #0B121E 48%, #071A16 100%)',
@@ -386,13 +386,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <button
                   type="button"
                   onClick={() => stopRunningInstance()}
-                  className="ui-btn ui-btn-danger h-[76px] min-w-[280px] sm:min-w-[330px] flex-col justify-center gap-0.5 rounded-l-xl rounded-r-none px-8"
+                  className="ui-btn ui-btn-danger h-[64px] sm:h-[74px] min-w-[230px] sm:min-w-[310px] flex-col justify-center gap-0.5 rounded-l-xl rounded-r-none px-6 sm:px-8"
                 >
-                  <span className="flex items-center gap-2 font-display text-xl font-extrabold tracking-wide">
+                  <span className="flex items-center gap-2 font-display text-lg sm:text-xl font-extrabold tracking-wide">
                     <Square className="h-4 w-4 fill-current" />
                     {vi ? 'DỪNG GAME' : 'STOP GAME'}
                   </span>
-                  <span className="text-xs font-medium text-white/85 truncate max-w-[260px]">
+                  <span className="text-xs font-medium text-white/85 truncate max-w-[220px] sm:max-w-[260px]">
                     {selectedInstance.name}
                   </span>
                 </button>
@@ -407,9 +407,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     }
                     launchInstance(selectedInstance.id);
                   }}
-                  className="ui-btn ui-btn-play h-[76px] min-w-[280px] sm:min-w-[330px] flex-col justify-center gap-0.5 rounded-l-xl rounded-r-none px-8"
+                  className="ui-btn ui-btn-play h-[64px] sm:h-[74px] min-w-[230px] sm:min-w-[310px] flex-col justify-center gap-0.5 rounded-l-xl rounded-r-none px-6 sm:px-8"
                 >
-                  <span className="flex items-center gap-2.5 font-display text-xl font-extrabold tracking-wide">
+                  <span className="flex items-center gap-2.5 font-display text-lg sm:text-xl font-extrabold tracking-wide">
                     <Play className="h-5 w-5 fill-current" />
                     {isLaunching
                       ? vi
@@ -419,7 +419,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         ? 'KHỞI CHẠY'
                         : 'LAUNCH'}
                   </span>
-                  <span className="text-xs font-medium text-white/90 truncate max-w-[260px]">
+                  <span className="text-xs font-medium text-white/90 truncate max-w-[220px] sm:max-w-[260px]">
                     {selectedInstance.name} • {selectedInstance.mc_version} {selectedInstance.loader}
                   </span>
                 </button>
@@ -429,7 +429,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 type="button"
                 aria-label="Switch instance"
                 onClick={() => setSwitcherOpen((v) => !v)}
-                className={`flex h-[76px] w-12 items-center justify-center rounded-r-xl border-l border-white/20 text-white ${
+                className={`flex h-[64px] sm:h-[74px] w-11 sm:w-12 items-center justify-center rounded-r-xl border-l border-white/20 text-white ${
                   runningPid ? 'ui-btn-danger rounded-l-none' : 'ui-btn-play rounded-l-none'
                 }`}
               >
@@ -579,7 +579,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
       {/* COMPACT 1-ROW PROFILES STRIP */}
       {instances.length > 0 && (
-        <section className="flex flex-col gap-3">
+        <section className="shrink-0 flex flex-col gap-2">
           <div className="flex items-center justify-between">
             <h2 className="font-display text-sm font-bold" style={{ color: 'var(--ui-text-primary)' }}>
               {vi ? 'Hồ sơ' : 'Profiles'}
@@ -595,7 +595,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
             {instances.slice(0, 4).map((inst) => {
               const isSel = inst.id === selectedInstance?.id;
               const lm = LOADER_ACCENT[inst.loader] ?? LOADER_ACCENT.Vanilla;

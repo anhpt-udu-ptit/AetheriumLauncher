@@ -55,7 +55,7 @@ jobs:
         id: prep
         env:
           SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
-          SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
+          SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID || vars.SIGNPATH_ORGANIZATION_ID }}
         run: |
           $tag = "${{ github.event.inputs.tag }}"
           if ([string]::IsNullOrWhiteSpace($tag)) {
@@ -100,9 +100,10 @@ jobs:
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: 'aetherium-launcher'
-          signing-policy-slug: 'release-signing'
+          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID || vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'aetherium-launcher' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIG_SLUG || '' }}
           github-artifact-id: ${{ steps.upload-unsigned.outputs.artifact-id }}
           wait-for-completion: true
           output-artifact-directory: ${{ runner.temp }}/signed-stage
@@ -116,8 +117,10 @@ jobs:
           if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
           New-Item -ItemType Directory -Path $stage | Out-Null
 
+          $signingMode = "unsigned"
           $srcDir = if ((Test-Path $signed) -and ((Get-ChildItem $signed -File).Count -gt 0)) {
             Write-Host "Using SignPath-signed artifacts from $signed"
+            $signingMode = "SignPath Foundation (OSS)"
             $signed
           } else {
             Write-Host "Using unsigned/fallback artifacts from $unsigned"
@@ -143,12 +146,28 @@ jobs:
             $pfxPath = Join-Path $env:RUNNER_TEMP "codesign.pfx"
             [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
             $signtool = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-            if ($signtool) {
-              foreach ($f in @($binForZip, $exeOut, $msiOut)) {
-                & $signtool.FullName sign /f $pfxPath /p $env:SIGN_PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $f
+            if (-not $signtool) {
+              throw "signtool.exe not found on runner"
+            }
+            foreach ($f in @($binForZip, $exeOut, $msiOut)) {
+              & $signtool.FullName sign /f $pfxPath /p $env:SIGN_PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $f
+              if ($LASTEXITCODE -ne 0) {
+                throw "signtool failed for $f (exit $LASTEXITCODE)"
               }
             }
             Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+            $signingMode = "Authenticode PFX"
+          }
+
+          if ($signingMode -ne "unsigned") {
+            Write-Host "Verifying Authenticode signatures ($signingMode)..."
+            foreach ($f in @($binForZip, $exeOut, $msiOut)) {
+              $sig = Get-AuthenticodeSignature -FilePath $f
+              Write-Host "  $(Split-Path $f -Leaf): Status=$($sig.Status) Subject=$($sig.SignerCertificate.Subject)"
+              if ($sig.Status -eq 'NotSigned' -or $sig.Status -eq 'HashMismatch') {
+                throw "Signature verification failed for $f (Status=$($sig.Status))"
+              }
+            }
           }
 
           Compress-Archive -Path $binForZip -DestinationPath $zipOut -Force
@@ -159,6 +178,20 @@ jobs:
             "$h  $(Split-Path $f -Leaf)"
           }
           $lines | Set-Content -Path $sumOut -Encoding ASCII
+          "signing_mode=$signingMode" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+          $summary = @(
+            "### Aetherium Launcher $tag Release",
+            "- **Signing Status**: $signingMode",
+            "",
+            "| File | SHA-256 |",
+            "| :--- | :--- |"
+          )
+          foreach ($line in $lines) {
+            $parts = $line -split "  ", 2
+            $summary += "| ``$($parts[1])`` | ``$($parts[0])`` |"
+          }
+          $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
           Get-ChildItem $stage | Format-Table Name, Length
         env:
           SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}

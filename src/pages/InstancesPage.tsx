@@ -197,8 +197,197 @@ function getPosterVisual(mcVersion: string, loader: ModLoaderType): PosterVisual
   };
 }
 
+interface InstancePosterCoverProps {
+  iconSrc: string | null;
+  name: string;
+  mcVersion: string;
+  loader: ModLoaderType;
+  ramMb: number;
+  isSelected: boolean;
+  visual: PosterVisual;
+  isLight: boolean;
+  onSelect: () => void;
+  onIconError: () => void;
+}
+
+const InstancePosterCover: React.FC<InstancePosterCoverProps> = ({
+  iconSrc,
+  name,
+  mcVersion,
+  loader,
+  ramMb,
+  isSelected,
+  visual,
+  isLight,
+  onSelect,
+  onIconError,
+}) => {
+  const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
+
+  useEffect(() => {
+    setDims(null);
+  }, [iconSrc]);
+
+  const isCompactOrSquare =
+    Boolean(iconSrc) &&
+    (!dims ||
+      Math.min(dims.w, dims.h) < 360 ||
+      Math.abs(dims.w / dims.h - 1) <= 0.35);
+  const isTiny = Boolean(dims && Math.max(dims.w, dims.h) <= 128);
+  const useLightStage = isCompactOrSquare && isLight;
+
+  const bgStyle = isCompactOrSquare
+    ? useLightStage
+      ? 'linear-gradient(160deg, #FFFFFF 0%, #E2E8F0 100%)'
+      : 'linear-gradient(160deg, #171B26 0%, #0D1018 100%)'
+    : visual.gradient;
+
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      className="relative aspect-[3/4] w-full overflow-hidden rounded-xl text-left transition-all duration-200 focus:outline-none"
+      style={{
+        background: bgStyle,
+        boxShadow: isSelected
+          ? '0 0 0 2px var(--ui-success), 0 12px 28px rgba(0,0,0,0.38)'
+          : useLightStage
+            ? '0 4px 16px rgba(15,23,42,0.08)'
+            : '0 6px 20px rgba(0,0,0,0.28)',
+        border:
+          useLightStage && !isSelected
+            ? '1px solid rgba(15,23,42,0.18)'
+            : undefined,
+      }}
+    >
+      {iconSrc ? (
+        isCompactOrSquare ? (
+          <>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background: useLightStage
+                  ? 'radial-gradient(circle at 50% 46%, rgba(2,132,199,0.08) 0%, transparent 68%)'
+                  : 'radial-gradient(circle at 50% 46%, rgba(56,189,248,0.14) 0%, transparent 68%)',
+              }}
+            />
+            <div className="absolute inset-0 flex items-center justify-center p-4">
+              <img
+                src={iconSrc}
+                alt={name}
+                onLoad={(e) =>
+                  setDims({
+                    w: e.currentTarget.naturalWidth,
+                    h: e.currentTarget.naturalHeight,
+                  })
+                }
+                onError={onIconError}
+                className={
+                  isTiny
+                    ? 'w-24 h-24 rounded-2xl object-contain shadow-lg transition-transform duration-300 group-hover:scale-105'
+                    : 'w-[72%] max-h-[62%] aspect-square rounded-2xl object-contain shadow-xl transition-transform duration-300 group-hover:scale-105'
+                }
+                style={{
+                  imageRendering:
+                    dims && dims.w <= 64 ? 'pixelated' : 'auto',
+                }}
+                loading="lazy"
+              />
+            </div>
+          </>
+        ) : (
+          <>
+            <img
+              src={iconSrc}
+              alt={name}
+              onLoad={(e) =>
+                setDims({
+                  w: e.currentTarget.naturalWidth,
+                  h: e.currentTarget.naturalHeight,
+                })
+              }
+              onError={onIconError}
+              className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+              loading="lazy"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/35" />
+          </>
+        )
+      ) : (
+        <>
+          {/* Subtle voxel grid overlay */}
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 opacity-[0.09] transition-opacity duration-200 group-hover:opacity-[0.14]"
+            style={{
+              backgroundImage:
+                'linear-gradient(rgba(255,255,255,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.5) 1px, transparent 1px)',
+              backgroundSize: '20px 20px',
+            }}
+          />
+          <div
+            aria-hidden="true"
+            className="absolute inset-0 transition-transform duration-300 group-hover:scale-105"
+            style={{
+              background: `radial-gradient(circle at 50% 38%, ${visual.glow} 0%, transparent 68%)`,
+            }}
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20" />
+        </>
+      )}
+
+      {/* Minimal top-left loader pill */}
+      <span
+        className="absolute top-2.5 left-2.5 rounded-md px-2 py-0.5 text-[10px] font-bold tracking-wide backdrop-blur-sm"
+        style={
+          useLightStage
+            ? {
+                background: 'rgba(15, 23, 42, 0.08)',
+                color: '#0F172A',
+                border: '1px solid rgba(15, 23, 42, 0.12)',
+              }
+            : {
+                background: visual.loaderBg,
+                color: visual.loaderColor,
+                border: '1px solid rgba(255,255,255,0.12)',
+              }
+        }
+      >
+        {loader}
+      </span>
+
+      {/* Center Version Typography (only when no modpack artwork) */}
+      {!iconSrc && (
+        <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 flex flex-col items-center text-center pointer-events-none">
+          <span className="font-mono-tech text-[10px] font-bold tracking-[0.2em] text-white/75 drop-shadow">
+            {visual.era}
+          </span>
+          <span className="font-display text-2xl sm:text-[26px] font-extrabold tracking-tight text-white drop-shadow-lg leading-none mt-1">
+            {mcVersion}
+          </span>
+        </div>
+      )}
+
+      {/* Subtle bottom metadata label */}
+      <span
+        className="absolute bottom-2.5 left-2.5 font-mono-tech text-[10px] font-semibold"
+        style={{
+          color: useLightStage ? '#334155' : 'rgba(255,255,255,0.88)',
+          textShadow: useLightStage ? 'none' : '0 1px 4px rgba(0,0,0,0.6)',
+        }}
+      >
+        {iconSrc
+          ? `${mcVersion} • ${(ramMb / 1024).toFixed(1)} GB`
+          : `${(ramMb / 1024).toFixed(1)} GB`}
+      </span>
+    </button>
+  );
+};
+
 export const InstancesPage: React.FC = () => {
   const language = useLauncherStore((s) => s.language);
+  const activeKit = useLauncherStore((s) => s.activeKit);
   const settings = useLauncherStore((s) => s.settings);
   const instances = useLauncherStore((s) => s.instances);
   const selectedInstanceId = useLauncherStore((s) => s.selectedInstanceId);
@@ -1022,7 +1211,7 @@ export const InstancesPage: React.FC = () => {
 
   return (
     <div
-      className="relative flex flex-col gap-5"
+      className="relative flex h-full min-h-0 flex-col gap-3 overflow-hidden"
       onDragOver={(e) => {
         e.preventDefault();
         if (!dragOverImport) setDragOverImport(true);
@@ -1051,8 +1240,8 @@ export const InstancesPage: React.FC = () => {
         </div>
       )}
       {/* SINGLE CLEAN LUNAR-STYLE TOOLBAR */}
-      <div className="flex flex-wrap items-center gap-2.5">
-        <div className="w-[140px] shrink-0">
+      <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="w-[132px] shrink-0">
           <UiverseSelect
             ariaLabel={language === 'vi' ? 'Lọc Loader' : 'Filter Loader'}
             value={loaderFilter}
@@ -1065,7 +1254,7 @@ export const InstancesPage: React.FC = () => {
           />
         </div>
 
-        <div className="flex-1 min-w-[200px]">
+        <div className="flex-1 min-w-[160px]">
           <QuestSearchInput
             value={filterQuery}
             onChange={setFilterQuery}
@@ -1078,7 +1267,7 @@ export const InstancesPage: React.FC = () => {
           />
         </div>
 
-        <div className="w-[168px] shrink-0">
+        <div className="w-[152px] shrink-0">
           <UiverseSelect
             ariaLabel={language === 'vi' ? 'Sắp xếp' : 'Sort'}
             value={sortBy}
@@ -1125,15 +1314,15 @@ export const InstancesPage: React.FC = () => {
       )}
 
       {/* MAIN 2-COLUMN LUNAR LAYOUT: POSTER GRID + DOCKED RIGHT INSPECTOR */}
-      <div className="flex flex-col xl:flex-row gap-5 items-start">
+      <div className="flex flex-1 min-h-0 flex-col lg:flex-row gap-4 overflow-hidden">
         {/* Left: Visual Poster Cover Cards Grid */}
-        <div className="flex-1 min-w-0 w-full">
+        <div className="flex-1 min-w-0 min-h-0 h-full overflow-y-auto pr-1">
           {filteredInstances.length > 0 ? (
             <div
-              className={`grid gap-4 ${
+              className={`grid gap-3.5 ${
                 inspectorExpanded
-                  ? 'grid-cols-2 sm:grid-cols-3'
-                  : 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-4'
+                  ? 'grid-cols-2 xl:grid-cols-3'
+                  : 'grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'
               }`}
             >
               {filteredInstances.map((inst) => {
@@ -1150,85 +1339,21 @@ export const InstancesPage: React.FC = () => {
                     data-context-instance-id={inst.id}
                     className="ui-cv-auto group flex flex-col gap-2 min-w-0"
                   >
-                    {/* Poster Cover (3:4 vertical) */}
-                    <button
-                      type="button"
-                      onClick={() => selectInstance(inst.id)}
-                      className="relative aspect-[3/4] w-full overflow-hidden rounded-xl text-left transition-all duration-200 focus:outline-none"
-                      style={{
-                        background: visual.gradient,
-                        boxShadow: isSelected
-                          ? '0 0 0 2px var(--ui-success), 0 12px 28px rgba(0,0,0,0.38)'
-                          : '0 6px 20px rgba(0,0,0,0.28)',
-                      }}
-                    >
-                      {iconSrc ? (
-                        <>
-                          <img
-                            src={iconSrc}
-                            alt={inst.name}
-                            onError={() =>
-                              setBrokenIconIds((m) => ({ ...m, [inst.id]: true }))
-                            }
-                            className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                            loading="lazy"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/35" />
-                        </>
-                      ) : (
-                        <>
-                          {/* Subtle voxel grid overlay */}
-                          <div
-                            aria-hidden="true"
-                            className="absolute inset-0 opacity-[0.09] transition-opacity duration-200 group-hover:opacity-[0.14]"
-                            style={{
-                              backgroundImage:
-                                'linear-gradient(rgba(255,255,255,0.5) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.5) 1px, transparent 1px)',
-                              backgroundSize: '20px 20px',
-                            }}
-                          />
-                          <div
-                            aria-hidden="true"
-                            className="absolute inset-0 transition-transform duration-300 group-hover:scale-105"
-                            style={{
-                              background: `radial-gradient(circle at 50% 38%, ${visual.glow} 0%, transparent 68%)`,
-                            }}
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-transparent to-black/20" />
-                        </>
-                      )}
-
-                      {/* Minimal top-left loader pill */}
-                      <span
-                        className="absolute top-2.5 left-2.5 rounded-md px-2 py-0.5 text-[10px] font-bold tracking-wide backdrop-blur-sm"
-                        style={{
-                          background: visual.loaderBg,
-                          color: visual.loaderColor,
-                          border: '1px solid rgba(255,255,255,0.12)',
-                        }}
-                      >
-                        {inst.loader}
-                      </span>
-
-                      {/* Center Version Typography (only when no modpack artwork) */}
-                      {!iconSrc && (
-                        <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 flex flex-col items-center text-center pointer-events-none">
-                          <span className="font-mono-tech text-[10px] font-bold tracking-[0.2em] text-white/75 drop-shadow">
-                            {visual.era}
-                          </span>
-                          <span className="font-display text-2xl sm:text-[26px] font-extrabold tracking-tight text-white drop-shadow-lg leading-none mt-1">
-                            {inst.mc_version}
-                          </span>
-                        </div>
-                      )}
-
-                      {/* Subtle bottom metadata label */}
-                      <span className="absolute bottom-2.5 left-2.5 font-mono-tech text-[10px] font-semibold text-white/85 drop-shadow">
-                        {iconSrc
-                          ? `${inst.mc_version} • ${(inst.ram_mb / 1024).toFixed(1)} GB`
-                          : `${(inst.ram_mb / 1024).toFixed(1)} GB`}
-                      </span>
-                    </button>
+                    {/* Poster Cover (3:4 vertical, resolution- & theme-adaptive) */}
+                    <InstancePosterCover
+                      iconSrc={iconSrc}
+                      name={inst.name}
+                      mcVersion={inst.mc_version}
+                      loader={inst.loader}
+                      ramMb={inst.ram_mb}
+                      isSelected={isSelected}
+                      visual={visual}
+                      isLight={activeKit === 'aether-pearl'}
+                      onSelect={() => selectInstance(inst.id)}
+                      onIconError={() =>
+                        setBrokenIconIds((m) => ({ ...m, [inst.id]: true }))
+                      }
+                    />
 
                     {/* Clean Footer below Poster (Lunar-style: title + green outline Play + playtime) */}
                     <div className="flex items-center justify-between gap-2 px-0.5">
@@ -1326,10 +1451,10 @@ export const InstancesPage: React.FC = () => {
 
         {/* Right: Docked Inspector Panel (Lunar-style cover + flat tabs + pinned Launch dock) */}
         <aside
-          className={`w-full shrink-0 rounded-2xl overflow-hidden flex flex-col xl:sticky xl:top-0 xl:max-h-[calc(100vh-116px)] transition-[width] duration-200 ${
+          className={`w-full h-full min-h-0 shrink-0 rounded-2xl overflow-hidden flex flex-col transition-[width] duration-200 ${
             inspectorExpanded
-              ? 'xl:w-[680px] 2xl:w-[760px]'
-              : 'xl:w-[440px] 2xl:w-[490px]'
+              ? 'lg:w-[500px] xl:w-[640px] 2xl:w-[740px]'
+              : 'lg:w-[392px] xl:w-[440px] 2xl:w-[488px]'
           }`}
           style={{
             background: 'var(--ui-bg-surface)',
@@ -1347,7 +1472,7 @@ export const InstancesPage: React.FC = () => {
             <>
               {/* Cover Banner Header */}
               <div
-                className="relative h-[116px] shrink-0 overflow-hidden flex flex-col justify-between p-4"
+                className="relative h-[96px] xl:h-[108px] shrink-0 overflow-hidden flex flex-col justify-between p-3.5"
                 style={{ background: selVisual.gradient }}
               >
                 {selIconSrc ? (
@@ -1496,23 +1621,61 @@ export const InstancesPage: React.FC = () => {
                 </div>
               </div>
 
-              {/* Flat 7 Sub-Tabs */}
+              {/* Zero-Scroll 7 Sub-Tabs Grid */}
               <div
-                className="flex items-center gap-1 px-3 py-2 border-b overflow-x-auto shrink-0"
+                className="grid grid-cols-7 gap-0.5 px-2 py-1.5 border-b shrink-0"
                 style={{ borderColor: 'var(--ui-border-color)' }}
               >
                 {(
                   [
-                    { id: 'mods', label: `Mods (${mods.length})`, icon: Package },
-                    { id: 'worlds', label: `Worlds`, icon: Globe },
-                    { id: 'packs', label: `Packs`, icon: Sparkles },
-                    { id: 'screenshots', label: language === 'vi' ? 'Ảnh' : 'Shots', icon: Camera },
-                    { id: 'servers', label: 'Servers', icon: Server },
-                    { id: 'options', label: 'Options', icon: SlidersHorizontal },
-                    { id: 'translate', label: language === 'vi' ? 'Dịch VI' : 'Translate', icon: Languages },
+                    {
+                      id: 'mods',
+                      label: 'Mods',
+                      fullLabel: `Mods (${mods.length})`,
+                      count: mods.length,
+                      icon: Package,
+                    },
+                    {
+                      id: 'worlds',
+                      label: language === 'vi' ? 'Thế giới' : 'Worlds',
+                      fullLabel: language === 'vi' ? 'Thế giới (Worlds)' : 'Worlds',
+                      icon: Globe,
+                    },
+                    {
+                      id: 'packs',
+                      label: 'Packs',
+                      fullLabel: 'Resource & Shader Packs',
+                      icon: Sparkles,
+                    },
+                    {
+                      id: 'screenshots',
+                      label: language === 'vi' ? 'Ảnh' : 'Shots',
+                      fullLabel: language === 'vi' ? 'Ảnh chụp màn hình' : 'Screenshots',
+                      icon: Camera,
+                    },
+                    {
+                      id: 'servers',
+                      label: language === 'vi' ? 'Server' : 'Servers',
+                      fullLabel: language === 'vi' ? 'Máy chủ (Servers)' : 'Servers',
+                      icon: Server,
+                    },
+                    {
+                      id: 'options',
+                      label: language === 'vi' ? 'Tùy chọn' : 'Options',
+                      fullLabel: language === 'vi' ? 'Tùy chọn game (options.txt)' : 'Game Options (options.txt)',
+                      icon: SlidersHorizontal,
+                    },
+                    {
+                      id: 'translate',
+                      label: language === 'vi' ? 'Dịch VI' : 'Translate',
+                      fullLabel: language === 'vi' ? 'Tự động Việt hóa Mod & Quest' : 'Auto Vietnamese Translation',
+                      icon: Languages,
+                    },
                   ] as Array<{
                     id: InspectorTab;
                     label: string;
+                    fullLabel: string;
+                    count?: number;
                     icon: React.ComponentType<{ className?: string }>;
                   }>
                 ).map((tab) => {
@@ -1522,28 +1685,54 @@ export const InstancesPage: React.FC = () => {
                     <button
                       key={tab.id}
                       type="button"
+                      title={tab.fullLabel}
                       onClick={() => setInspectorTab(tab.id)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors"
+                      className="flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-lg min-w-0 transition-colors hover:bg-[var(--ui-bg-hover)]"
                       style={{
                         background: active ? 'var(--ui-bg-hover)' : 'transparent',
-                        color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-muted)',
+                        color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-secondary)',
+                        border: active ? '1px solid var(--ui-border-strong)' : '1px solid transparent',
                       }}
                     >
-                      <Icon className="h-3.5 w-3.5" />
-                      <span>{tab.label}</span>
+                      <span className="inline-flex items-center justify-center gap-0.5">
+                        <Icon className="h-3.5 w-3.5 shrink-0" />
+                        {tab.count !== undefined && (
+                          <span
+                            className="font-mono-tech text-[9px] font-bold leading-none px-1 py-0.5 rounded-full"
+                            style={{
+                              background: active ? 'var(--ui-accent-soft)' : 'var(--ui-bg-elevated)',
+                              color: active ? 'var(--ui-accent)' : 'var(--ui-text-secondary)',
+                            }}
+                          >
+                            {tab.count}
+                          </span>
+                        )}
+                      </span>
+                      <span className="text-[10px] font-semibold leading-tight truncate max-w-full">
+                        {tab.label}
+                      </span>
                     </button>
                   );
                 })}
               </div>
 
               {/* Scrollable Inspector Body */}
-              <div className="flex-1 min-h-[260px] overflow-y-auto p-4 flex flex-col gap-3">
+              <div className="flex-1 min-h-0 overflow-y-auto p-3.5 flex flex-col gap-3">
 
               {/* SUB-TAB 1: MODS */}
               {inspectorTab === 'mods' && (
                 <div className="flex flex-col gap-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
+                      <TactileButton
+                        variant="primary"
+                        size="sm"
+                        onClick={() => setActiveTab('content')}
+                        icon={<Package className="h-3.5 w-3.5" />}
+                      >
+                        {language === 'vi' ? 'Tìm & Cài Mod' : 'Browse Mods'}
+                      </TactileButton>
+
                       <TactileButton
                         variant="secondary"
                         size="sm"
@@ -2495,12 +2684,12 @@ export const InstancesPage: React.FC = () => {
                         </TactileButton>
                       )}
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <div className="grid grid-cols-3 gap-2">
                       {(
                         [
-                          { id: 'Potato', label: 'Potato / Low-End' },
+                          { id: 'Potato', label: 'Potato' },
                           { id: 'Balanced', label: 'Balanced' },
-                          { id: 'CompetitivePvp', label: 'Competitive PvP' },
+                          { id: 'CompetitivePvp', label: 'PvP' },
                         ] as Array<{ id: PerfPresetId; label: string }>
                       ).map((p) => (
                         <TactileButton
@@ -2557,7 +2746,11 @@ export const InstancesPage: React.FC = () => {
                     />
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div
+                    className={`grid gap-3 ${
+                      inspectorExpanded ? 'grid-cols-2' : 'grid-cols-1'
+                    }`}
+                  >
                     <label className="ui-panel p-3 flex flex-col gap-1.5 text-xs" style={{ borderRadius: 'var(--ui-radius-control)' }}>
                       <div className="flex justify-between font-semibold">
                         <span>FOV</span>
@@ -2742,7 +2935,11 @@ export const InstancesPage: React.FC = () => {
                   </div>
 
                   {/* Scan KPI Cards */}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+                  <div
+                    className={`grid gap-2.5 ${
+                      inspectorExpanded ? 'grid-cols-3' : 'grid-cols-2'
+                    }`}
+                  >
                     <div
                       className="ui-card p-3 flex flex-col gap-1"
                       style={{ borderRadius: 'var(--ui-radius-control)' }}
@@ -2841,12 +3038,16 @@ export const InstancesPage: React.FC = () => {
                     className="ui-panel p-4 flex flex-col gap-3.5"
                     style={{ borderRadius: 'var(--ui-radius-control)' }}
                   >
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    <div
+                      className={`grid gap-3 ${
+                        inspectorExpanded ? 'grid-cols-2' : 'grid-cols-1'
+                      }`}
+                    >
                       <div className="flex flex-col gap-1.5 text-xs">
-                        <span className="font-semibold">
+                        <span className="font-semibold truncate">
                           {language === 'vi'
-                            ? 'Nguồn dịch miễn phí (Không giới hạn)'
-                            : 'Free Translation Engine Pool'}
+                            ? 'Nguồn dịch miễn phí'
+                            : 'Translation Engine'}
                         </span>
                         <UiverseSelect
                           ariaLabel="Translation Engine Mode"
@@ -2863,22 +3064,22 @@ export const InstancesPage: React.FC = () => {
                               value: 'AutoFreePool',
                               label:
                                 language === 'vi'
-                                  ? 'Auto Free Pool: Bing/Edge -> Google GTX -> Lingva (Khuyên dùng)'
-                                  : 'Auto Free Pool: Bing/Edge -> Google GTX -> Lingva (Recommended)',
+                                  ? 'Auto Free Pool (Bing/Edge → Google → Lingva)'
+                                  : 'Auto Free Pool (Bing/Edge → Google → Lingva)',
                             },
                             {
                               value: 'BingEdgeOnly',
                               label:
                                 language === 'vi'
-                                  ? 'Chỉ dùng Bing / Microsoft Edge Batch'
-                                  : 'Bing / Microsoft Edge Batch Only',
+                                  ? 'Bing / Microsoft Edge Batch'
+                                  : 'Bing / Microsoft Edge Batch',
                             },
                             {
                               value: 'GoogleGtxOnly',
                               label:
                                 language === 'vi'
-                                  ? 'Chỉ dùng Google Translate GTX'
-                                  : 'Google Translate GTX Only',
+                                  ? 'Google Translate GTX'
+                                  : 'Google Translate GTX',
                             },
                           ]}
                           className="w-full"
@@ -2886,10 +3087,10 @@ export const InstancesPage: React.FC = () => {
                       </div>
 
                       <label className="flex flex-col gap-1.5 text-xs">
-                        <span className="font-semibold">
+                        <span className="font-semibold truncate">
                           {language === 'vi'
-                            ? 'Tên Resource Pack đầu ra (.zip)'
-                            : 'Output Resource Pack Filename (.zip)'}
+                            ? 'File Resource Pack (.zip)'
+                            : 'Output Pack (.zip)'}
                         </span>
                         <input
                           type="text"
@@ -2907,8 +3108,9 @@ export const InstancesPage: React.FC = () => {
                       </label>
                     </div>
 
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 pt-1">
+                    <div className="flex flex-col divide-y divide-[var(--ui-border-color)] pt-1">
                       <UiverseToggle
+                        className="py-2.5"
                         checked={translateOptions.include_kubejs}
                         disabled={translating}
                         onChange={(checked) =>
@@ -2919,11 +3121,13 @@ export const InstancesPage: React.FC = () => {
                         }
                         label={
                           language === 'vi'
-                            ? 'Dịch thêm KubeJS (kubejs/assets/*/lang)'
+                            ? 'Dịch thêm KubeJS'
                             : 'Include KubeJS Lang Files'
                         }
+                        description="kubejs/assets/*/lang"
                       />
                       <UiverseToggle
+                        className="py-2.5"
                         checked={translateOptions.include_ftb_quests}
                         disabled={translating}
                         onChange={(checked) =>
@@ -2934,11 +3138,17 @@ export const InstancesPage: React.FC = () => {
                         }
                         label={
                           language === 'vi'
-                            ? 'Dịch mô tả Nhiệm vụ, Sách hướng dẫn & Thành tựu trong Mod (FTB Quests, BetterQuesting/GTNH, Heracles, HQM, Bountiful, Patchouli, Advancements + Backup)'
-                            : 'Translate Mod Quest Descriptions, Guidebooks & Advancements (FTB Quests, BetterQuesting/GTNH, Heracles, HQM, Bountiful, Patchouli, Advancements + Backup)'
+                            ? 'Dịch Quest, Sách & Thành tựu'
+                            : 'Translate Quests, Guidebooks & Advancements'
+                        }
+                        description={
+                          language === 'vi'
+                            ? 'FTB Quests, BetterQuesting/GTNH, Heracles, HQM, Bountiful, Patchouli (kèm sao lưu)'
+                            : 'FTB Quests, BetterQuesting/GTNH, Heracles, HQM, Bountiful, Patchouli (with backup)'
                         }
                       />
                       <UiverseToggle
+                        className="py-2.5"
                         checked={translateOptions.overwrite_existing_vi}
                         disabled={translating}
                         onChange={(checked) =>
@@ -2949,11 +3159,12 @@ export const InstancesPage: React.FC = () => {
                         }
                         label={
                           language === 'vi'
-                            ? 'Ghi đè key vi_vn có sẵn trong mod'
+                            ? 'Ghi đè key vi_vn có sẵn'
                             : 'Overwrite existing vi_vn in mods'
                         }
                       />
                       <UiverseToggle
+                        className="py-2.5"
                         checked={translateOptions.auto_enable_pack}
                         disabled={translating}
                         onChange={(checked) =>
@@ -2964,11 +3175,13 @@ export const InstancesPage: React.FC = () => {
                         }
                         label={
                           language === 'vi'
-                            ? 'Tự động bật Resource Pack trong options.txt'
-                            : 'Auto-enable Resource Pack in options.txt'
+                            ? 'Tự bật Resource Pack'
+                            : 'Auto-enable Resource Pack'
                         }
+                        description="options.txt"
                       />
                       <UiverseToggle
+                        className="py-2.5"
                         checked={translateOptions.set_game_lang_vi}
                         disabled={translating}
                         onChange={(checked) =>
@@ -2979,7 +3192,7 @@ export const InstancesPage: React.FC = () => {
                         }
                         label={
                           language === 'vi'
-                            ? 'Tự động chuyển ngôn ngữ game sang vi_vn'
+                            ? 'Chuyển ngôn ngữ game sang vi_vn'
                             : 'Set game language to vi_vn'
                         }
                       />
@@ -3214,7 +3427,7 @@ export const InstancesPage: React.FC = () => {
 
               {/* BOTTOM PINNED LAUNCH DOCK (Lunar-style) */}
               <div
-                className="shrink-0 border-t p-3.5 flex flex-col gap-2.5"
+                className="shrink-0 border-t p-3 flex flex-col gap-2"
                 style={{
                   borderColor: 'var(--ui-border-color)',
                   background: 'var(--ui-bg-elevated)',
@@ -3244,19 +3457,28 @@ export const InstancesPage: React.FC = () => {
                       type="button"
                       onClick={() => tauriClient.openInstanceFolder(selectedInstance.id).catch(() => {})}
                       title={language === 'vi' ? 'Mở thư mục' : 'Open folder'}
-                      className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--ui-bg-hover)] transition-colors"
-                      style={{ color: 'var(--ui-text-secondary)' }}
+                      className="flex h-7 w-7 items-center justify-center rounded-lg hover:bg-[var(--ui-bg-hover)] transition-colors"
+                      style={{
+                        background: 'var(--ui-bg-surface)',
+                        border: '1px solid var(--ui-border-color)',
+                        color: 'var(--ui-text-secondary)',
+                      }}
                     >
                       <FolderOpen className="h-3.5 w-3.5" />
                     </button>
                     <button
                       type="button"
                       onClick={() => setActiveTab('content')}
-                      title={language === 'vi' ? 'Thêm Mod/Pack' : 'Browse mods'}
-                      className="flex h-6 w-6 items-center justify-center rounded-md hover:bg-[var(--ui-bg-hover)] transition-colors"
-                      style={{ color: 'var(--ui-text-secondary)' }}
+                      title={language === 'vi' ? 'Khám phá & Cài Mod / Modpack' : 'Browse & Install Mods / Modpacks'}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-bold transition-all hover:brightness-110 active:scale-95 shrink-0"
+                      style={{
+                        background: 'var(--ui-accent-soft)',
+                        color: 'var(--ui-accent)',
+                        border: '1px solid var(--ui-accent)',
+                      }}
                     >
-                      <Package className="h-3.5 w-3.5" />
+                      <Package className="h-3.5 w-3.5 shrink-0" />
+                      <span>{language === 'vi' ? 'Tìm Mod' : 'Browse Mods'}</span>
                     </button>
                   </div>
                 </div>

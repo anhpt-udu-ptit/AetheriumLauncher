@@ -27,10 +27,10 @@ export interface TactileButtonProps
 }
 
 const SIZE_CLASSES: Record<NonNullable<TactileButtonProps['size']>, string> = {
-  sm: 'min-h-[34px] px-3 py-1.5 text-xs',
-  md: 'min-h-[38px] px-3.5 py-2 text-sm',
-  lg: 'min-h-[42px] px-4.5 py-2.5 text-sm',
-  xl: 'min-h-[52px] px-6 py-3 text-base',
+  sm: 'h-9 px-3 text-xs',
+  md: 'h-10 px-4 text-sm',
+  lg: 'h-11 px-5 text-sm',
+  xl: 'h-[52px] px-6 text-base',
 };
 
 const VARIANT_CLASSES: Record<
@@ -71,7 +71,7 @@ export const TactileButton: React.FC<TactileButtonProps> = ({
         VARIANT_CLASSES[variant],
         SIZE_CLASSES[size],
         fullWidth && 'w-full',
-        subtitle ? 'flex-col gap-0.5 py-3' : 'flex-row items-center justify-center',
+        subtitle ? 'flex-col h-auto min-h-[52px] gap-0.5 py-2.5' : 'flex-row items-center justify-center',
         className,
       )}
       {...rest}
@@ -614,7 +614,7 @@ export const UiverseSelect: React.FC<UiverseSelectProps> = ({
         onClick={handleToggle}
         className={clsx(
           'ui-input flex items-center justify-between gap-2 text-left cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed',
-          size === 'sm' ? 'min-h-[34px] px-2.5 py-1 text-xs' : 'min-h-[40px] px-3 py-2 text-xs',
+          size === 'sm' ? 'h-9 min-h-[36px] px-2.5 text-xs' : 'h-10 min-h-[40px] px-3 text-xs',
         )}
         style={{
           borderColor: open ? 'var(--ui-accent)' : undefined,
@@ -646,7 +646,7 @@ export const UiverseSelect: React.FC<UiverseSelectProps> = ({
             )}
             style={{
               ...menuStyle,
-              background: 'var(--ui-bg-surface)',
+              background: 'var(--ui-bg-popover, var(--ui-bg-surface))',
               backdropFilter: 'var(--ui-backdrop-blur)',
               WebkitBackdropFilter: 'var(--ui-backdrop-blur)',
               border: 'var(--ui-border-width) solid var(--ui-border-strong)',

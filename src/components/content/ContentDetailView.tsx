@@ -555,19 +555,32 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
 
   const recommendedVersion = useMemo(() => {
     if (versions.length === 0) return undefined;
+    const sorted = versions
+      .map((v, idx) => {
+        const ts = Date.parse(v.date_published || '');
+        return { v, idx, ts: Number.isFinite(ts) ? ts : 0 };
+      })
+      .sort((a, b) => b.ts - a.ts || a.idx - b.idx)
+      .map((entry) => entry.v);
+
+    const pickNewestByChannel = (list: ContentProjectVersion[]) =>
+      list.find((v) => v.version_type.toLowerCase() === 'release') ??
+      list.find((v) => v.version_type.toLowerCase() === 'beta') ??
+      list[0];
+
     if (targetInstance && !isModpack) {
       const targetMc = targetInstance.mc_version;
       const targetLdr = targetInstance.loader.toLowerCase();
-      const matchBoth = versions.find(
+      const matching = sorted.filter(
         (v) =>
           v.game_versions.includes(targetMc) &&
           (targetLdr === 'vanilla' ||
             v.loaders.length === 0 ||
             v.loaders.some((l) => l.toLowerCase() === targetLdr)),
       );
-      if (matchBoth) return matchBoth;
+      if (matching.length > 0) return pickNewestByChannel(matching);
     }
-    return versions.find((v) => v.version_type === 'release') ?? versions[0];
+    return pickNewestByChannel(sorted);
   }, [versions, targetInstance, isModpack]);
 
   const projectTitle = details?.title ?? item.title;
@@ -704,7 +717,7 @@ export const ContentDetailView: React.FC<ContentDetailViewProps> = ({
   ];
 
   return (
-    <div className="flex flex-col gap-5 min-w-0">
+    <div className="flex h-full min-h-0 flex-col gap-4 overflow-y-auto pr-1 min-w-0">
       {/* Top Breadcrumb Bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <TactileButton

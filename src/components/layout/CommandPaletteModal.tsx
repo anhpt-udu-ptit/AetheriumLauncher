@@ -291,7 +291,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       <div
         className="ui-modal-panel w-full max-w-[580px] rounded-2xl overflow-hidden shadow-2xl flex flex-col max-h-[72vh]"
         style={{
-          background: 'var(--ui-bg-surface)',
+          background: 'var(--ui-bg-popover, var(--ui-bg-surface))',
           border: '1px solid var(--ui-border-strong)',
         }}
       >

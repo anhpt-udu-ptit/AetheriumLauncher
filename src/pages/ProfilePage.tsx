@@ -181,10 +181,10 @@ export const ProfilePage: React.FC = () => {
   };
 
   return (
-    <div className="mx-auto max-w-[1440px] flex flex-col gap-5">
+    <div className="mx-auto flex h-full w-full max-w-[1440px] min-h-0 flex-col gap-3 overflow-y-auto pr-1">
       {/* SECTION 1: PLAYER HEADER CARD */}
       <section
-        className="rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5"
+        className="rounded-2xl p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5"
         style={{
           background: 'var(--ui-bg-surface)',
           border: '1px solid var(--ui-border-color)',
@@ -304,7 +304,7 @@ export const ProfilePage: React.FC = () => {
 
       {/* SECTION 2: GITHUB-STYLE DAILY PLAYTIME HEATMAP */}
       <section
-        className="rounded-2xl p-5 flex flex-col gap-3.5"
+        className="rounded-2xl p-3.5 sm:p-4 flex flex-col gap-3"
         style={{
           background: 'var(--ui-bg-surface)',
           border: '1px solid var(--ui-border-color)',
@@ -347,22 +347,22 @@ export const ProfilePage: React.FC = () => {
           </div>
         </div>
 
-        {/* Scrollable Heatmap Grid */}
+        {/* Fluid Heatmap Grid (zero horizontal scroll) */}
         <div
-          className="overflow-x-auto rounded-xl p-4"
+          className="rounded-xl p-3"
           style={{
             background: isLight ? '#F8FAFC' : '#0D1117',
             border: `1px solid ${isLight ? 'rgba(15,23,42,0.08)' : 'rgba(255,255,255,0.07)'}`,
           }}
         >
-          <div className="inline-flex flex-col gap-1.5 min-w-max">
+          <div className="flex flex-col gap-1.5 w-full">
             {/* Month Labels Row */}
-            <div className="relative flex h-4 pl-8 text-[10px] font-medium" style={{ color: 'var(--ui-text-muted)' }}>
+            <div className="relative h-4 ml-8 text-[10px] font-medium" style={{ color: 'var(--ui-text-muted)' }}>
               {monthLabels.map((m) => (
                 <span
                   key={`${m.col}-${m.text}`}
                   className="absolute whitespace-nowrap"
-                  style={{ left: `${32 + m.col * 15}px` }}
+                  style={{ left: `${(m.col / Math.max(1, weekColumns.length)) * 100}%` }}
                 >
                   {m.text}
                 </span>
@@ -370,26 +370,31 @@ export const ProfilePage: React.FC = () => {
             </div>
 
             {/* Weekday Labels + 53 Week Columns */}
-            <div className="flex gap-2">
+            <div className="flex gap-2 w-full">
               <div
-                className="flex flex-col justify-between py-[1px] text-[10px] font-medium w-6 shrink-0 select-none"
-                style={{ color: 'var(--ui-text-muted)', height: `${7 * 12 + 6 * 3}px` }}
+                className="grid grid-rows-7 gap-[2px] sm:gap-[3px] text-[9px] sm:text-[10px] font-medium w-6 shrink-0 select-none items-center"
+                style={{ color: 'var(--ui-text-muted)' }}
               >
-                <span className="h-[12px] leading-[12px]" />
-                <span className="h-[12px] leading-[12px]">{vi ? 'T2' : 'Mon'}</span>
-                <span className="h-[12px] leading-[12px]" />
-                <span className="h-[12px] leading-[12px]">{vi ? 'T4' : 'Wed'}</span>
-                <span className="h-[12px] leading-[12px]" />
-                <span className="h-[12px] leading-[12px]">{vi ? 'T6' : 'Fri'}</span>
-                <span className="h-[12px] leading-[12px]" />
+                <span />
+                <span className="leading-none">{vi ? 'T2' : 'Mon'}</span>
+                <span />
+                <span className="leading-none">{vi ? 'T4' : 'Wed'}</span>
+                <span />
+                <span className="leading-none">{vi ? 'T6' : 'Fri'}</span>
+                <span />
               </div>
 
-              <div className="flex gap-[3px]">
+              <div
+                className="flex-1 min-w-0 grid gap-[2px] sm:gap-[3px]"
+                style={{
+                  gridTemplateColumns: `repeat(${Math.max(1, weekColumns.length)}, minmax(0, 1fr))`,
+                }}
+              >
                 {weekColumns.map((col, colIdx) => (
-                  <div key={colIdx} className="flex flex-col gap-[3px]">
+                  <div key={colIdx} className="flex flex-col gap-[2px] sm:gap-[3px]">
                     {col.map((day, rowIdx) => {
                       if (!day) {
-                        return <span key={rowIdx} className="h-[12px] w-[12px]" />;
+                        return <span key={rowIdx} className="w-full aspect-square" />;
                       }
                       const fill = palette[day.level] ?? palette[0];
                       const titleText =
@@ -405,7 +410,7 @@ export const ProfilePage: React.FC = () => {
                           onMouseEnter={() => setHoveredDay(day)}
                           onMouseLeave={() => setHoveredDay(null)}
                           onFocus={() => setHoveredDay(day)}
-                          className="h-[12px] w-[12px] rounded-[2px] transition-transform hover:scale-125 focus:outline-none"
+                          className="w-full aspect-square rounded-[2px] transition-transform hover:scale-125 focus:outline-none"
                           style={{
                             background: fill,
                             outline:
@@ -455,7 +460,7 @@ export const ProfilePage: React.FC = () => {
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Left: Playtime by profile */}
         <div
-          className="lg:col-span-5 rounded-2xl p-5 flex flex-col gap-3.5"
+          className="lg:col-span-5 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-3"
           style={{
             background: 'var(--ui-bg-surface)',
             border: '1px solid var(--ui-border-color)',
@@ -535,7 +540,7 @@ export const ProfilePage: React.FC = () => {
 
         {/* Right: Famous Server Ranks & Stats */}
         <div
-          className="lg:col-span-7 rounded-2xl p-5 flex flex-col gap-4"
+          className="lg:col-span-7 rounded-2xl p-3.5 sm:p-4 flex flex-col gap-3"
           style={{
             background: 'var(--ui-bg-surface)',
             border: '1px solid var(--ui-border-color)',
@@ -592,7 +597,7 @@ export const ProfilePage: React.FC = () => {
             {(statsReport?.servers ?? DEFAULT_SERVER_CARDS).map((srv) => (
               <div
                 key={srv.server_id}
-                className={`rounded-xl p-3.5 flex flex-col justify-between gap-2.5 min-h-[106px] ${
+                className={`rounded-xl p-3 flex flex-col justify-between gap-2 min-h-[86px] ${
                   loadingStats ? 'opacity-60' : ''
                 }`}
                 style={{

@@ -50,32 +50,27 @@ SignPath là chương trình phi lợi nhuận của SignPath Foundation tài tr
 - Dự án được public trên GitHub (`anhpt-udu-ptit/AetheriumLauncher`).
 - Có license mã nguồn mở (MIT, Apache 2.0, GPL,...).
 
-**Các bước đăng ký:**
-1. Truy cập [https://about.signpath.io/open-source](https://about.signpath.io/open-source).
-2. Đăng ký tài khoản và gửi liên kết repository GitHub `anhpt-udu-ptit/AetheriumLauncher`.
-3. Ban quản trị SignPath sẽ phê duyệt trong 1-3 ngày làm việc.
-4. Tích hợp GitHub Actions để tự động ký mỗi khi tạo Release:
-   ```yaml
-   name: Sign and Release
-   on:
-     push:
-       tags:
-         - 'v*'
+**Các bước đăng ký & kích hoạt (đã tích hợp sẵn trong `.github/workflows/release.yml`):**
+1. Truy cập [https://signpath.org](https://signpath.org), đăng ký tài khoản SignPath Foundation và gửi repository public `anhpt-udu-ptit/AetheriumLauncher` (đã có `LICENSE` MIT và mục **Code Signing Policy** trong `README.md`).
+2. Sau khi được duyệt (1–3 ngày làm việc), cài **SignPath GitHub App** cho repo và tạo:
+   - Project slug: `aetherium-launcher`
+   - Signing policy slug: `release-signing`
+   - Artifact configuration (XML mẫu bên dưới) để ký cả `*.exe` và `*.msi` bên trong gói artifact ZIP do `actions/upload-artifact@v4` tạo ra.
+3. Vào **GitHub Repo → Settings → Secrets and variables → Actions** và thêm:
+   - **Secrets**: `SIGNPATH_API_TOKEN`, `SIGNPATH_ORGANIZATION_ID` (tuyệt đối không dán token vào chat hoặc commit lên Git).
+   - **Variables (tùy chọn)**: `SIGNPATH_PROJECT_SLUG`, `SIGNPATH_SIGNING_POLICY_SLUG`, `SIGNPATH_ARTIFACT_CONFIG_SLUG` nếu bạn đặt slug khác mặc định.
+4. Vào tab **Actions → Release Windows → Run workflow**, nhập `tag` (ví dụ `v0.9.6`) — workflow sẽ build trên runner của GitHub, gửi artifact sang `signpath/github-action-submit-signing-request@v3`, kiểm tra chữ ký bằng `Get-AuthenticodeSignature` và ghi đè file đã ký lên GitHub Release.
 
-   jobs:
-     sign:
-       runs-on: windows-latest
-       steps:
-         - uses: actions/checkout@v4
-         - name: Sign Artifacts with SignPath
-           uses: signpath/github-action-submit-signing-request@v1
-           with:
-             api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-             organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
-             project-slug: aetherium-launcher
-             signing-policy-slug: release-signing
-             artifact-path: 'release/bundle/msi/*.msi'
-   ```
+**Mẫu Artifact Configuration XML trên SignPath:**
+```xml
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <zip-file>
+    <pe-file path="mc-launcher.exe" />
+    <pe-file path="*-setup.exe" />
+    <msi-file path="*.msi" />
+  </zip-file>
+</artifact-configuration>
+```
 
 ---
 

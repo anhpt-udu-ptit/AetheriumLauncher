@@ -1338,7 +1338,7 @@ export const SettingsPage: React.FC = () => {
               {language === 'vi' ? 'Cập nhật Launcher' : 'Launcher Updates'}
             </h3>
             <UiverseBadge tone="neutral">
-              v{updateInfo?.current_version || '0.9.5'}
+              v{updateInfo?.current_version || '0.9.6'}
             </UiverseBadge>
           </div>
           <div className="flex items-center gap-2">
@@ -1460,7 +1460,7 @@ export const SettingsPage: React.FC = () => {
 
   return (
     <div
-      className="mx-auto max-w-[1200px] rounded-2xl overflow-hidden flex flex-col md:flex-row min-h-[calc(100vh-110px)]"
+      className="h-full min-h-0 w-full mx-auto max-w-[1280px] rounded-2xl overflow-hidden flex flex-col md:flex-row"
       style={{
         background: 'var(--ui-bg-surface)',
         border: '1px solid var(--ui-border-color)',
@@ -1468,7 +1468,7 @@ export const SettingsPage: React.FC = () => {
     >
       {/* Left Navigation Rail (Lunar 2-pane Settings) */}
       <aside
-        className="w-full md:w-[236px] shrink-0 p-3.5 flex flex-col justify-between gap-4 border-b md:border-b-0 md:border-r"
+        className="w-full md:w-[224px] shrink-0 p-3 flex flex-col justify-between gap-3 border-b md:border-b-0 md:border-r md:overflow-y-auto"
         style={{
           background: 'var(--ui-bg-rail)',
           borderColor: 'var(--ui-border-color)',
@@ -1537,7 +1537,7 @@ export const SettingsPage: React.FC = () => {
 
         <div className="hidden md:flex flex-col gap-0.5 px-2 pt-3 text-[11px]" style={{ color: 'var(--ui-text-muted)' }}>
           <span className="font-semibold">
-            Aetherium v{updateInfo?.current_version || '0.9.4'}
+            Aetherium v{updateInfo?.current_version || '0.9.6'}
           </span>
           <span>
             {language === 'vi' ? 'Mã nguồn mở • Không quảng cáo' : 'Open source • Zero ads'}
@@ -1546,7 +1546,7 @@ export const SettingsPage: React.FC = () => {
       </aside>
 
       {/* Right Content Pane */}
-      <div className="flex-1 min-w-0 p-6 lg:p-8 overflow-y-auto">
+      <div className="flex-1 min-w-0 min-h-0 p-5 lg:p-6 overflow-y-auto">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
           <h1 className="font-display text-lg font-bold">
             {normalizedQuery

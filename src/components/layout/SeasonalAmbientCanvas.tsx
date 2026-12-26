@@ -25,9 +25,9 @@ export function resolveActiveSeason(
 }
 
 const PARTICLE_COUNTS: Record<SeasonalEffectIntensity, number> = {
-  subtle: 22,
-  balanced: 40,
-  vivid: 64,
+  subtle: 28,
+  balanced: 50,
+  vivid: 80,
 };
 
 const SPRING_DARK = ['#FFB7D5', '#FFC8DD', '#F9A8D4', '#FDE2ED'];
@@ -103,47 +103,47 @@ function initParticle(
   p.y = scatterY ? Math.random() * h : -24 - Math.random() * 40;
 
   if (season === 'spring') {
-    const depth = 0.65 + p.layer * 0.25;
-    p.size = (5.2 + Math.random() * 4.4) * depth;
-    p.vy = (28 + Math.random() * 24) * depth;
+    const depth = 0.75 + p.layer * 0.25;
+    p.size = (6.5 + Math.random() * 5.2) * depth;
+    p.vy = (28 + Math.random() * 26) * depth;
     p.vx = (16 + Math.random() * 18) * depth;
     p.vRot = (Math.random() - 0.5) * 1.6;
     p.vFlip = 1.4 + Math.random() * 1.8;
     p.swayAmp = 18 + Math.random() * 24;
     p.swaySpeed = 0.9 + Math.random() * 0.7;
-    p.alpha = 0.55 + p.layer * 0.16;
+    p.alpha = 0.68 + p.layer * 0.12;
   } else if (season === 'summer') {
-    const depth = 0.7 + p.layer * 0.25;
+    const depth = 0.75 + p.layer * 0.28;
     p.y = scatterY ? Math.random() * h : h + 16 + Math.random() * 40;
-    p.size = (10 + Math.random() * 11) * depth;
-    p.vy = -(8 + Math.random() * 14) * depth;
+    p.size = (12 + Math.random() * 12) * depth;
+    p.vy = -(9 + Math.random() * 15) * depth;
     p.vx = (Math.random() - 0.5) * 14;
     p.vRot = 0;
     p.vFlip = 0;
-    p.swayAmp = 16 + Math.random() * 22;
+    p.swayAmp = 18 + Math.random() * 24;
     p.swaySpeed = 0.65 + Math.random() * 0.65;
-    p.alpha = 0.45 + Math.random() * 0.45;
+    p.alpha = 0.55 + Math.random() * 0.42;
   } else if (season === 'autumn') {
-    const depth = 0.7 + p.layer * 0.22;
-    p.size = (7 + Math.random() * 5.2) * depth;
+    const depth = 0.75 + p.layer * 0.24;
+    p.size = (8.5 + Math.random() * 5.8) * depth;
     p.vy = (32 + Math.random() * 28) * depth;
     p.vx = (12 + Math.random() * 16) * depth;
     p.vRot = (Math.random() - 0.5) * 1.9;
     p.vFlip = 1.1 + Math.random() * 1.6;
     p.swayAmp = 24 + Math.random() * 30;
     p.swaySpeed = 0.8 + Math.random() * 0.6;
-    p.alpha = 0.6 + p.layer * 0.14;
+    p.alpha = 0.72 + p.layer * 0.11;
   } else {
     // winter
-    const depth = p.layer === 0 ? 0.55 : p.layer === 1 ? 0.9 : 1.25;
-    p.size = (p.layer === 0 ? 2.2 : p.layer === 1 ? 6.5 : 5.4) + Math.random() * 2.2;
-    p.vy = (22 + Math.random() * 24) * depth;
+    const depth = p.layer === 0 ? 0.65 : p.layer === 1 ? 0.95 : 1.3;
+    p.size = (p.layer === 0 ? 2.8 : p.layer === 1 ? 6.8 : 6.5) + Math.random() * 2.4;
+    p.vy = (24 + Math.random() * 26) * depth;
     p.vx = (Math.random() - 0.35) * 16 * depth;
     p.vRot = (Math.random() - 0.5) * 0.85;
     p.vFlip = 0;
-    p.swayAmp = 12 + Math.random() * 18;
+    p.swayAmp = 14 + Math.random() * 18;
     p.swaySpeed = 0.6 + Math.random() * 0.7;
-    p.alpha = p.layer === 0 ? 0.32 : p.layer === 1 ? 0.52 : 0.78;
+    p.alpha = p.layer === 0 ? 0.5 : p.layer === 1 ? 0.75 : 0.92;
   }
 }
 
@@ -227,11 +227,6 @@ export const SeasonalAmbientCanvas: React.FC = React.memo(() => {
     if (!canvas) return;
     const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
-
-    const reducedMotion =
-      typeof window !== 'undefined' &&
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reducedMotion) return;
 
     const palette =
       resolvedSeason === 'spring'
@@ -413,7 +408,7 @@ export const SeasonalAmbientCanvas: React.FC = React.memo(() => {
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-[15]"
+      className="pointer-events-none fixed inset-0 z-[2]"
     />
   );
 });

@@ -668,10 +668,9 @@ export const ContentBrowserPage: React.FC = () => {
     if (isModpack) {
       try {
         const useExisting = modpackMode === 'existing' && targetInstance;
-        const explicitMc = version?.game_versions?.[0] ?? null;
-        const explicitLoader = version?.loaders?.[0]
-          ? resolvePreferredLoader(version.loaders[0])
-          : null;
+        const explicitMc = version?.game_versions?.[0] ?? selectedVersions[0] ?? null;
+        const rawLoader = version?.loaders?.[0] ?? selectedLoaders[0];
+        const explicitLoader = rawLoader ? resolvePreferredLoader(rawLoader) : null;
         const resultInst = await installModpackAsInstance(
           effectiveItem,
           useExisting ? targetInstance.id : null,
@@ -899,12 +898,12 @@ export const ContentBrowserPage: React.FC = () => {
   }
 
   return (
-    <div className="flex flex-col lg:flex-row gap-6 items-start">
+    <div className="flex h-full min-h-0 flex-col lg:flex-row gap-4 overflow-hidden">
       {/* MAIN LEFT COLUMN: CLEAN SINGLE BAR + HORIZONTAL LUNAR-STYLE ROWS */}
-      <div className="flex-1 min-w-0 w-full flex flex-col gap-4">
+      <div className="flex-1 min-w-0 min-h-0 h-full flex flex-col gap-3 overflow-hidden">
         {/* Single Clean Top Bar */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="w-[148px] shrink-0">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="w-[136px] shrink-0">
             <UiverseSelect
               ariaLabel={language === 'vi' ? 'Loại nội dung' : 'Content type'}
               value={category}
@@ -920,7 +919,7 @@ export const ContentBrowserPage: React.FC = () => {
             />
           </div>
 
-          <div className="flex-1 min-w-[200px]">
+          <div className="flex-1 min-w-[160px]">
             <QuestSearchInput
               value={query}
               onChange={(val) => {
@@ -942,7 +941,7 @@ export const ContentBrowserPage: React.FC = () => {
             onClick={handleBatchCheck}
             title={translate(language, 'content.batchUpdate')}
             aria-label={translate(language, 'content.batchUpdate')}
-            className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-[var(--ui-bg-hover)] disabled:opacity-40"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl transition-colors hover:bg-[var(--ui-bg-hover)] disabled:opacity-40"
             style={{
               background: 'var(--ui-bg-elevated)',
               border: '1px solid var(--ui-border-color)',
@@ -952,7 +951,7 @@ export const ContentBrowserPage: React.FC = () => {
             <RefreshCw className={`h-4 w-4 ${batchChecking ? 'animate-spin' : ''}`} />
           </button>
 
-          <div className="w-[162px] shrink-0">
+          <div className="w-[152px] shrink-0">
             <UiverseSelect
               ariaLabel="Sort results"
               value={sortBy}
@@ -971,7 +970,7 @@ export const ContentBrowserPage: React.FC = () => {
 
         {/* Active Filter Chips (only visible when filtering) */}
         {hasActiveFilters && (
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
             {selectedVersions.map((ver) => (
               <button
                 key={`ver-${ver}`}
@@ -1056,7 +1055,7 @@ export const ContentBrowserPage: React.FC = () => {
 
         {statusBanner && (
           <div
-            className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-xs font-medium"
+            className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-2.5 text-xs font-medium"
             style={{
               background:
                 statusBanner.type === 'err'
@@ -1136,6 +1135,8 @@ export const ContentBrowserPage: React.FC = () => {
           </div>
         )}
 
+        {/* Scrollable Results Region */}
+        <div className="flex-1 min-h-0 overflow-y-auto pr-1 flex flex-col gap-2.5">
         {/* HORIZONTAL LUNAR-STYLE RESULT ROWS */}
         {loadingSearch ? (
           <div className="flex flex-col divide-y divide-[var(--ui-border-color)]">
@@ -1387,11 +1388,12 @@ export const ContentBrowserPage: React.FC = () => {
             )}
           </div>
         )}
+        </div>
 
         {/* Minimal Pagination Bar */}
         {(pageIndex > 0 || results.length >= pageSize) && (
           <div
-            className="flex items-center justify-between gap-3 pt-4 border-t"
+            className="flex shrink-0 items-center justify-between gap-3 pt-2.5 border-t"
             style={{ borderColor: 'var(--ui-border-color)' }}
           >
             <TactileButton
@@ -1436,7 +1438,7 @@ export const ContentBrowserPage: React.FC = () => {
       </div>
 
       {/* RIGHT FILTER SIDEBAR (Lunar-style 5-source switcher + Target Instance + 2-col categories) */}
-      <aside className="w-full lg:w-[308px] xl:w-[330px] shrink-0 flex flex-col gap-4 lg:sticky lg:top-0">
+      <aside className="w-full lg:w-[276px] xl:w-[312px] shrink-0 lg:h-full min-h-0 overflow-y-auto pr-0.5 flex flex-col gap-3">
         {/* 5-Source Switcher: 2 primary + 3 modpack providers */}
         <div className="flex flex-col gap-1.5">
           <div

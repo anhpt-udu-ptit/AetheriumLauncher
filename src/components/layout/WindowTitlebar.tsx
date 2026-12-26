@@ -348,7 +348,7 @@ export const WindowTitlebar: React.FC = () => {
             <div
               className="ui-popover-enter absolute right-0 top-[calc(100%+6px)] z-50 w-56 rounded-xl p-1.5 shadow-2xl flex flex-col gap-0.5"
               style={{
-                background: 'var(--ui-bg-surface)',
+                background: 'var(--ui-bg-popover, var(--ui-bg-surface))',
                 border: '1px solid var(--ui-border-strong)',
               }}
             >
@@ -501,7 +501,7 @@ export const WindowTitlebar: React.FC = () => {
             <div
               className="ui-popover-enter absolute right-0 top-[calc(100%+6px)] z-50 w-64 rounded-xl p-1.5 shadow-2xl"
               style={{
-                background: 'var(--ui-bg-surface)',
+                background: 'var(--ui-bg-popover, var(--ui-bg-surface))',
                 border: '1px solid var(--ui-border-strong)',
               }}
             >
@@ -572,7 +572,7 @@ export const WindowTitlebar: React.FC = () => {
                   <div
                     className="ui-popover-enter absolute right-[calc(100%+8px)] top-0 z-50 w-64 rounded-xl p-1.5 shadow-2xl"
                     style={{
-                      background: 'var(--ui-bg-surface)',
+                      background: 'var(--ui-bg-popover, var(--ui-bg-surface))',
                       border: '1px solid var(--ui-border-strong)',
                     }}
                   >

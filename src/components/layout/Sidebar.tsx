@@ -63,13 +63,15 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCreateModal }) => {
     isActive: boolean,
     onClick: () => void,
     showDot = false,
-  ) => (
+  ) => {
+    const isContentHighlight = id === 'content';
+    return (
     <div key={id} className="group relative flex w-full items-center justify-center">
       {isActive && (
         <span
           className="absolute left-0 h-5 w-[3px] rounded-r-full transition-all duration-200"
           style={{
-            background: 'var(--ui-text-primary)',
+            background: isContentHighlight ? 'var(--ui-accent)' : 'var(--ui-text-primary)',
             boxShadow: '0 0 10px rgba(56, 189, 248, 0.35)',
           }}
         />
@@ -86,8 +88,25 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCreateModal }) => {
             : 'hover:bg-[var(--ui-bg-hover)] hover:scale-105 active:scale-95',
         )}
         style={{
-          background: isActive ? 'var(--ui-bg-hover)' : undefined,
-          color: isActive ? 'var(--ui-text-primary)' : 'var(--ui-text-muted)',
+          background: isActive
+            ? isContentHighlight
+              ? 'var(--ui-accent-soft)'
+              : 'var(--ui-bg-hover)'
+            : isContentHighlight
+              ? 'var(--ui-accent-soft)'
+              : undefined,
+          color: isActive
+            ? isContentHighlight
+              ? 'var(--ui-accent)'
+              : 'var(--ui-text-primary)'
+            : isContentHighlight
+              ? 'var(--ui-accent)'
+              : 'var(--ui-text-secondary)',
+          border: isContentHighlight
+            ? isActive
+              ? '1px solid var(--ui-accent)'
+              : '1px solid rgba(56, 189, 248, 0.24)'
+            : undefined,
         }}
       >
         <Icon className="h-[19px] w-[19px]" />
@@ -111,7 +130,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCreateModal }) => {
         {label}
       </span>
     </div>
-  );
+    );
+  };
 
   return (
     <>

@@ -1,10 +1,10 @@
 # Aetherium Launcher
 
-![Version](https://img.shields.io/badge/version-0.8.0-blue)
+![Version](https://img.shields.io/badge/version-0.9.6-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-informational)
 
-Aetherium Launcher là trình khởi chạy Minecraft hiện đại được xây dựng trên nền tảng Tauri v2 và React 19, tích hợp hệ thống đa giao diện Morphing Engine lấy cảm hứng từ Uiverse UI Kits cùng bộ công cụ tối ưu phần cứng, quản lý instance, máy chủ, tài nguyên Modrinth & CurseForge, tự động Việt hóa Mod/Modpack và tự động cập nhật.
+Aetherium Launcher là trình khởi chạy Minecraft mã nguồn mở hiện đại được xây dựng trên nền tảng Tauri v2 và React 19 — không quảng cáo, giao diện tối giản Obsidian Dark / Pearl Light kèm hiệu ứng 4 mùa mượt mà, cô lập từng hồ sơ (instance), hỗ trợ 5 kho mod/modpack, tự động Việt hóa mod & quest, theo dõi chuỗi ngày chơi & thống kê máy chủ và tự động cập nhật an toàn.
 
 ## Demo
 
@@ -13,13 +13,13 @@ Aetherium Launcher là trình khởi chạy Minecraft hiện đại được xâ
 
 ## Tính năng nổi bật
 
-- Hệ thống giao diện Morphing Engine: Chuyển đổi linh hoạt giữa 6 bộ UI Kits (OVERWORLD 16-bit RPG, Aether Frosted Pearl, Aether Prismatic Dark, Tessera Isometric Forest, Savepoint Obsidian, Nightdesk Telemetry) và tùy chỉnh tự do trong Custom Theme Studio.
-- Tối ưu hiệu năng & phần cứng (Auto-Tune & OS Boost): Tự động nhận diện CPU (P-Core/E-Core), RAM và GPU rời; đề xuất bộ nhớ và cờ JVM/GC (PvP Low-Latency, Aikar, Generational ZGC, Shenandoah); hỗ trợ kích hoạt High Performance GPU/Power Plan trên Windows, lọc thư viện native đúng kiến trúc (hỗ trợ cả Minecraft 26.x / Java 25) và theo dõi telemetry tiến trình thực tế.
-- Tự động Việt hóa Mod & Modpack: Quét tệp ngôn ngữ trong mod `.jar`, nguồn mở rộng (`kubejs`, `resources`, `txloader`, `openloader`, `global_packs`, `paxi`), sách hướng dẫn/Quest Book **Patchouli**, **Thành tựu Mod (Advancements)** viết cứng (xuất Datapack `Auto_Vietnamese_Advancements.zip`) và toàn bộ hệ thống nhiệm vụ in-game (FTB Quests 1.12+/SNBT, BetterQuesting/GTNH, Heracles, HQM, Bountiful) kèm bảo toàn định dạng (`&`, `&#hex`, `$(...)`) và sao lưu an toàn; đóng gói thành Resource Pack (`Auto_Vietnamese_Mods.zip`).
-- MC Tools Studio tích hợp: Tạo Totem of Undying kèm xem trước trực tiếp (hỗ trợ Classic/Slim, lớp ngoài 3D, độ phân giải 16×16/32×32 HD và pack format tới 69) và ảnh đại diện 2D từ skin, trình vẽ Skin Painter 64×64 kèm xem trước 3D, cùng xưởng đóng gói Resource Pack (Custom Paintings & pack format).
-- Danh bạ Máy chủ & Quick Play: Khám phá danh sách máy chủ tuyển chọn (Việt Nam & quốc tế), kiểm tra ping/MOTD thời gian thực, lưu vào `servers.dat` và kết nối nhanh trực tiếp vào máy chủ.
-- Trình duyệt Modrinth & CurseForge: Tìm kiếm, xem chi tiết mô tả, thư viện ảnh, danh sách phiên bản, kiểm tra phụ thuộc, quét xung đột mod và cập nhật hàng loạt (hỗ trợ Mod, Modpack `.mrpack` / CurseForge `.zip` với kiểm soát tỷ lệ nén chống zip-bomb, Resource Pack và Shader; Modrinth miễn phí không cần API key, CurseForge dùng `x-api-key` cấu hình trong Cài đặt).
-- Quản lý đa tài khoản, Java & Tự động cập nhật: Hỗ trợ Microsoft OAuth2 Device Code, Offline + Local Yggdrasil Skin Server, Ely.by/LittleSkin; tự động tải JRE Adoptium/Azul Zulu; tích hợp System Tray và cơ chế tự động cập nhật an toàn qua GitHub Releases.
+- **Giao diện gọn gàng & Hiệu ứng nền 4 mùa**: Hỗ trợ 2 chế độ **Obsidian Dark** và **Pearl Light** tương phản sắc nét, bố cục vừa khít 1 màn hình ở mọi kích thước cửa sổ (`1024×680` trở lên), hiệu ứng nền động **Xuân (Hoa đào) / Hạ (Đom đóm) / Thu (Lá vàng) / Đông (Tuyết rơi)** tự tạm dừng khi vào game hoặc ẩn cửa sổ.
+- **Đăng nhập Microsoft chính chủ & Đa tài khoản**: Bắt buộc xác thực Microsoft OAuth2 (cửa sổ popup trực tiếp hoặc device code dự phòng), hỗ trợ chuyển đổi nhanh giữa nhiều tài khoản trong phiên; hồ sơ người chơi hiển thị **biểu đồ nhiệt giờ chơi 53 tuần kiểu GitHub** và chuỗi ngày chơi lưu riêng theo UUID từng tài khoản.
+- **3D Skin & Cape Studio**: Xem trước nhân vật 3D với ánh sáng studio và bóng đổ chân thực, tra cứu skin theo tên/URL, tải file PNG, quản lý áo choàng & lưu bộ diện mạo.
+- **Quản lý Instance & 5 nguồn Mod/Modpack**: Cô lập từng hồ sơ chơi riêng biệt; tìm kiếm và cài đặt trực tiếp từ **Modrinth, CurseForge, FTB, Technic và ATLauncher** (mặc định chọn bản `release` mới nhất cho modpack), hỗ trợ kéo thả `.mrpack`/`.zip`, kiểm tra cập nhật hàng loạt và quét xung đột mod.
+- **Tối ưu hiệu năng & Phần cứng**: Tự động nhận diện CPU/RAM/GPU rời, đề xuất bộ nhớ và cờ JVM/GC (PvP Low-Latency, Aikar, Generational ZGC, Shenandoah), hỗ trợ thư viện native đúng kiến trúc (bao gồm Minecraft 26.x / Java 25) cùng bảng Console & phân tích crash tự động.
+- **Tự động Việt hóa Mod & Quest**: Quét tệp ngôn ngữ `.jar`, `kubejs`, sách **Patchouli**, **Advancements** và các hệ thống nhiệm vụ (FTB Quests SNBT, BetterQuesting/GTNH, Heracles, HQM, Bountiful) kèm bảo toàn định dạng và sao lưu an toàn.
+- **Danh bạ Máy chủ toàn cầu & Rank/Stat**: Khám phá máy chủ kèm ping/MOTD thời gian thực, Quick Play IP, xem xếp hạng/chỉ số trên các máy chủ phổ biến (Hypixel, Wynncraft, Minehut, 2b2t) không cần nhập API key.
 
 ## Công nghệ sử dụng
 
@@ -31,14 +31,14 @@ Aetherium Launcher là trình khởi chạy Minecraft hiện đại được xâ
 
 Yêu cầu hệ thống: Windows 10/11 64-bit, Node.js 20 trở lên, Rust 1.80+ (với `cargo` và toolchain MinGW-w64 hoặc MSVC), Microsoft Edge WebView2 Runtime và Java Runtime Environment (JRE/JDK 8, 17, 21 hoặc 25 tùy phiên bản Minecraft).
 
-Liên kết tải Release: Truy cập trang [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v0.8.0) để tải gói cài đặt phù hợp với hệ thống Windows x64:
-- `Aetherium-Launcher-v0.8.0-windows-x64-setup.exe`: Bộ cài đặt NSIS tiêu chuẩn tự động thiết lập và tạo shortcut.
-- `Aetherium-Launcher-v0.8.0-windows-x64.msi`: Gói cài đặt Windows Installer (.msi).
-- `Aetherium-Launcher-v0.8.0-windows-x64-portable.zip`: Gói chạy ngay dạng Portable không cần cài đặt.
+Liên kết tải Release: Truy cập trang [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v0.9.6) để tải gói cài đặt phù hợp với hệ thống Windows x64:
+- `Aetherium-Launcher-v0.9.6-windows-x64-setup.exe`: Bộ cài đặt NSIS tiêu chuẩn tự động thiết lập và tạo shortcut.
+- `Aetherium-Launcher-v0.9.6-windows-x64.msi`: Gói cài đặt Windows Installer (.msi).
+- `Aetherium-Launcher-v0.9.6-windows-x64-portable.zip`: Gói chạy ngay dạng Portable không cần cài đặt.
 
 Xác minh tính toàn vẹn gói tải xuống bằng mã băm SHA-256 đối chiếu với tệp `SHA256SUMS.txt`:
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v0.8.0-windows-x64-setup.exe
+Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v0.9.6-windows-x64-setup.exe
 ```
 
 Các bước biên dịch và khởi chạy từ mã nguồn:

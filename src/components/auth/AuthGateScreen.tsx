@@ -178,7 +178,7 @@ export const AuthGateScreen: React.FC = () => {
 
       {/* RIGHT LOGIN PANEL (Lunar-inspired feature highlights + mandatory Microsoft auth) */}
       <div
-        className="flex w-full lg:w-[468px] xl:w-[500px] shrink-0 flex-col justify-between p-6 sm:p-8 border-l"
+        className="flex w-full lg:w-[468px] xl:w-[500px] shrink-0 flex-col justify-between p-5 sm:p-7 overflow-y-auto border-l"
         style={{
           background: '#11131A',
           borderColor: 'rgba(255,255,255,0.07)',

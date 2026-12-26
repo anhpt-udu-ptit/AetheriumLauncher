@@ -466,9 +466,9 @@ export const ServersPage: React.FC = () => {
   const canJoin = Boolean(selectedInstance && activeAccount && !isLaunching);
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden">
       {/* Sleek Single Toolbar (Lunar-Style) */}
-      <div className="flex flex-wrap items-center gap-2.5">
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
         <div
           className="inline-flex rounded-xl p-1 gap-0.5"
           style={{
@@ -532,7 +532,7 @@ export const ServersPage: React.FC = () => {
 
             <UiverseSelect
               ariaLabel="Region"
-              size="sm"
+              size="md"
               value={region}
               onChange={(v) => {
                 setRegion(v);
@@ -544,12 +544,12 @@ export const ServersPage: React.FC = () => {
                   (r) => ({ value: r, label: r }),
                 ),
               ]}
-              className="w-32"
+              className="w-28"
             />
 
             <UiverseSelect
               ariaLabel="Gamemode"
-              size="sm"
+              size="md"
               value={gamemode}
               onChange={(v) => {
                 setGamemode(v);
@@ -559,12 +559,12 @@ export const ServersPage: React.FC = () => {
                 { value: 'ALL', label: language === 'vi' ? 'Mọi chế độ' : 'All Modes' },
                 ...gamemodes.map((g) => ({ value: g, label: g })),
               ]}
-              className="w-36"
+              className="w-32"
             />
 
             <UiverseSelect
               ariaLabel="Sort"
-              size="sm"
+              size="md"
               value={sort}
               onChange={(v) => {
                 setSort(v as 'popular' | 'players' | 'name');
@@ -575,14 +575,14 @@ export const ServersPage: React.FC = () => {
                 { value: 'players', label: language === 'vi' ? 'Đông nhất' : 'Players' },
                 { value: 'name', label: language === 'vi' ? 'Tên A-Z' : 'Name A-Z' },
               ]}
-              className="w-32"
+              className="w-28"
             />
           </>
         )}
 
         <TactileButton
           variant="secondary"
-          size="sm"
+          size="md"
           loading={pinging}
           onClick={handlePingVisible}
           icon={<RefreshCw className="h-3.5 w-3.5" />}
@@ -606,6 +606,7 @@ export const ServersPage: React.FC = () => {
       {/* GLOBAL 3-COLUMN REAL ARTWORK GRID */}
       {viewMode === 'global' ? (
         <>
+          <div className="flex-1 min-h-0 overflow-y-auto pr-1">
           {loading ? (
             <div className="flex items-center justify-center gap-2 py-20 text-sm" style={{ color: 'var(--ui-text-muted)' }}>
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -639,10 +640,11 @@ export const ServersPage: React.FC = () => {
               ))}
             </div>
           )}
+          </div>
 
           {/* Pagination */}
           {totalPages > 1 && (
-            <div className="flex items-center justify-center gap-3 pt-2">
+            <div className="flex shrink-0 items-center justify-center gap-3 pt-1">
               <TactileButton
                 variant="secondary"
                 size="sm"
@@ -669,7 +671,7 @@ export const ServersPage: React.FC = () => {
         </>
       ) : (
         /* SAVED SERVERS */
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-1 min-h-0 flex-col gap-3 overflow-y-auto pr-1">
           <form onSubmit={handleAddCustomSaved} className="flex flex-wrap gap-2">
             <input
               type="text"

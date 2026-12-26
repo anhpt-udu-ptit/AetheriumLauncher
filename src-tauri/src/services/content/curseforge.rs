@@ -1184,7 +1184,11 @@ fn cf_loader_tag(loader: &ModLoaderType) -> Option<&'static str> {
 
 fn is_standard_release_mc(v: &str) -> bool {
     let clean = v.trim();
-    clean.starts_with("1.") && clean.split('.').all(|seg| seg.chars().all(|c| c.is_ascii_digit()))
+    let parts: Vec<&str> = clean.split('.').collect();
+    parts.len() >= 2
+        && parts
+            .iter()
+            .all(|seg| !seg.is_empty() && seg.chars().all(|c| c.is_ascii_digit()))
 }
 
 fn pick_best_cf_file_for(
@@ -1206,23 +1210,23 @@ fn pick_best_cf_file_for(
         })
         .enumerate()
         .max_by(|(idx_a, a), (idx_b, b)| {
-            let score = |f: &CfFile| -> (i32, i32, i32) {
+            let score = |f: &CfFile| {
                 let (gvs, ldrs) = f
                     .game_versions
                     .as_deref()
                     .map(split_game_versions_and_loaders)
                     .unwrap_or_default();
 
-                let mc_score = if let Some(mc) = target_mc {
-                    if gvs.iter().any(|v| v.eq_ignore_ascii_case(mc)) {
-                        2
-                    } else {
-                        0
-                    }
-                } else if gvs.iter().any(|v| is_standard_release_mc(v)) {
-                    1
+                let exact_mc_match = if let Some(mc) = target_mc {
+                    i32::from(gvs.iter().any(|v| v.eq_ignore_ascii_case(mc)))
                 } else {
-                    0
+                    1
+                };
+
+                let standard_mc_rank = if target_mc.is_none() {
+                    i32::from(gvs.iter().any(|v| is_standard_release_mc(v)))
+                } else {
+                    1
                 };
 
                 let ldr_score = if let Some(tl) = target_loader {
@@ -1245,22 +1249,24 @@ fn pick_best_cf_file_for(
                 };
 
                 let archive_score = if is_modpack {
-                    if f.file_name.to_ascii_lowercase().ends_with(".zip") {
-                        1
-                    } else {
-                        0
-                    }
+                    i32::from(f.file_name.to_ascii_lowercase().ends_with(".zip"))
                 } else {
                     0
                 };
 
                 let release_rank = match f.release_type {
-                    Some(1) => 30,
-                    Some(2) => 20,
-                    _ => 10,
+                    Some(1) => 3,
+                    Some(2) => 2,
+                    _ => 1,
                 };
 
-                (mc_score + ldr_score + archive_score, release_rank, 0)
+                (
+                    exact_mc_match,
+                    ldr_score,
+                    archive_score,
+                    release_rank,
+                    standard_mc_rank,
+                )
             };
 
             let key_a = (
@@ -2075,6 +2081,41 @@ mod tests {
         let picked_reversed = pick_best_cf_file(vec![older, newer])
             .expect("should pick newer regardless of list order");
         assert_eq!(picked_reversed.id, 6200);
+    }
+
+    #[test]
+    fn test_pick_best_cf_file_modpack_prefers_newest_release_over_newer_alpha() {
+        let older_release = CfFile {
+            id: 7001,
+            file_name: "pack-1.0.zip".to_string(),
+            release_type: Some(1),
+            file_date: Some("2025-02-01T00:00:00Z".to_string()),
+            download_url: Some("https://edge.forgecdn.net/files/7001/1/pack-1.0.zip".to_string()),
+            game_versions: Some(vec!["1.21.4".to_string(), "Fabric".to_string()]),
+            ..Default::default()
+        };
+        let newest_release = CfFile {
+            id: 7002,
+            file_name: "pack-2.0.zip".to_string(),
+            release_type: Some(1),
+            file_date: Some("2026-04-10T00:00:00Z".to_string()),
+            download_url: Some("https://edge.forgecdn.net/files/7002/1/pack-2.0.zip".to_string()),
+            game_versions: Some(vec!["26.1".to_string(), "Fabric".to_string()]),
+            ..Default::default()
+        };
+        let newer_alpha = CfFile {
+            id: 7003,
+            file_name: "pack-3.0-alpha.zip".to_string(),
+            release_type: Some(3),
+            file_date: Some("2026-12-01T00:00:00Z".to_string()),
+            download_url: Some("https://edge.forgecdn.net/files/7003/1/pack-3.0-alpha.zip".to_string()),
+            game_versions: Some(vec!["26.2".to_string(), "Fabric".to_string()]),
+            ..Default::default()
+        };
+
+        let picked = pick_best_cf_file_for(vec![newer_alpha, older_release, newest_release], None, None, true)
+            .expect("should pick newest release");
+        assert_eq!(picked.id, 7002);
     }
 
     #[test]
