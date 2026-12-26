@@ -33,7 +33,7 @@
     "active": true,
     "targets": "all",
     "publisher": "Aetherium Launcher",
-    "copyright": "Copyright (c) 2026 Phạm Tuấn Anh",
+    "copyright": "Copyright (c) 2026 Pham Tuan Anh",
     "shortDescription": "Open-source Minecraft launcher built with Tauri v2 and React",
     "licenseFile": "../LICENSE",
     "resources": [
