@@ -1,7 +1,6 @@
 import { create } from 'zustand';
 import type {
   AccountProfile,
-  AccountType,
   ContentItem,
   CrashAnalysisReport,
   CustomThemeFile,
@@ -78,19 +77,8 @@ export interface LauncherState {
   setGlobalSearchQuery: (query: string) => void;
   updateSettings: (partial: Partial<LauncherSettings>) => Promise<void>;
 
-  addOfflineAccount: (
-    username: string,
-    skinVariant?: SkinVariant,
-    localSkinEnabled?: boolean,
-  ) => Promise<AccountProfile>;
   startMicrosoftLogin: () => Promise<DeviceCodeResponse>;
   pollMicrosoftLogin: (deviceCode: string) => Promise<AccountProfile>;
-  loginYggdrasil: (
-    provider: AccountType,
-    usernameOrEmail: string,
-    password: string,
-    customUrl?: string,
-  ) => Promise<AccountProfile>;
   removeAccount: (id: string) => Promise<void>;
   setActiveAccount: (id: string) => Promise<void>;
   updateAccountSkin: (
@@ -149,12 +137,11 @@ const DEFAULT_SETTINGS: LauncherSettings = {
   default_jvm_preset: 'AikarG1GC',
   concurrent_downloads: 16,
   language: 'vi',
-  active_ui_kit: 'overworld-rpg',
+  active_ui_kit: 'aether-prismatic',
   custom_theme_tokens: {},
   microsoft_client_id: null,
   curseforge_api_key: null,
   close_launcher_on_play: false,
-  local_skin_server_port: 25585,
   auto_check_updates: true,
   preferred_installer_type: 'msi',
   update_repo: 'anhpt-udu-ptit/AetheriumLauncher',
@@ -188,12 +175,12 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   isHibernating: false,
   downloads: [],
   logs: [
-    '[Aetherium] Aetherium Morphing Launcher initialized. Local Skin Server & Multi-Kit Engine ready.',
+    '[Aetherium] Aetherium Launcher initialized. Ready to play.',
     '[Aetherium] Ready — Select an instance and press PLAY to start.',
   ],
   latestCrash: null,
 
-  activeKit: 'overworld-rpg',
+  activeKit: 'aether-prismatic',
   customTokens: {},
 
   updateInfo: null,
@@ -337,23 +324,6 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     }
   },
 
-  addOfflineAccount: async (
-    username,
-    skinVariant = 'Classic',
-    localSkinEnabled = true,
-  ) => {
-    const created = await tauriClient.createOfflineAccount(
-      username,
-      skinVariant,
-      localSkinEnabled,
-    );
-    set((state) => ({
-      accounts: [...state.accounts.filter((a) => a.id !== created.id), created],
-      activeAccountId: created.id,
-    }));
-    return created;
-  },
-
   startMicrosoftLogin: async () => {
     return tauriClient.startMicrosoftDeviceLogin(
       get().settings.microsoft_client_id,
@@ -364,20 +334,6 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     const profile = await tauriClient.pollMicrosoftDeviceLogin(
       deviceCode,
       get().settings.microsoft_client_id,
-    );
-    set((state) => ({
-      accounts: [...state.accounts.filter((a) => a.id !== profile.id), profile],
-      activeAccountId: profile.id,
-    }));
-    return profile;
-  },
-
-  loginYggdrasil: async (provider, usernameOrEmail, password, customUrl) => {
-    const profile = await tauriClient.loginYggdrasil(
-      provider,
-      usernameOrEmail,
-      password,
-      customUrl,
     );
     set((state) => ({
       accounts: [...state.accounts.filter((a) => a.id !== profile.id), profile],
@@ -513,14 +469,8 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     );
 
     if (activeAcc) {
-      const modeDesc =
-        activeAcc.account_type === 'Microsoft'
-          ? 'Online Microsoft XSTS'
-          : activeAcc.account_type === 'Offline'
-            ? `Offline + Local Skin Server (127.0.0.1:${get().settings.local_skin_server_port || 25585})`
-            : `Yggdrasil (${activeAcc.account_type})`;
       get().appendLog(
-        `[Auth] Active player: ${activeAcc.username} [${modeDesc}]`,
+        `[Auth] Active player: ${activeAcc.username} [Microsoft XSTS]`,
       );
     }
 
@@ -628,7 +578,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       instances: state.instances.map((i) => (i.id === updated.id ? updated : i)),
     }));
     get().appendLog(
-      `[FPS Booster] Applied preset "${preset}" to "${updated.name}" (${updated.ram_mb} MB / ${updated.jvm_preset}).`,
+      `[Performance] Applied preset "${preset}" to "${updated.name}" (${updated.ram_mb} MB / ${updated.jvm_preset}).`,
     );
     return updated;
   },

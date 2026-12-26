@@ -38,163 +38,16 @@ export const FONT_PAIRINGS: Record<
 };
 
 export const UIVERSE_KIT_PRESETS: Record<UiverseKitId, UiverseKitPreset> = {
-  'overworld-rpg': {
-    id: 'overworld-rpg',
-    name: 'OVERWORLD 16-Bit RPG',
-    sourceRef: 'uiverse.io/ui-kits/overworld',
-    isLight: false,
-    badge: '16-BIT DUNGEON',
-    descriptionVi:
-      'Phong cách RPG 16-bit cổ điển với khung viền pixel 2px, đổ bóng khối cứng 4px và nút bấm có độ lún vật lý.',
-    descriptionEn:
-      'Classic 16-bit RPG aesthetics with crisp 2px pixel borders, 4px hard offset shadows, and tactile press physics.',
-    previewColors: {
-      canvas: '#14161D',
-      surface: '#1E222D',
-      accent: '#4ADE80',
-      accentSecondary: '#F59E0B',
-      text: '#F4EBD0',
-      border: '#3E4559',
-    },
-    defaultTokens: {
-      bgCanvas: '#14161D',
-      bgSurface: '#1E222D',
-      bgElevated: '#282D3C',
-      bgGlass: 'rgba(30, 34, 45, 0.95)',
-      textPrimary: '#F4EBD0',
-      textSecondary: '#C8BFA3',
-      textMuted: '#9A927C',
-      accent: '#4ADE80',
-      accentHover: '#22C55E',
-      accentSecondary: '#F59E0B',
-      accentContrast: '#09170E',
-      danger: '#EF4444',
-      borderColor: '#3E4559',
-      borderStrong: '#F4EBD0',
-      borderWidth: 2,
-      radiusCard: 4,
-      radiusControl: 2,
-      radiusPill: 4,
-      shadowStyle: 'pixel-offset',
-      shadowColor: '#090A0F',
-      backdropBlurEnabled: false,
-      backdropBlurAmount: 0,
-      fontPairing: 'pixel',
-      fontDisplay: FONT_PAIRINGS.pixel.display,
-      fontBody: FONT_PAIRINGS.pixel.body,
-      fontMono: FONT_PAIRINGS.pixel.mono,
-      wallpaperUrl: '',
-      wallpaperOpacity: 0.25,
-    },
-  },
-  'overworld-parchment': {
-    id: 'overworld-parchment',
-    name: 'OVERWORLD Warm Parchment',
-    sourceRef: 'uiverse.io/ui-kits/overworld',
-    isLight: true,
-    badge: 'CARTOGRAPHY',
-    descriptionVi:
-      'Biến thể bản đồ giấy da cổ điển với chữ mực đậm tương phản cao, sắc xanh ngọc lục bảo và vàng hổ phách.',
-    descriptionEn:
-      'Warm cartography parchment palette with high-contrast ink typography, emerald accents, and tactile pixel edges.',
-    previewColors: {
-      canvas: '#EAE0C8',
-      surface: '#F4EBD0',
-      accent: '#2E8B57',
-      accentSecondary: '#B45309',
-      text: '#231F1A',
-      border: '#4A4036',
-    },
-    defaultTokens: {
-      bgCanvas: '#EAE0C8',
-      bgSurface: '#F4EBD0',
-      bgElevated: '#FFFDF7',
-      bgGlass: 'rgba(244, 235, 208, 0.95)',
-      textPrimary: '#231F1A',
-      textSecondary: '#4D4339',
-      textMuted: '#6C5F51',
-      accent: '#2E8B57',
-      accentHover: '#236B43',
-      accentSecondary: '#B45309',
-      accentContrast: '#FFFDF7',
-      danger: '#B91C1C',
-      borderColor: '#4A4036',
-      borderStrong: '#231F1A',
-      borderWidth: 2,
-      radiusCard: 4,
-      radiusControl: 2,
-      radiusPill: 4,
-      shadowStyle: 'pixel-offset',
-      shadowColor: '#3D352E',
-      backdropBlurEnabled: false,
-      backdropBlurAmount: 0,
-      fontPairing: 'pixel',
-      fontDisplay: FONT_PAIRINGS.pixel.display,
-      fontBody: FONT_PAIRINGS.pixel.body,
-      fontMono: FONT_PAIRINGS.pixel.mono,
-      wallpaperUrl: '',
-      wallpaperOpacity: 0.22,
-    },
-  },
-  'aether-pearl': {
-    id: 'aether-pearl',
-    name: 'Aether Frosted Pearl',
-    sourceRef: 'uiverse.io/ui-kits/bad-dodo-83-64e996bc',
-    isLight: true,
-    badge: 'OPTICAL GLASS',
-    descriptionVi:
-      'Kính mờ quang học lấy cảm hứng từ Apple với bề mặt ngọc trai sáng, bo góc viên thuốc và điểm nhấn than chì.',
-    descriptionEn:
-      'Apple-inspired optical frosted glass over luminous pearl surfaces with pill capsules and crisp charcoal buttons.',
-    previewColors: {
-      canvas: '#EEF0F6',
-      surface: '#FFFFFF',
-      accent: '#141519',
-      accentSecondary: '#2563EB',
-      text: '#141519',
-      border: '#D5DAE5',
-    },
-    defaultTokens: {
-      bgCanvas: '#EEF0F6',
-      bgSurface: 'rgba(255, 255, 255, 0.78)',
-      bgElevated: 'rgba(255, 255, 255, 0.92)',
-      bgGlass: 'rgba(255, 255, 255, 0.68)',
-      textPrimary: '#141519',
-      textSecondary: '#414552',
-      textMuted: '#5F6575',
-      accent: '#141519',
-      accentHover: '#2C2F37',
-      accentSecondary: '#2563EB',
-      accentContrast: '#FFFFFF',
-      danger: '#DC2626',
-      borderColor: 'rgba(20, 21, 25, 0.12)',
-      borderStrong: 'rgba(20, 21, 25, 0.22)',
-      borderWidth: 1,
-      radiusCard: 24,
-      radiusControl: 14,
-      radiusPill: 9999,
-      shadowStyle: 'frosted-bevel',
-      shadowColor: 'rgba(20, 21, 25, 0.08)',
-      backdropBlurEnabled: true,
-      backdropBlurAmount: 20,
-      fontPairing: 'modern',
-      fontDisplay: FONT_PAIRINGS.modern.display,
-      fontBody: FONT_PAIRINGS.modern.body,
-      fontMono: FONT_PAIRINGS.modern.mono,
-      wallpaperUrl: '',
-      wallpaperOpacity: 0.28,
-    },
-  },
   'aether-prismatic': {
     id: 'aether-prismatic',
     name: 'Aether Prismatic Dark',
-    sourceRef: 'uiverse.io/ui-kits (Aether Dark)',
+    sourceRef: 'Aetherium Dark Gaming',
     isLight: false,
-    badge: 'CHROMATIC DARK',
+    badge: 'DARK GAMING',
     descriptionVi:
-      'Nền đen nhám sâu kết hợp lưới kỹ thuật 1px, chấm halftone và dải ánh sáng kính tán sắc Cyan-Magenta-Amber.',
+      'Giao diện tối hiện đại kiểu gaming với nền đen nhám sâu, lưới kỹ thuật 1px và điểm nhấn kính Cyan-Magenta.',
     descriptionEn:
-      'Deep matte obsidian with 1px brutalist gridlines, halftone dots, and Cyan-Magenta-Amber chromatic glass refraction.',
+      'Modern dark gaming interface with deep matte obsidian, 1px subtle gridlines, and Cyan-Magenta chromatic glass accents.',
     previewColors: {
       canvas: '#08090C',
       surface: '#101218',
@@ -234,102 +87,53 @@ export const UIVERSE_KIT_PRESETS: Record<UiverseKitId, UiverseKitPreset> = {
       wallpaperOpacity: 0.25,
     },
   },
-  'tessera-isometric': {
-    id: 'tessera-isometric',
-    name: 'Tessera Isometric Forest',
-    sourceRef: 'uiverse.io/ui-kits (Tessera)',
-    isLight: false,
-    badge: 'ISOMETRIC BLOCK',
+  'aether-pearl': {
+    id: 'aether-pearl',
+    name: 'Aether Frosted Pearl',
+    sourceRef: 'Aetherium Light Gaming',
+    isLight: true,
+    badge: 'LIGHT GLASS',
     descriptionVi:
-      'Nền xanh rừng thẳm kết hợp họa tiết khối lập phương isometric và điểm nhấn xanh chanh Chartreuse rực rỡ.',
+      'Giao diện sáng kính mờ hiện đại với bề mặt ngọc trai sáng, bo góc mềm mại và điểm nhấn than chì.',
     descriptionEn:
-      'Deep forest emerald surfaces paired with isometric block geometry and high-energy Chartreuse action accents.',
+      'Modern light frosted glass over luminous pearl surfaces with smooth rounded geometry and crisp charcoal buttons.',
     previewColors: {
-      canvas: '#09130F',
-      surface: '#102019',
-      accent: '#B8FF01',
-      accentSecondary: '#10B981',
-      text: '#ECFDF5',
-      border: '#214335',
+      canvas: '#EEF0F6',
+      surface: '#FFFFFF',
+      accent: '#141519',
+      accentSecondary: '#2563EB',
+      text: '#141519',
+      border: '#D5DAE5',
     },
     defaultTokens: {
-      bgCanvas: '#09130F',
-      bgSurface: '#102019',
-      bgElevated: '#172E24',
-      bgGlass: 'rgba(16, 32, 25, 0.90)',
-      textPrimary: '#ECFDF5',
-      textSecondary: '#A7F3D0',
-      textMuted: '#78B89C',
-      accent: '#B8FF01',
-      accentHover: '#CCFF33',
-      accentSecondary: '#10B981',
-      accentContrast: '#08140C',
-      danger: '#FB7185',
-      borderColor: '#214335',
-      borderStrong: '#B8FF01',
-      borderWidth: 1,
-      radiusCard: 12,
-      radiusControl: 8,
-      radiusPill: 9999,
-      shadowStyle: 'prismatic-glow',
-      shadowColor: 'rgba(0, 0, 0, 0.5)',
-      backdropBlurEnabled: true,
-      backdropBlurAmount: 12,
-      fontPairing: 'editorial',
-      fontDisplay: FONT_PAIRINGS.editorial.display,
-      fontBody: FONT_PAIRINGS.editorial.body,
-      fontMono: FONT_PAIRINGS.editorial.mono,
-      wallpaperUrl: '',
-      wallpaperOpacity: 0.25,
-    },
-  },
-  'savepoint-obsidian': {
-    id: 'savepoint-obsidian',
-    name: 'Savepoint & Nightdesk HUD',
-    sourceRef: 'uiverse.io/ui-kits (Savepoint / Nightdesk)',
-    isLight: false,
-    badge: 'PRECISION HUD',
-    descriptionVi:
-      'Giao diện đen OLED tối giản với đường viền 1px sắc nét, đồng hồ đo thông số kỹ thuật và điểm nhấn Indigo.',
-    descriptionEn:
-      'Pitch-black OLED archive with 1px hairline technical framing, telemetry gauges, and Electric Indigo accents.',
-    previewColors: {
-      canvas: '#050507',
-      surface: '#0D0E12',
-      accent: '#6366F1',
-      accentSecondary: '#10B981',
-      text: '#F8FAFC',
-      border: '#212430',
-    },
-    defaultTokens: {
-      bgCanvas: '#050507',
-      bgSurface: '#0D0E12',
-      bgElevated: '#15171F',
-      bgGlass: 'rgba(13, 14, 18, 0.92)',
-      textPrimary: '#F8FAFC',
-      textSecondary: '#A1B0C4',
-      textMuted: '#7C8CA1',
-      accent: '#6366F1',
-      accentHover: '#818CF8',
-      accentSecondary: '#10B981',
+      bgCanvas: '#EEF0F6',
+      bgSurface: 'rgba(255, 255, 255, 0.78)',
+      bgElevated: 'rgba(255, 255, 255, 0.92)',
+      bgGlass: 'rgba(255, 255, 255, 0.68)',
+      textPrimary: '#141519',
+      textSecondary: '#414552',
+      textMuted: '#5F6575',
+      accent: '#141519',
+      accentHover: '#2C2F37',
+      accentSecondary: '#2563EB',
       accentContrast: '#FFFFFF',
-      danger: '#EF4444',
-      borderColor: '#212430',
-      borderStrong: '#6366F1',
+      danger: '#DC2626',
+      borderColor: 'rgba(20, 21, 25, 0.12)',
+      borderStrong: 'rgba(20, 21, 25, 0.22)',
       borderWidth: 1,
-      radiusCard: 6,
-      radiusControl: 4,
-      radiusPill: 6,
-      shadowStyle: 'flat',
-      shadowColor: 'rgba(0, 0, 0, 0.7)',
-      backdropBlurEnabled: false,
-      backdropBlurAmount: 0,
-      fontPairing: 'hud',
-      fontDisplay: FONT_PAIRINGS.hud.display,
-      fontBody: FONT_PAIRINGS.hud.body,
-      fontMono: FONT_PAIRINGS.hud.mono,
+      radiusCard: 24,
+      radiusControl: 14,
+      radiusPill: 9999,
+      shadowStyle: 'frosted-bevel',
+      shadowColor: 'rgba(20, 21, 25, 0.08)',
+      backdropBlurEnabled: true,
+      backdropBlurAmount: 20,
+      fontPairing: 'modern',
+      fontDisplay: FONT_PAIRINGS.modern.display,
+      fontBody: FONT_PAIRINGS.modern.body,
+      fontMono: FONT_PAIRINGS.modern.mono,
       wallpaperUrl: '',
-      wallpaperOpacity: 0.25,
+      wallpaperOpacity: 0.28,
     },
   },
 };
@@ -416,28 +220,16 @@ export type AetheriumLogoVariant =
   | 'master';
 
 export function getLogoVariantForKit(
-  kitId: UiverseKitId | string | undefined | null,
+  _kitId: UiverseKitId | string | undefined | null,
 ): Exclude<AetheriumLogoVariant, 'master'> {
-  const valid = normalizeKitId(kitId);
-  switch (valid) {
-    case 'overworld-rpg':
-    case 'overworld-parchment':
-      return 'pixel-16bit';
-    case 'aether-pearl':
-    case 'aether-prismatic':
-      return 'aether-glass';
-    case 'tessera-isometric':
-    case 'savepoint-obsidian':
-    default:
-      return 'technical-hud';
-  }
+  return 'aether-glass';
 }
 
 export function normalizeKitId(kitId: string | undefined | null): UiverseKitId {
-  if (kitId && kitId in UIVERSE_KIT_PRESETS) {
-    return kitId as UiverseKitId;
+  if (kitId === 'aether-pearl') {
+    return 'aether-pearl';
   }
-  return 'overworld-rpg';
+  return 'aether-prismatic';
 }
 
 export function getRadiusPresetTokens(
@@ -767,7 +559,7 @@ export function parseAetheriumThemeJson(jsonStr: string): CustomThemeFile {
 
   const obj = parsed as Record<string, unknown>;
   const baseKit = normalizeKitId(
-    typeof obj.base_kit === 'string' ? obj.base_kit : 'overworld-rpg',
+    typeof obj.base_kit === 'string' ? obj.base_kit : 'aether-prismatic',
   );
 
   const tokens = sanitizeThemeTokens(obj.tokens);

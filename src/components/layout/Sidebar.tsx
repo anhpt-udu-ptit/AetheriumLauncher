@@ -1,25 +1,20 @@
 import React, { useEffect } from 'react';
 import clsx from 'clsx';
 import {
-  Gamepad2,
   Home,
   Layers,
   Package,
-  Palette,
   Server,
   Settings,
   Shield,
   Terminal,
   UserCheck,
   Wifi,
-  WifiOff,
-  Wrench,
   X,
 } from 'lucide-react';
 import { translate } from '../../i18n';
 import { useLauncherStore } from '../../store/useLauncherStore';
 import type { NavTabId } from '../../types';
-import { UiverseBadge } from '../common/UiverseComponents';
 import { AetheriumLogo } from '../common/AetheriumLogo';
 
 const NAV_ITEMS: Array<{
@@ -29,13 +24,10 @@ const NAV_ITEMS: Array<{
 }> = [
   { id: 'dashboard', labelKey: 'nav.dashboard', icon: Home },
   { id: 'instances', labelKey: 'nav.instances', icon: Layers },
-  { id: 'bedrock', labelKey: 'nav.bedrock', icon: Gamepad2 },
   { id: 'servers', labelKey: 'nav.servers', icon: Server },
-  { id: 'mc-tools', labelKey: 'nav.mcTools', icon: Wrench },
   { id: 'content', labelKey: 'nav.content', icon: Package },
   { id: 'accounts', labelKey: 'nav.accounts', icon: UserCheck },
   { id: 'console', labelKey: 'nav.console', icon: Terminal },
-  { id: 'theme-studio', labelKey: 'nav.themeStudio', icon: Palette },
   { id: 'settings', labelKey: 'nav.settings', icon: Settings },
 ];
 
@@ -190,11 +182,6 @@ export const Sidebar: React.FC = () => {
                     className="h-3 w-3 shrink-0"
                     style={{ color: 'var(--ui-success)' }}
                   />
-                ) : activeAccount?.account_type === 'Offline' ? (
-                  <WifiOff
-                    className="h-3 w-3 shrink-0"
-                    style={{ color: 'var(--ui-accent-secondary)' }}
-                  />
                 ) : (
                   <Shield
                     className="h-3 w-3 shrink-0"
@@ -205,16 +192,11 @@ export const Sidebar: React.FC = () => {
                   className="font-mono-tech text-[10px] truncate"
                   style={{ color: 'var(--ui-text-muted)' }}
                 >
-                  {activeAccount ? activeAccount.account_type : 'Guest'}
+                  {activeAccount ? 'Microsoft' : 'Guest'}
                 </span>
               </div>
             </div>
           </div>
-          {activeAccount?.local_skin_enabled && (
-            <UiverseBadge tone="accent" className="text-[10px] px-1.5 py-0.5">
-              SKIN
-            </UiverseBadge>
-          )}
         </button>
       </div>
     </>

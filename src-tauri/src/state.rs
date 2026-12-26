@@ -15,7 +15,6 @@ pub struct AppState {
     pub accounts: Arc<Mutex<Vec<AccountProfile>>>,
     pub active_account_id: Mutex<Option<String>>,
     pub instances: Mutex<Vec<InstanceConfig>>,
-    pub local_skin_port: Mutex<u16>,
     pub hardware_profile: Mutex<Option<HardwareProfile>>,
     pub active_game_pids: Mutex<HashSet<u32>>,
 }
@@ -64,7 +63,14 @@ impl AppState {
                 Some(Value::Object(map)) => {
                     let accs = map
                         .get("accounts")
-                        .and_then(|v| serde_json::from_value::<Vec<AccountProfile>>(v.clone()).ok())
+                        .and_then(|v| v.as_array())
+                        .map(|arr| {
+                            arr.iter()
+                                .filter_map(|item| {
+                                    serde_json::from_value::<AccountProfile>(item.clone()).ok()
+                                })
+                                .collect::<Vec<_>>()
+                        })
                         .unwrap_or_default();
                     let active = map
                         .get("active_account_id")
@@ -72,15 +78,21 @@ impl AppState {
                         .map(|s| s.to_string());
                     (accs, active)
                 }
-                Some(arr @ Value::Array(_)) => {
-                    let accs = serde_json::from_value::<Vec<AccountProfile>>(arr).unwrap_or_default();
+                Some(Value::Array(arr)) => {
+                    let accs = arr
+                        .into_iter()
+                        .filter_map(|item| serde_json::from_value::<AccountProfile>(item).ok())
+                        .collect::<Vec<_>>();
                     (accs, None)
                 }
                 _ => (Vec::new(), None),
             };
 
-        if active_account_id.is_none() && !accounts.is_empty() {
-            active_account_id = Some(accounts[0].id.clone());
+        if active_account_id
+            .as_deref()
+            .is_none_or(|id| !accounts.iter().any(|a| a.id == id))
+        {
+            active_account_id = accounts.first().map(|a| a.id.clone());
         }
 
         let instances_path = data_root.join("instances.json");
@@ -94,7 +106,6 @@ impl AppState {
             accounts: Arc::new(Mutex::new(accounts)),
             active_account_id: Mutex::new(active_account_id),
             instances: Mutex::new(instances),
-            local_skin_port: Mutex::new(0),
             hardware_profile: Mutex::new(None),
             active_game_pids: Mutex::new(HashSet::new()),
         }
@@ -117,7 +128,14 @@ impl AppState {
                     Some(Value::Object(map)) => {
                         let accs = map
                             .get("accounts")
-                            .and_then(|v| serde_json::from_value::<Vec<AccountProfile>>(v.clone()).ok())
+                            .and_then(|v| v.as_array())
+                            .map(|arr| {
+                                arr.iter()
+                                    .filter_map(|item| {
+                                        serde_json::from_value::<AccountProfile>(item.clone()).ok()
+                                    })
+                                    .collect::<Vec<_>>()
+                            })
                             .unwrap_or_default();
                         let active = map
                             .get("active_account_id")
@@ -125,14 +143,20 @@ impl AppState {
                             .map(|s| s.to_string());
                         (accs, active)
                     }
-                    Some(arr @ Value::Array(_)) => {
-                        let accs = serde_json::from_value::<Vec<AccountProfile>>(arr).unwrap_or_default();
+                    Some(Value::Array(arr)) => {
+                        let accs = arr
+                            .into_iter()
+                            .filter_map(|item| serde_json::from_value::<AccountProfile>(item).ok())
+                            .collect::<Vec<_>>();
                         (accs, None)
                     }
                     _ => (Vec::new(), None),
                 };
-            if active_id.is_none() && !accounts.is_empty() {
-                active_id = Some(accounts[0].id.clone());
+            if active_id
+                .as_deref()
+                .is_none_or(|id| !accounts.iter().any(|a| a.id == id))
+            {
+                active_id = accounts.first().map(|a| a.id.clone());
             }
             *self.accounts.lock().unwrap() = accounts;
             *self.active_account_id.lock().unwrap() = active_id;

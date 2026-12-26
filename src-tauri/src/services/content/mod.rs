@@ -1,4 +1,5 @@
 pub mod curseforge;
+pub mod extra_providers;
 pub mod modpack;
 pub mod modrinth;
 

@@ -33,7 +33,6 @@ import type {
   PerfPresetId,
   ProcessPriorityLevel,
 } from '../types';
-import { ThemeStudioPage } from './ThemeStudioPage';
 import {
   PrecisionGauge,
   TactileButton,
@@ -63,6 +62,8 @@ const JVM_PRESETS: Array<{ id: JvmPreset; label: string; hint: string }> = [
 export const SettingsPage: React.FC = () => {
   const language = useLauncherStore((s) => s.language);
   const setLanguage = useLauncherStore((s) => s.setLanguage);
+  const activeKit = useLauncherStore((s) => s.activeKit);
+  const setUiKit = useLauncherStore((s) => s.setUiKit);
   const settings = useLauncherStore((s) => s.settings);
   const updateSettings = useLauncherStore((s) => s.updateSettings);
   const javaList = useLauncherStore((s) => s.javaList);
@@ -304,7 +305,62 @@ export const SettingsPage: React.FC = () => {
       </div>
 
       {settingsSection === 'theme' ? (
-        <ThemeStudioPage embedded />
+        <UiverseCard prismatic padding="lg" className="flex flex-col gap-4">
+          <div className="flex items-center gap-2">
+            <Palette className="h-4 w-4" style={{ color: 'var(--ui-accent)' }} />
+            <h2 className="font-display text-sm font-bold uppercase tracking-wide">
+              {language === 'vi' ? 'Chế độ Giao diện (Tối / Sáng)' : 'Appearance (Dark / Light)'}
+            </h2>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <button
+              type="button"
+              onClick={() => setUiKit('aether-prismatic')}
+              className="ui-panel p-4 text-left flex flex-col gap-2 transition-all hover:brightness-110"
+              style={{
+                borderRadius: 'var(--ui-radius-card)',
+                borderColor:
+                  activeKit === 'aether-prismatic'
+                    ? 'var(--ui-accent)'
+                    : 'var(--ui-border-color)',
+                borderWidth: '2px',
+              }}
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-display text-sm font-bold">Aether Prismatic Dark</span>
+                <UiverseBadge tone="accent">DARK</UiverseBadge>
+              </div>
+              <span className="text-xs" style={{ color: 'var(--ui-text-secondary)' }}>
+                {language === 'vi'
+                  ? 'Nền tối kiểu gaming hiện đại với hiệu ứng kính Cyan-Magenta.'
+                  : 'Modern dark gaming interface with Cyan-Magenta chromatic glass.'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setUiKit('aether-pearl')}
+              className="ui-panel p-4 text-left flex flex-col gap-2 transition-all hover:brightness-105"
+              style={{
+                borderRadius: 'var(--ui-radius-card)',
+                borderColor:
+                  activeKit === 'aether-pearl'
+                    ? 'var(--ui-accent)'
+                    : 'var(--ui-border-color)',
+                borderWidth: '2px',
+              }}
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-display text-sm font-bold">Aether Frosted Pearl</span>
+                <UiverseBadge tone="secondary">LIGHT</UiverseBadge>
+              </div>
+              <span className="text-xs" style={{ color: 'var(--ui-text-secondary)' }}>
+                {language === 'vi'
+                  ? 'Nền sáng kính mờ quang học gọn gàng và sắc nét.'
+                  : 'Clean light frosted glass interface with soft pearl surfaces.'}
+              </span>
+            </button>
+          </div>
+        </UiverseCard>
       ) : (
         <>
 
@@ -1394,12 +1450,12 @@ export const SettingsPage: React.FC = () => {
               {language === 'vi' ? 'Kiến trúc Thương hiệu' : 'Brand Architecture'}
             </span>
             <span className="font-semibold" style={{ color: 'var(--ui-text-primary)' }}>
-              Aether Tesseract Cube
+              Aetherium Glass
             </span>
             <span style={{ color: 'var(--ui-text-secondary)' }}>
               {language === 'vi'
-                ? 'Logo biến hình 3 hình thái (16-Bit Pixel, Optical Glass, Technical HUD) theo 6 UI Kits.'
-                : '3-mode morphing emblem (16-Bit Pixel, Optical Glass, Technical HUD) across 6 UI Kits.'}
+                ? 'Giao diện gaming hiện đại với 2 chế độ Tối (Prismatic Dark) và Sáng (Frosted Pearl).'
+                : 'Modern gaming interface with Dark (Prismatic Dark) and Light (Frosted Pearl) modes.'}
             </span>
           </div>
 

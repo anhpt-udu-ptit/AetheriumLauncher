@@ -5,10 +5,12 @@ import {
   Check,
   Copy,
   Cpu,
+  ExternalLink,
   Gamepad2,
   Gauge,
   HardDrive,
   Layers,
+  Newspaper,
   Play,
   Plus,
   Radio,
@@ -16,14 +18,17 @@ import {
   Shield,
   Sparkles,
   Square,
+  Terminal,
   UserCheck,
   Wifi,
   WifiOff,
+  Zap,
 } from 'lucide-react';
 import { translate } from '../i18n';
 import { tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
-import type { PerfComparisonSummary, ServerEntry } from '../types';
+import type { NewsArticleItem, PerfComparisonSummary, ServerEntry } from '../types';
+import { CURATED_SERVERS } from './ServersPage';
 import {
   LoaderBadge,
   PrecisionGauge,
@@ -65,6 +70,8 @@ export const DashboardPage: React.FC = () => {
   const instances = useLauncherStore((s) => s.instances);
   const selectedInstanceId = useLauncherStore((s) => s.selectedInstanceId);
   const selectInstance = useLauncherStore((s) => s.selectInstance);
+  const updateInstance = useLauncherStore((s) => s.updateInstance);
+  const updateSettings = useLauncherStore((s) => s.updateSettings);
   const launchInstance = useLauncherStore((s) => s.launchInstance);
   const isLaunching = useLauncherStore((s) => s.isLaunching);
   const runningPid = useLauncherStore((s) => s.runningPid);
@@ -81,6 +88,9 @@ export const DashboardPage: React.FC = () => {
   const [favoriteServers, setFavoriteServers] = useState<ServerEntry[]>([]);
   const [copiedUuid, setCopiedUuid] = useState(false);
   const [perfMetrics, setPerfMetrics] = useState<PerfComparisonSummary | null>(null);
+  const [newsItems, setNewsItems] = useState<NewsArticleItem[]>([]);
+  const [detectingRam, setDetectingRam] = useState(false);
+  const [ramTip, setRamTip] = useState<string | null>(null);
 
   const selectedInstance = useMemo(
     () => instances.find((i) => i.id === selectedInstanceId) ?? instances[0] ?? null,
@@ -102,6 +112,19 @@ export const DashboardPage: React.FC = () => {
     }, 5000);
     return () => clearInterval(timer);
   }, [runningPid, isHibernating, pollRunningTelemetry]);
+
+  useEffect(() => {
+    let active = true;
+    tauriClient
+      .getMinecraftNews(6)
+      .then((list) => {
+        if (active) setNewsItems(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -174,36 +197,17 @@ export const DashboardPage: React.FC = () => {
         label: translate(language, 'topbar.noAccount'),
         subtitle:
           language === 'vi'
-            ? 'Tạo tài khoản Offline hoặc Microsoft để chơi'
-            : 'Create an Offline or Microsoft account to launch',
-        tone: 'warning' as const,
-      };
-    }
-    if (activeAccount.account_type === 'Microsoft') {
-      return {
-        label: translate(language, 'dashboard.launchModeOnline'),
-        subtitle: `${activeAccount.username} • Microsoft Online`,
-        tone: 'success' as const,
-      };
-    }
-    if (activeAccount.account_type === 'Offline') {
-      const port = settings.local_skin_server_port || 25585;
-      return {
-        label: translate(language, 'dashboard.launchModeOffline'),
-        subtitle: activeAccount.local_skin_enabled
-          ? `${activeAccount.username} • authlib-injector :${port}`
-          : `${activeAccount.username} • Offline Local`,
+            ? 'Đăng nhập tài khoản Microsoft bản quyền để chơi'
+            : 'Sign in with a licensed Microsoft account to launch',
         tone: 'warning' as const,
       };
     }
     return {
-      label: translate(language, 'dashboard.launchModeYggdrasil', {
-        provider: activeAccount.account_type,
-      }),
-      subtitle: `${activeAccount.username} • ${activeAccount.account_type}`,
-      tone: 'accent' as const,
+      label: translate(language, 'dashboard.launchModeOnline'),
+      subtitle: `${activeAccount.username} • Microsoft Licensed`,
+      tone: 'success' as const,
     };
-  }, [activeAccount, language, settings.local_skin_server_port]);
+  }, [activeAccount, language]);
 
   const handleCopyUuid = () => {
     if (!activeAccount) return;
@@ -221,8 +225,6 @@ export const DashboardPage: React.FC = () => {
       identifier: target,
     });
   };
-
-  const skinPort = settings.local_skin_server_port || 25585;
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
@@ -341,6 +343,115 @@ export const DashboardPage: React.FC = () => {
                   </TactileButton>
                 </div>
               )}
+
+              {/* Smart RAM Slider + Detect Recommended (Lunar-style Clean Home) */}
+              <div
+                className="ui-panel p-3.5 flex flex-col gap-2.5"
+                style={{ borderRadius: 'var(--ui-radius-control)' }}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold">
+                    <HardDrive className="h-3.5 w-3.5" style={{ color: 'var(--ui-accent)' }} />
+                    <span>
+                      {language === 'vi'
+                        ? 'RAM cấp phát cho Game'
+                        : 'Allocated Game RAM'}
+                    </span>
+                    <span className="font-mono-tech" style={{ color: 'var(--ui-accent)' }}>
+                      {selectedInstance.ram_mb} MB ({(selectedInstance.ram_mb / 1024).toFixed(1)} GB)
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <TactileButton
+                      variant="secondary"
+                      size="sm"
+                      loading={detectingRam}
+                      icon={<Zap className="h-3.5 w-3.5" />}
+                      onClick={async () => {
+                        setDetectingRam(true);
+                        setRamTip(null);
+                        try {
+                          const rec = await tauriClient.computeAutoTune(
+                            selectedInstance.id,
+                            selectedInstance.perf_config?.perf_preset ?? 'Balanced',
+                          );
+                          await updateInstance({
+                            instanceId: selectedInstance.id,
+                            ramMb: rec.recommended_ram_mb,
+                            jvmPreset: rec.recommended_jvm_preset,
+                          });
+                          setRamTip(
+                            language === 'vi' ? rec.summary_vi : rec.summary_en,
+                          );
+                        } catch {
+                          // ignore
+                        } finally {
+                          setDetectingRam(false);
+                        }
+                      }}
+                    >
+                      {language === 'vi'
+                        ? 'Detect Recommended'
+                        : 'Detect Recommended'}
+                    </TactileButton>
+                    <TactileButton
+                      variant={
+                        settings.hibernation_mode === 'CloseLauncher'
+                          ? 'primary'
+                          : 'ghost'
+                      }
+                      size="sm"
+                      onClick={() =>
+                        updateSettings({
+                          hibernation_mode:
+                            settings.hibernation_mode === 'CloseLauncher'
+                              ? 'MinimizeToTray'
+                              : 'CloseLauncher',
+                          close_launcher_on_play:
+                            settings.hibernation_mode !== 'CloseLauncher',
+                        })
+                      }
+                    >
+                      {language === 'vi'
+                        ? settings.hibernation_mode === 'CloseLauncher'
+                          ? 'Tự ẩn khi chơi: BẬT'
+                          : 'Tự ẩn khi chơi: TẮT'
+                        : settings.hibernation_mode === 'CloseLauncher'
+                          ? 'Auto-Close: ON'
+                          : 'Auto-Close: OFF'}
+                    </TactileButton>
+                    {runningPid && (
+                      <TactileButton
+                        variant="secondary"
+                        size="sm"
+                        icon={<Terminal className="h-3.5 w-3.5" />}
+                        onClick={() => setActiveTab('console')}
+                      >
+                        Console
+                      </TactileButton>
+                    )}
+                  </div>
+                </div>
+                <input
+                  type="range"
+                  min={1024}
+                  max={16384}
+                  step={512}
+                  value={selectedInstance.ram_mb}
+                  onChange={(e) =>
+                    updateInstance({
+                      instanceId: selectedInstance.id,
+                      ramMb: Number(e.target.value),
+                    })
+                  }
+                  className="ui-slider w-full"
+                />
+                {ramTip && (
+                  <div className="text-[11px]" style={{ color: 'var(--ui-success)' }}>
+                    {ramTip}
+                  </div>
+                )}
+              </div>
 
               {/* Compact Benchmark Summary & Bottleneck Diagnosis (Before / After) */}
               {perfMetrics?.latest && (
@@ -542,6 +653,31 @@ export const DashboardPage: React.FC = () => {
             </TactileButton>
           </div>
 
+          {/* Partner / Featured Servers (Lunar-style Quick Join) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 pt-2">
+            {CURATED_SERVERS.slice(0, 3).map((srv) => (
+              <button
+                key={srv.id}
+                type="button"
+                disabled={!selectedInstance || !activeAccount}
+                onClick={() => handleQuickPlay(srv.address)}
+                className="ui-panel p-2.5 flex items-center justify-between gap-2 text-left transition-all hover:brightness-110 disabled:opacity-50"
+                style={{ borderRadius: 'var(--ui-radius-control)' }}
+              >
+                <div className="min-w-0">
+                  <div className="text-xs font-bold truncate">{srv.name}</div>
+                  <div
+                    className="font-mono-tech text-[10px] truncate"
+                    style={{ color: 'var(--ui-accent)' }}
+                  >
+                    {srv.address}
+                  </div>
+                </div>
+                <Play className="h-3.5 w-3.5 shrink-0 fill-current" style={{ color: 'var(--ui-accent)' }} />
+              </button>
+            ))}
+          </div>
+
           {favoriteServers.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 pt-1">
               {favoriteServers.map((srv) => (
@@ -578,6 +714,76 @@ export const DashboardPage: React.FC = () => {
             </div>
           )}
         </UiverseCard>
+
+        {/* Official Minecraft News Feed (Lunar-style) */}
+        {newsItems.length > 0 && (
+          <UiverseCard padding="md" className="flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Newspaper className="h-4 w-4" style={{ color: 'var(--ui-accent)' }} />
+                <h2 className="font-display text-xs font-bold uppercase tracking-wide">
+                  {language === 'vi'
+                    ? 'Tin tức Minecraft Chính thức'
+                    : 'Official Minecraft News'}
+                </h2>
+              </div>
+              <UiverseBadge tone="accent">Mojang Feed</UiverseBadge>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {newsItems.map((article) => (
+                <button
+                  key={article.id}
+                  type="button"
+                  onClick={() => {
+                    if (article.read_more_url) {
+                      tauriClient.openExternalUrl(article.read_more_url);
+                    }
+                  }}
+                  className="ui-panel overflow-hidden flex flex-col text-left transition-transform hover:scale-[1.015] cursor-pointer"
+                  style={{ borderRadius: 'var(--ui-radius-control)' }}
+                >
+                  {article.image_url && (
+                    <img
+                      src={article.image_url}
+                      alt={article.title}
+                      className="h-28 w-full object-cover"
+                      loading="lazy"
+                    />
+                  )}
+                  <div className="p-3 flex flex-col gap-1.5 flex-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <UiverseBadge tone="neutral">{article.category}</UiverseBadge>
+                      <span
+                        className="font-mono-tech text-[10px]"
+                        style={{ color: 'var(--ui-text-muted)' }}
+                      >
+                        {article.date.slice(0, 10)}
+                      </span>
+                    </div>
+                    <div className="text-xs font-bold line-clamp-2">
+                      {article.title}
+                    </div>
+                    <p
+                      className="text-[11px] line-clamp-2 mt-auto"
+                      style={{ color: 'var(--ui-text-secondary)' }}
+                    >
+                      {article.text}
+                    </p>
+                    {article.read_more_url && (
+                      <span
+                        className="inline-flex items-center gap-1 text-[10px] font-mono-tech pt-1"
+                        style={{ color: 'var(--ui-accent)' }}
+                      >
+                        <span>{language === 'vi' ? 'Đọc thêm' : 'Read more'}</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </span>
+                    )}
+                  </div>
+                </button>
+              ))}
+            </div>
+          </UiverseCard>
+        )}
 
         {/* System Telemetry Gauges */}
         <UiverseCard padding="md" className="flex flex-col gap-3">
@@ -651,19 +857,18 @@ export const DashboardPage: React.FC = () => {
               style={{ borderRadius: 'var(--ui-radius-control)' }}
             >
               <PrecisionGauge
-                label={translate(language, 'dashboard.skinServerStatus')}
-                value={100}
+                label={language === 'vi' ? 'Trạng thái Xác thực' : 'Auth Status'}
+                value={activeAccount ? 100 : 0}
                 max={100}
-                displayValue={`127.0.0.1:${skinPort}`}
-                tone="secondary"
+                displayValue={activeAccount ? 'Microsoft OK' : 'Not Signed In'}
+                tone={activeAccount ? 'accent' : 'secondary'}
               />
               <span
                 className="font-mono-tech text-[11px] flex items-center gap-1"
                 style={{ color: 'var(--ui-text-muted)' }}
               >
                 <Server className="h-3 w-3" />
-                authlib-injector{' '}
-                {activeAccount?.local_skin_enabled !== false ? 'Ready' : 'Standby'}
+                {language === 'vi' ? 'Tài khoản bản quyền Mojang/XSTS' : 'Licensed Microsoft / XSTS'}
               </span>
             </div>
           </div>
@@ -840,13 +1045,6 @@ export const DashboardPage: React.FC = () => {
               >
                 {activeAccount.uuid}
               </div>
-              {activeAccount.local_skin_enabled && (
-                <div className="pt-1">
-                  <UiverseBadge tone="accent" icon={<Server className="h-3 w-3" />}>
-                    Local Skin Server :{skinPort}
-                  </UiverseBadge>
-                </div>
-              )}
             </div>
           )}
 

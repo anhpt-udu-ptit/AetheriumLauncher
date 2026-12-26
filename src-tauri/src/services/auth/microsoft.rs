@@ -371,8 +371,6 @@ async fn complete_auth_from_ms_tokens(
         skin_url,
         cape_url,
         skin_variant,
-        yggdrasil_auth_url: None,
-        local_skin_enabled: false,
     })
 }
 

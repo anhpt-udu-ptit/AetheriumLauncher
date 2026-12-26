@@ -42,12 +42,7 @@ import type {
   TranslateScanSummary,
   TranslateProgressPayload,
   TranslateInstanceResult,
-  BedrockEditionKind,
-  BedrockEnvironmentStatus,
-  InstalledBedrockPack,
-  BedrockAddonSearchItem,
-  BedrockInstallResult,
-  HorizonReleaseInfo,
+  NewsArticleItem,
 } from '../types';
 
 const MOCK_STORAGE_KEY = 'aethercraft_mock_state_v1';
@@ -55,91 +50,6 @@ const MOCK_STORAGE_KEY = 'aethercraft_mock_state_v1';
 export function isTauriRuntime(): boolean {
   if (typeof window === 'undefined') return false;
   return '__TAURI_INTERNALS__' in window || isTauri();
-}
-
-/** Minimal RFC-1321 MD5 implementation in pure TypeScript for deterministic Minecraft OfflinePlayer UUID v3 in browser dev mode */
-function md5Bytes(input: string): Uint8Array {
-  const utf8 = new TextEncoder().encode(input);
-  const origBitLen = utf8.length * 8;
-  const padLen = ((56 - ((utf8.length + 1) % 64)) + 64) % 64;
-  const msg = new Uint8Array(utf8.length + 1 + padLen + 8);
-  msg.set(utf8, 0);
-  msg[utf8.length] = 0x80;
-  const view = new DataView(msg.buffer);
-  view.setUint32(msg.length - 8, origBitLen >>> 0, true);
-  view.setUint32(msg.length - 4, Math.floor(origBitLen / 0x100000000), true);
-
-  const s = [
-    7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
-    5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
-    4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
-    6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21,
-  ];
-  const K = new Uint32Array(64);
-  for (let i = 0; i < 64; i++) {
-    K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 0x100000000) >>> 0;
-  }
-
-  let a0 = 0x67452301;
-  let b0 = 0xefcdab89;
-  let c0 = 0x98badcfe;
-  let d0 = 0x10325476;
-
-  for (let chunk = 0; chunk < msg.length; chunk += 64) {
-    const M = new Uint32Array(16);
-    for (let j = 0; j < 16; j++) {
-      M[j] = view.getUint32(chunk + j * 4, true);
-    }
-    let A = a0;
-    let B = b0;
-    let C = c0;
-    let D = d0;
-
-    for (let i = 0; i < 64; i++) {
-      let F = 0;
-      let g = 0;
-      if (i < 16) {
-        F = (B & C) | (~B & D);
-        g = i;
-      } else if (i < 32) {
-        F = (D & B) | (~D & C);
-        g = (5 * i + 1) % 16;
-      } else if (i < 48) {
-        F = B ^ C ^ D;
-        g = (3 * i + 5) % 16;
-      } else {
-        F = C ^ (B | ~D);
-        g = (7 * i) % 16;
-      }
-      F = (F + A + K[i] + M[g]) >>> 0;
-      A = D;
-      D = C;
-      C = B;
-      const rot = s[i];
-      B = (B + ((F << rot) | (F >>> (32 - rot)))) >>> 0;
-    }
-
-    a0 = (a0 + A) >>> 0;
-    b0 = (b0 + B) >>> 0;
-    c0 = (c0 + C) >>> 0;
-    d0 = (d0 + D) >>> 0;
-  }
-
-  const out = new Uint8Array(16);
-  const outView = new DataView(out.buffer);
-  outView.setUint32(0, a0, true);
-  outView.setUint32(4, b0, true);
-  outView.setUint32(8, c0, true);
-  outView.setUint32(12, d0, true);
-  return out;
-}
-
-export function generateOfflineUuidBrowser(username: string): string {
-  const bytes = md5Bytes(`OfflinePlayer:${username}`);
-  bytes[6] = (bytes[6] & 0x0f) | 0x30;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
 interface MockState {
@@ -155,8 +65,6 @@ interface MockState {
 }
 
 function createInitialMockState(): MockState {
-  const defaultAccountId = 'offline-steve';
-  const defaultUuid = generateOfflineUuidBrowser('Steve');
   return {
     settings: {
       data_root: 'C:\\Users\\Player\\AppData\\Roaming\\mc-launcher',
@@ -164,37 +72,21 @@ function createInitialMockState(): MockState {
       default_jvm_preset: 'AikarG1GC',
       concurrent_downloads: 16,
       language: 'vi',
-      active_ui_kit: 'overworld-rpg',
+      active_ui_kit: 'aether-prismatic',
       custom_theme_tokens: {},
       microsoft_client_id: null,
       curseforge_api_key: null,
       close_launcher_on_play: false,
-      local_skin_server_port: 25585,
       auto_check_updates: true,
       preferred_installer_type: 'msi',
       update_repo: 'anhpt-udu-ptit/AetheriumLauncher',
     },
-    accounts: [
-      {
-        id: defaultAccountId,
-        username: 'Steve',
-        uuid: defaultUuid,
-        account_type: 'Offline',
-        access_token: 'offline-local-token',
-        refresh_token: null,
-        expires_at: null,
-        skin_url: null,
-        cape_url: null,
-        skin_variant: 'Classic',
-        yggdrasil_auth_url: null,
-        local_skin_enabled: true,
-      },
-    ],
-    activeAccountId: defaultAccountId,
+    accounts: [],
+    activeAccountId: null,
     instances: [
       {
         id: 'fabric-1-21-4',
-        name: 'Overworld SMP (Fabric)',
+        name: 'Survival SMP (Fabric)',
         mc_version: '1.21.4',
         loader: 'Fabric',
         loader_version: '0.16.10',
@@ -305,7 +197,7 @@ function createInitialMockState(): MockState {
       'fabric-1-21-4': [
         {
           folder_name: 'New_Survival_2026',
-          display_name: 'Overworld Citadel',
+          display_name: 'Survival Citadel',
           last_played: new Date().toISOString(),
           size_bytes: 48_234_496,
           icon_base64: null,
@@ -337,7 +229,7 @@ function createInitialMockState(): MockState {
           players_online: 3,
           players_max: 20,
           latency_ms: 4,
-          motd: 'Overworld Friends Survival SMP',
+          motd: 'Friends Survival SMP',
         },
       ],
     },
@@ -680,40 +572,6 @@ export async function listAccounts(): Promise<AccountProfile[]> {
   return loadMockState().accounts;
 }
 
-export async function createOfflineAccount(
-  username: string,
-  skinVariant: SkinVariant = 'Classic',
-  localSkinEnabled = true,
-): Promise<AccountProfile> {
-  if (isTauriRuntime()) {
-    return invoke<AccountProfile>('create_offline_account', {
-      username,
-      skinVariant,
-      localSkinEnabled,
-    });
-  }
-  const state = loadMockState();
-  const cleanName = username.trim() || 'Player';
-  const profile: AccountProfile = {
-    id: `offline-${Date.now()}`,
-    username: cleanName,
-    uuid: generateOfflineUuidBrowser(cleanName),
-    account_type: 'Offline',
-    access_token: 'offline-local-token',
-    refresh_token: null,
-    expires_at: null,
-    skin_url: null,
-    cape_url: null,
-    skin_variant: skinVariant,
-    yggdrasil_auth_url: null,
-    local_skin_enabled: localSkinEnabled,
-  };
-  state.accounts.push(profile);
-  state.activeAccountId = profile.id;
-  saveMockState(state);
-  return profile;
-}
-
 export async function startMicrosoftDeviceLogin(
   clientId?: string | null,
 ): Promise<DeviceCodeResponse> {
@@ -753,51 +611,6 @@ export async function pollMicrosoftDeviceLogin(
     skin_url: null,
     cape_url: null,
     skin_variant: 'Slim',
-    yggdrasil_auth_url: null,
-    local_skin_enabled: false,
-  };
-  state.accounts.push(profile);
-  state.activeAccountId = profile.id;
-  saveMockState(state);
-  return profile;
-}
-
-export async function loginYggdrasil(
-  provider: AccountType,
-  usernameOrEmail: string,
-  password: string,
-  customUrl?: string | null,
-): Promise<AccountProfile> {
-  if (isTauriRuntime()) {
-    return invoke<AccountProfile>('login_yggdrasil', {
-      provider,
-      usernameOrEmail,
-      password,
-      customUrl: customUrl ?? null,
-    });
-  }
-  const state = loadMockState();
-  const name = usernameOrEmail.split('@')[0] || 'YggPlayer';
-  const authUrl =
-    provider === 'ElyBy'
-      ? 'https://authserver.ely.by'
-      : provider === 'LittleSkin'
-        ? 'https://littleskin.cn/api/yggdrasil'
-        : customUrl || 'https://auth.example.com/api/yggdrasil';
-
-  const profile: AccountProfile = {
-    id: `ygg-${Date.now()}`,
-    username: name,
-    uuid: generateOfflineUuidBrowser(`${provider}:${name}`),
-    account_type: provider,
-    access_token: 'yggdrasil-token-demo',
-    refresh_token: null,
-    expires_at: null,
-    skin_url: null,
-    cape_url: null,
-    skin_variant: 'Classic',
-    yggdrasil_auth_url: authUrl,
-    local_skin_enabled: true,
   };
   state.accounts.push(profile);
   state.activeAccountId = profile.id;
@@ -857,7 +670,6 @@ export async function updateAccountSkin(
     } else {
       target.skin_url = dataUrl;
     }
-    target.local_skin_enabled = true;
   } else if (!skinVariant) {
     throw new Error('Skin PNG data cannot be empty');
   }
@@ -886,7 +698,6 @@ export async function cloneMojangSkin(
   // Use public Minotar/Crafthead CORS-friendly skin texture endpoints in browser preview
   const cleanUser = encodeURIComponent(mojangUsername.trim() || 'Notch');
   target.skin_url = `https://minotar.net/skin/${cleanUser}`;
-  target.local_skin_enabled = true;
   saveMockState(state);
   return { ...target };
 }
@@ -2175,218 +1986,6 @@ export async function copyInstanceKeybinds(
   return 28;
 }
 
-export async function mcToolsGenerateAvatar(
-  skinBase64: string,
-  style: 'flat' | 'framed',
-  size = 128,
-): Promise<string> {
-  if (isTauriRuntime()) {
-    return invoke<string>('mc_tools_generate_avatar', {
-      skinBase64,
-      style,
-      size,
-    });
-  }
-  return `data:image/png;base64,${skinBase64}`;
-}
-
-function renderTotemPreviewInBrowser(
-  skinInput: string,
-  hd32: boolean,
-  isSlim: boolean,
-): Promise<string> {
-  if (typeof document === 'undefined' || !skinInput) {
-    return Promise.resolve('');
-  }
-  const srcUrl =
-    skinInput.startsWith('data:') ||
-    skinInput.startsWith('http://') ||
-    skinInput.startsWith('https://')
-      ? skinInput
-      : `data:image/png;base64,${skinInput}`;
-
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      try {
-        const w = img.naturalWidth;
-        const h = img.naturalHeight;
-        if (w < 64 || h < 32) {
-          resolve('');
-          return;
-        }
-        const normH = w === h ? 64 : w === h * 2 ? 32 : Math.min(64, h);
-        const normCanvas = document.createElement('canvas');
-        normCanvas.width = 64;
-        normCanvas.height = normH;
-        const nctx = normCanvas.getContext('2d');
-        if (!nctx) {
-          resolve('');
-          return;
-        }
-        nctx.imageSmoothingEnabled = false;
-        nctx.drawImage(img, 0, 0, 64, normH);
-
-        const makePart = (
-          bx: number,
-          by: number,
-          ox: number,
-          oy: number,
-          pw: number,
-          ph: number,
-          includeOuter: boolean,
-          flipH = false,
-        ) => {
-          const c = document.createElement('canvas');
-          c.width = pw;
-          c.height = ph;
-          const ctx = c.getContext('2d');
-          if (!ctx) return c;
-          ctx.imageSmoothingEnabled = false;
-          if (flipH) {
-            ctx.translate(pw, 0);
-            ctx.scale(-1, 1);
-          }
-          ctx.drawImage(normCanvas, bx, by, pw, ph, 0, 0, pw, ph);
-          if (includeOuter) {
-            ctx.drawImage(normCanvas, ox, oy, pw, ph, 0, 0, pw, ph);
-          }
-          return c;
-        };
-
-        const has64 = normH >= 64;
-        const armW = isSlim ? 3 : 4;
-        const head = makePart(8, 8, 40, 8, 8, 8, true);
-        const torso = makePart(20, 20, 20, 36, 8, 12, has64);
-        const rArm = makePart(44, 20, 44, 36, armW, 12, has64);
-        const lArm = has64
-          ? makePart(36, 52, 52, 52, armW, 12, true)
-          : makePart(44, 20, 44, 36, armW, 12, false, true);
-        const rLeg = makePart(4, 20, 4, 36, 4, 12, has64);
-        const lLeg = has64
-          ? makePart(20, 52, 4, 52, 4, 12, true)
-          : makePart(4, 20, 4, 36, 4, 12, false, true);
-
-        const out = document.createElement('canvas');
-        out.width = hd32 ? 32 : 16;
-        out.height = hd32 ? 32 : 16;
-        const octx = out.getContext('2d');
-        if (!octx) {
-          resolve('');
-          return;
-        }
-        octx.imageSmoothingEnabled = false;
-        if (hd32) {
-          octx.drawImage(head, 0, 0, 8, 8, 8, 0, 16, 16);
-          octx.drawImage(torso, 0, 0, 8, 12, 11, 16, 10, 10);
-          octx.drawImage(rArm, 0, 0, armW, 12, 5, 16, 6, 8);
-          octx.drawImage(lArm, 0, 0, armW, 12, 21, 16, 6, 8);
-          octx.drawImage(rLeg, 0, 0, 4, 12, 11, 26, 4, 6);
-          octx.drawImage(lLeg, 0, 0, 4, 12, 17, 26, 4, 6);
-        } else {
-          octx.drawImage(head, 0, 0, 8, 8, 4, 0, 8, 8);
-          octx.drawImage(torso, 0, 0, 8, 12, 5, 8, 6, 5);
-          octx.drawImage(rArm, 0, 0, armW, 12, 2, 8, 3, 4);
-          octx.drawImage(lArm, 0, 0, armW, 12, 11, 8, 3, 4);
-          octx.drawImage(rLeg, 0, 0, 4, 12, 5, 13, 2, 3);
-          octx.drawImage(lLeg, 0, 0, 4, 12, 9, 13, 2, 3);
-        }
-        resolve(out.toDataURL('image/png'));
-      } catch {
-        resolve('');
-      }
-    };
-    img.onerror = () => resolve('');
-    img.src = srcUrl;
-  });
-}
-
-export async function mcToolsPreviewTotem(
-  skinBase64: string,
-  hd32: boolean,
-  skinVariant?: SkinVariant,
-): Promise<string> {
-  if (isTauriRuntime()) {
-    return invoke<string>('mc_tools_preview_totem', {
-      skinBase64,
-      hd32,
-      skinVariant: skinVariant ?? null,
-    });
-  }
-  return renderTotemPreviewInBrowser(skinBase64, hd32, skinVariant === 'Slim');
-}
-
-export async function mcToolsBuildTotemPack(
-  skinBase64: string,
-  packName: string,
-  packFormat: number,
-  hd32: boolean,
-  targetInstanceId?: string,
-  skinVariant?: SkinVariant,
-): Promise<string> {
-  if (isTauriRuntime()) {
-    return invoke<string>('mc_tools_build_totem_pack', {
-      skinBase64,
-      packName,
-      packFormat,
-      hd32,
-      targetInstanceId: targetInstanceId ?? null,
-      skinVariant: skinVariant ?? null,
-    });
-  }
-  return `resourcepacks/${packName}_totem.zip`;
-}
-
-export async function mcToolsConvertPackFormat(
-  instanceId: string,
-  fileName: string,
-  targetPackFormat: number,
-): Promise<string> {
-  if (isTauriRuntime()) {
-    return invoke<string>('mc_tools_convert_pack_format', {
-      instanceId,
-      fileName,
-      targetPackFormat,
-    });
-  }
-  return `resourcepacks/${fileName}_fmt${targetPackFormat}.zip`;
-}
-
-export async function mcToolsMergePacks(
-  instanceId: string,
-  fileNames: string[],
-  outputName: string,
-  packFormat: number,
-): Promise<string> {
-  if (isTauriRuntime()) {
-    return invoke<string>('mc_tools_merge_packs', {
-      instanceId,
-      fileNames,
-      outputName,
-      packFormat,
-    });
-  }
-  return `resourcepacks/${outputName}.zip`;
-}
-
-export async function mcToolsBuildPaintingsPack(
-  paintings: Array<{ slot_name: string; image_base64: string }>,
-  packName: string,
-  packFormat: number,
-  targetInstanceId?: string,
-): Promise<string> {
-  if (isTauriRuntime()) {
-    return invoke<string>('mc_tools_build_paintings_pack', {
-      paintings,
-      packName,
-      packFormat,
-      targetInstanceId: targetInstanceId ?? null,
-    });
-  }
-  return `resourcepacks/${packName}_paintings.zip`;
-}
-
 export async function openExternalUrl(url: string): Promise<void> {
   if (!url) return;
   if (isTauriRuntime()) {
@@ -2840,138 +2439,11 @@ export async function listenTranslateProgress(
   );
 }
 
-export async function getBedrockEnvironmentStatus(): Promise<BedrockEnvironmentStatus> {
+export async function getMinecraftNews(limit = 6): Promise<NewsArticleItem[]> {
   if (isTauriRuntime()) {
-    return invoke<BedrockEnvironmentStatus>('get_bedrock_environment_status');
-  }
-  return {
-    release_installed: false,
-    release_version: null,
-    release_data_dir: null,
-    preview_installed: false,
-    preview_version: null,
-    preview_data_dir: null,
-    horizon_installed: false,
-    horizon_exe_path: null,
-    horizon_latest_version: null,
-  };
-}
-
-export async function launchBedrockEdition(edition: BedrockEditionKind): Promise<void> {
-  if (isTauriRuntime()) {
-    await invoke<void>('launch_bedrock_edition', { edition });
-  }
-}
-
-export async function openBedrockFolder(
-  edition: BedrockEditionKind,
-  subpath?: string,
-): Promise<void> {
-  if (isTauriRuntime()) {
-    await invoke<void>('open_bedrock_folder', { edition, subpath: subpath ?? null });
-  }
-}
-
-export async function searchBedrockAddons(
-  query: string,
-  category = 'all',
-  offset = 0,
-  limit = 20,
-): Promise<BedrockAddonSearchItem[]> {
-  if (isTauriRuntime()) {
-    return invoke<BedrockAddonSearchItem[]>('search_bedrock_addons', {
-      query,
-      category,
-      offset,
-      limit,
-    });
+    return invoke<NewsArticleItem[]>('get_minecraft_news', { limit });
   }
   return [];
-}
-
-export async function installBedrockAddonFromCf(
-  edition: BedrockEditionKind,
-  modId: number,
-  fileId: number,
-  downloadUrl: string | null | undefined,
-  fileName: string,
-): Promise<BedrockInstallResult> {
-  if (isTauriRuntime()) {
-    return invoke<BedrockInstallResult>('install_bedrock_addon_from_cf', {
-      edition,
-      modId,
-      fileId,
-      downloadUrl: downloadUrl ?? null,
-      fileName,
-    });
-  }
-  return {
-    installed_packs: [`behavior_packs/${fileName}`],
-    target_dir: 'mock/com.mojang',
-    pack_kind_summary: 'behavior_packs',
-  };
-}
-
-export async function installLocalBedrockPack(
-  edition: BedrockEditionKind,
-  fileName: string,
-  dataBase64: string,
-): Promise<BedrockInstallResult> {
-  if (isTauriRuntime()) {
-    return invoke<BedrockInstallResult>('install_local_bedrock_pack', {
-      edition,
-      fileName,
-      dataBase64,
-    });
-  }
-  return {
-    installed_packs: [`behavior_packs/${fileName}`],
-    target_dir: 'mock/com.mojang',
-    pack_kind_summary: 'behavior_packs',
-  };
-}
-
-export async function listInstalledBedrockPacks(
-  edition: BedrockEditionKind,
-): Promise<InstalledBedrockPack[]> {
-  if (isTauriRuntime()) {
-    return invoke<InstalledBedrockPack[]>('list_installed_bedrock_packs', { edition });
-  }
-  return [];
-}
-
-export async function deleteInstalledBedrockPack(
-  edition: BedrockEditionKind,
-  packType: string,
-  folderName: string,
-): Promise<void> {
-  if (isTauriRuntime()) {
-    await invoke<void>('delete_installed_bedrock_pack', {
-      edition,
-      packType,
-      folderName,
-    });
-  }
-}
-
-export async function launchHorizonClient(): Promise<string> {
-  if (isTauriRuntime()) {
-    return invoke<string>('launch_horizon_client');
-  }
-  return 'Horizon.exe';
-}
-
-export async function getHorizonLatestRelease(): Promise<HorizonReleaseInfo> {
-  if (isTauriRuntime()) {
-    return invoke<HorizonReleaseInfo>('get_horizon_latest_release');
-  }
-  return {
-    version: 'latest',
-    release_name: 'Horizon Client',
-    html_url: 'https://playhorizon.dev',
-    windows_asset_name: null,
-    windows_download_url: null,
-  };
 }
 
 export const tauriClient = {
@@ -2979,10 +2451,8 @@ export const tauriClient = {
   getSettings,
   updateSettings,
   listAccounts,
-  createOfflineAccount,
   startMicrosoftDeviceLogin,
   pollMicrosoftDeviceLogin,
-  loginYggdrasil,
   removeAccount,
   setActiveAccount,
   updateAccountSkin,
@@ -3034,12 +2504,6 @@ export const tauriClient = {
   readInstanceOptions,
   writeInstanceOptions,
   copyInstanceKeybinds,
-  mcToolsGenerateAvatar,
-  mcToolsPreviewTotem,
-  mcToolsBuildTotemPack,
-  mcToolsConvertPackFormat,
-  mcToolsMergePacks,
-  mcToolsBuildPaintingsPack,
   openExternalUrl,
   windowMinimize,
   windowToggleMaximize,
@@ -3069,14 +2533,5 @@ export const tauriClient = {
   translateInstanceMods,
   clearTranslationCache,
   listenTranslateProgress,
-  getBedrockEnvironmentStatus,
-  launchBedrockEdition,
-  openBedrockFolder,
-  searchBedrockAddons,
-  installBedrockAddonFromCf,
-  installLocalBedrockPack,
-  listInstalledBedrockPacks,
-  deleteInstalledBedrockPack,
-  launchHorizonClient,
-  getHorizonLatestRelease,
+  getMinecraftNews,
 };

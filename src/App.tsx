@@ -15,14 +15,8 @@ const DashboardPage = React.lazy(() =>
 const InstancesPage = React.lazy(() =>
   import('./pages/InstancesPage').then((m) => ({ default: m.InstancesPage })),
 );
-const BedrockPage = React.lazy(() =>
-  import('./pages/BedrockPage').then((m) => ({ default: m.BedrockPage })),
-);
 const ServersPage = React.lazy(() =>
   import('./pages/ServersPage').then((m) => ({ default: m.ServersPage })),
-);
-const McToolsPage = React.lazy(() =>
-  import('./pages/McToolsPage').then((m) => ({ default: m.McToolsPage })),
 );
 const ContentBrowserPage = React.lazy(() =>
   import('./pages/ContentBrowserPage').then((m) => ({
@@ -37,11 +31,6 @@ const AccountsSkinPage = React.lazy(() =>
 const ConsoleLogsPage = React.lazy(() =>
   import('./pages/ConsoleLogsPage').then((m) => ({
     default: m.ConsoleLogsPage,
-  })),
-);
-const ThemeStudioPage = React.lazy(() =>
-  import('./pages/ThemeStudioPage').then((m) => ({
-    default: m.ThemeStudioPage,
   })),
 );
 const SettingsPage = React.lazy(() =>
@@ -79,20 +68,14 @@ export const App: React.FC = () => {
         return <DashboardPage />;
       case 'instances':
         return <InstancesPage />;
-      case 'bedrock':
-        return <BedrockPage />;
       case 'servers':
         return <ServersPage />;
-      case 'mc-tools':
-        return <McToolsPage />;
       case 'content':
         return <ContentBrowserPage />;
       case 'accounts':
         return <AccountsSkinPage />;
       case 'console':
         return <ConsoleLogsPage />;
-      case 'theme-studio':
-        return <ThemeStudioPage />;
       case 'settings':
         return <SettingsPage />;
       default:

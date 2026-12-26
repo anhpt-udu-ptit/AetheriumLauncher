@@ -24,6 +24,16 @@ export interface CurseForgeCategoryItem {
   class_id: number;
 }
 
+export interface NewsArticleItem {
+  id: string;
+  title: string;
+  category: string;
+  date: string;
+  text: string;
+  image_url?: string | null;
+  read_more_url?: string | null;
+}
+
 export interface ContentItem {
   id: string;
   slug: string;

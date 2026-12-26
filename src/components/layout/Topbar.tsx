@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import { Globe, Menu, Server, ShieldCheck, Wifi, WifiOff } from 'lucide-react';
+import { Globe, Menu, ShieldCheck, WifiOff } from 'lucide-react';
 import { translate } from '../../i18n';
 import { useLauncherStore } from '../../store/useLauncherStore';
 import { QuestSearchInput, UiverseBadge } from '../common/UiverseComponents';
@@ -15,7 +15,6 @@ export const Topbar: React.FC = () => {
   const setMobileNavOpen = useLauncherStore((s) => s.setMobileNavOpen);
   const accounts = useLauncherStore((s) => s.accounts);
   const activeAccountId = useLauncherStore((s) => s.activeAccountId);
-  const settings = useLauncherStore((s) => s.settings);
 
   const activeAccount =
     accounts.find((a) => a.id === activeAccountId) ?? accounts[0] ?? null;
@@ -40,35 +39,19 @@ export const Topbar: React.FC = () => {
   };
 
   const authBadge = (() => {
-    if (!activeAccount) {
+    if (!activeAccount || activeAccount.account_type !== 'Microsoft') {
       return {
-        label: translate(language, 'topbar.noAccount'),
-        tone: 'neutral' as const,
-        icon: <WifiOff className="h-3 w-3" />,
-      };
-    }
-    if (activeAccount.account_type === 'Microsoft') {
-      return {
-        label: translate(language, 'topbar.onlineMode'),
-        tone: 'success' as const,
-        icon: <Wifi className="h-3 w-3" />,
-      };
-    }
-    if (activeAccount.account_type === 'Offline') {
-      return {
-        label: translate(language, 'topbar.offlineMode'),
+        label: language === 'vi' ? 'Đăng nhập Microsoft' : 'Sign In (Microsoft)',
         tone: 'warning' as const,
         icon: <WifiOff className="h-3 w-3" />,
       };
     }
     return {
-      label: `${translate(language, 'topbar.yggdrasilMode')} (${activeAccount.account_type})`,
-      tone: 'accent' as const,
+      label: `${activeAccount.username} • Verified`,
+      tone: 'success' as const,
       icon: <ShieldCheck className="h-3 w-3" />,
     };
   })();
-
-  const skinPort = settings.local_skin_server_port || 25585;
 
   return (
     <header
@@ -110,8 +93,8 @@ export const Topbar: React.FC = () => {
         <button
           type="button"
           onClick={() => setActiveTab('accounts')}
-          className="inline-flex h-9 items-center cursor-pointer transition-transform hover:scale-[1.02] max-w-[115px] sm:max-w-none"
-          title="Account Mode"
+          className="inline-flex h-9 items-center cursor-pointer transition-transform hover:scale-[1.02] max-w-[160px] sm:max-w-none"
+          title="Microsoft Account"
         >
           <UiverseBadge
             tone={authBadge.tone}
@@ -121,15 +104,6 @@ export const Topbar: React.FC = () => {
             <span className="truncate">{authBadge.label}</span>
           </UiverseBadge>
         </button>
-
-        <UiverseBadge
-          tone="secondary"
-          icon={<Server className="h-3 w-3" />}
-          className="hidden md:inline-flex h-9 px-3"
-          title="Built-in Local Yggdrasil Skin & Session Server"
-        >
-          {translate(language, 'topbar.skinServerPort')}: :{skinPort}
-        </UiverseBadge>
 
         <button
           type="button"

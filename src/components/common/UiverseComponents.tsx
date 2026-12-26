@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import {
   Anvil,
@@ -514,13 +515,53 @@ export const UiverseSelect: React.FC<UiverseSelectProps> = ({
   size = 'md',
 }) => {
   const [open, setOpen] = useState(false);
-  const [openUp, setOpenUp] = useState(false);
+  const [menuStyle, setMenuStyle] = useState<React.CSSProperties | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const updatePosition = useCallback(() => {
+    if (!rootRef.current) return;
+    const rect = rootRef.current.getBoundingClientRect();
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const openUp = spaceBelow < 240 && rect.top > spaceBelow;
+    const maxW = Math.min(320, Math.max(120, window.innerWidth - 16));
+    const estimatedW = Math.min(maxW, Math.max(rect.width, 180));
+    const clampedLeft = Math.max(8, Math.min(rect.left, window.innerWidth - estimatedW - 8));
+
+    if (openUp) {
+      setMenuStyle({
+        position: 'fixed',
+        zIndex: 9999,
+        left: clampedLeft,
+        bottom: window.innerHeight - rect.top + 6,
+        minWidth: rect.width,
+        maxWidth: maxW,
+        maxHeight: Math.min(240, Math.max(120, rect.top - 12)),
+      });
+    } else {
+      setMenuStyle({
+        position: 'fixed',
+        zIndex: 9999,
+        left: clampedLeft,
+        top: rect.bottom + 6,
+        minWidth: rect.width,
+        maxWidth: maxW,
+        maxHeight: Math.min(240, Math.max(120, spaceBelow - 12)),
+      });
+    }
+  }, []);
 
   useEffect(() => {
     if (!open) return;
+    updatePosition();
+
     const handleClickOutside = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (
+        rootRef.current &&
+        !rootRef.current.contains(target) &&
+        (!menuRef.current || !menuRef.current.contains(target))
+      ) {
         setOpen(false);
       }
     };
@@ -529,20 +570,23 @@ export const UiverseSelect: React.FC<UiverseSelectProps> = ({
         setOpen(false);
       }
     };
+
     document.addEventListener('mousedown', handleClickOutside);
     document.addEventListener('keydown', handleKey);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
       document.removeEventListener('keydown', handleKey);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
     };
-  }, [open]);
+  }, [open, updatePosition]);
 
   const handleToggle = () => {
     if (disabled) return;
-    if (!open && rootRef.current) {
-      const rect = rootRef.current.getBoundingClientRect();
-      const spaceBelow = window.innerHeight - rect.bottom;
-      setOpenUp(spaceBelow < 240 && rect.top > spaceBelow);
+    if (!open) {
+      updatePosition();
     }
     setOpen((prev) => !prev);
   };
@@ -578,63 +622,70 @@ export const UiverseSelect: React.FC<UiverseSelectProps> = ({
         />
       </button>
 
-      {open && (
-        <div
-          role="listbox"
-          className={clsx(
-            'absolute left-0 z-50 min-w-full w-max max-w-[320px] max-h-60 overflow-y-auto p-1.5 flex flex-col gap-0.5',
-            openUp ? 'bottom-full mb-1.5' : 'top-full mt-1.5',
-            menuClassName,
-          )}
-          style={{
-            background: 'var(--ui-bg-surface)',
-            backdropFilter: 'var(--ui-backdrop-blur)',
-            WebkitBackdropFilter: 'var(--ui-backdrop-blur)',
-            border: 'var(--ui-border-width) solid var(--ui-border-strong)',
-            borderRadius: 'var(--ui-radius-card)',
-            boxShadow: 'var(--ui-shadow-card), 0 12px 28px rgba(0, 0, 0, 0.35)',
-          }}
-        >
-          {options.map((opt) => {
-            const active = opt.value === value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                role="option"
-                aria-selected={active}
-                onClick={() => {
-                  onChange(opt.value);
-                  setOpen(false);
-                }}
-                className="flex items-center justify-between gap-2.5 w-full px-2.5 py-1.5 text-xs text-left transition-colors"
-                style={{
-                  borderRadius: 'var(--ui-radius-control)',
-                  background: active ? 'var(--ui-bg-elevated)' : 'transparent',
-                  color: active ? 'var(--ui-accent)' : 'var(--ui-text-primary)',
-                  fontWeight: active ? 600 : 500,
-                }}
-                onMouseEnter={(e) => {
-                  if (!active) {
-                    e.currentTarget.style.background = 'var(--ui-bg-elevated)';
-                  }
-                }}
-                onMouseLeave={(e) => {
-                  if (!active) {
-                    e.currentTarget.style.background = 'transparent';
-                  }
-                }}
-              >
-                <span className="truncate">{opt.label}</span>
-                {active && <Check className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-accent)' }} />}
-              </button>
-            );
-          })}
-          {options.length === 0 && (
-            <div className="px-2.5 py-2 text-xs opacity-60">Empty</div>
-          )}
-        </div>
-      )}
+      {open &&
+        menuStyle &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            role="listbox"
+            className={clsx(
+              'w-max overflow-y-auto p-1.5 flex flex-col gap-0.5',
+              menuClassName,
+            )}
+            style={{
+              ...menuStyle,
+              background: 'var(--ui-bg-surface)',
+              backdropFilter: 'var(--ui-backdrop-blur)',
+              WebkitBackdropFilter: 'var(--ui-backdrop-blur)',
+              border: 'var(--ui-border-width) solid var(--ui-border-strong)',
+              borderRadius: 'var(--ui-radius-card)',
+              boxShadow: 'var(--ui-shadow-card), 0 12px 28px rgba(0, 0, 0, 0.35)',
+            }}
+          >
+            {options.map((opt) => {
+              const active = opt.value === value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  onClick={() => {
+                    onChange(opt.value);
+                    setOpen(false);
+                  }}
+                  className="flex items-center justify-between gap-2.5 w-full px-2.5 py-1.5 text-xs text-left transition-colors"
+                  style={{
+                    borderRadius: 'var(--ui-radius-control)',
+                    background: active ? 'var(--ui-bg-elevated)' : 'transparent',
+                    color: active ? 'var(--ui-accent)' : 'var(--ui-text-primary)',
+                    fontWeight: active ? 600 : 500,
+                  }}
+                  onMouseEnter={(e) => {
+                    if (!active) {
+                      e.currentTarget.style.background = 'var(--ui-bg-elevated)';
+                    }
+                  }}
+                  onMouseLeave={(e) => {
+                    if (!active) {
+                      e.currentTarget.style.background = 'transparent';
+                    }
+                  }}
+                >
+                  <span className="truncate">{opt.label}</span>
+                  {active && (
+                    <Check className="h-3.5 w-3.5 shrink-0" style={{ color: 'var(--ui-accent)' }} />
+                  )}
+                </button>
+              );
+            })}
+            {options.length === 0 && (
+              <div className="px-2.5 py-2 text-xs opacity-60">Empty</div>
+            )}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 };

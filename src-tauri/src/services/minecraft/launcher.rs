@@ -20,8 +20,6 @@ use crate::models::instance::{InstanceConfig, ModLoaderType};
 use crate::models::performance::{
     HibernationMode, JavaVendorSource, LaunchSessionMetrics, OsBoostConfig,
 };
-use crate::services::auth::ensure_authlib_injector;
-use crate::services::auth::yggdrasil::{ELY_BY_AUTH_URL, LITTLESKIN_AUTH_URL};
 use crate::services::java::{download_jre_for_vendor, required_java_major, scan_all_java};
 use crate::services::minecraft::crash_analyzer::analyze_crash_log;
 use crate::services::minecraft::fabric_quilt::{fetch_loader_versions, install_fabric_or_quilt};
@@ -872,7 +870,7 @@ fn supports_modern_quick_play(mc_version: &str) -> bool {
     }
 }
 
-/// Prepares all Minecraft/loader assets, resolves Java & authlib-injector, builds JVM & game arguments,
+/// Prepares all Minecraft/loader assets, resolves Java, builds JVM & game arguments,
 /// spawns the Minecraft process, and streams `game-log` / `game-exit` events to Tauri.
 #[allow(clippy::too_many_arguments)]
 pub async fn prepare_and_launch_instance(
@@ -880,7 +878,6 @@ pub async fn prepare_and_launch_instance(
     data_root: &Path,
     instance: &InstanceConfig,
     account: &AccountProfile,
-    local_skin_port: u16,
     quick_play: Option<QuickPlayTarget>,
     concurrency: usize,
     runtime_opts: LaunchRuntimeOptions,
@@ -1047,49 +1044,7 @@ pub async fn prepare_and_launch_instance(
         }
     }
 
-    // 5. Authlib-injector (-javaagent) configuration
-    let yggdrasil_url: Option<String> = match account.account_type {
-        AccountType::Offline => {
-            if account.local_skin_enabled && local_skin_port > 0 {
-                Some(format!("http://127.0.0.1:{}", local_skin_port))
-            } else {
-                None
-            }
-        }
-        AccountType::ElyBy => Some(
-            account
-                .yggdrasil_auth_url
-                .clone()
-                .unwrap_or_else(|| ELY_BY_AUTH_URL.to_string()),
-        ),
-        AccountType::LittleSkin => Some(
-            account
-                .yggdrasil_auth_url
-                .clone()
-                .unwrap_or_else(|| LITTLESKIN_AUTH_URL.to_string()),
-        ),
-        AccountType::CustomYggdrasil => account.yggdrasil_auth_url.clone(),
-        AccountType::Microsoft => None,
-    };
-
     let mut jvm_args: Vec<String> = Vec::new();
-    if let Some(ygg_url) = yggdrasil_url {
-        match ensure_authlib_injector(data_root).await {
-            Ok(agent_jar) => {
-                jvm_args.push(format!("-javaagent:{}={}", agent_jar.display(), ygg_url));
-                emit_log(&format!(
-                    "[MC-Launcher] Authlib-Injector enabled -> {}",
-                    ygg_url
-                ));
-            }
-            Err(e) => {
-                emit_log(&format!(
-                    "[MC-Launcher] Warning: Could not prepare authlib-injector ({}); continuing without skin agent.",
-                    e
-                ));
-            }
-        }
-    }
 
     let gc_log_path = if runtime_opts.os_boost.enable_gc_diagnostics && !safe_fallback {
         let p = instance_dir.join("gc_diagnostics.log");

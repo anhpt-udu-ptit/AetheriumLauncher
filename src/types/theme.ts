@@ -1,10 +1,4 @@
-export type UiverseKitId =
-  | 'overworld-rpg'
-  | 'overworld-parchment'
-  | 'aether-pearl'
-  | 'aether-prismatic'
-  | 'tessera-isometric'
-  | 'savepoint-obsidian';
+export type UiverseKitId = 'aether-prismatic' | 'aether-pearl';
 
 export type ThemeShadowStyle =
   | 'pixel-offset'

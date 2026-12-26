@@ -23,7 +23,6 @@ use crate::models::performance::{
 use crate::models::settings::{JavaInstallation, LauncherSettings};
 use crate::services::content::{ContentItem, InstalledModFile};
 use crate::services::instance_io::options::MinecraftOptionsSummary;
-use crate::services::mc_tools::PaintingInput;
 use crate::services::minecraft::jvm_optimizer::JvmFlagValidationResult;
 use crate::services::minecraft::launcher::{LaunchRuntimeOptions, QuickPlayTarget};
 use crate::services::minecraft::mod_scanner::ModScanReport;
@@ -156,7 +155,7 @@ fn hydrate_account_skin_fields(data_root: &std::path::Path, acc: &mut AccountPro
         }
     }
 
-    let norm_uuid = crate::services::auth::offline::normalize_uuid(&acc.uuid);
+    let norm_uuid = crate::services::auth::normalize_uuid(&acc.uuid);
     if norm_uuid.is_empty() {
         return;
     }
@@ -195,10 +194,6 @@ async fn update_settings(
     state: State<'_, AppState>,
     mut settings: LauncherSettings,
 ) -> AppResult<LauncherSettings> {
-    let bound_port = *state.local_skin_port.lock().unwrap();
-    if settings.local_skin_server_port == 0 && bound_port > 0 {
-        settings.local_skin_server_port = bound_port;
-    }
     settings.update_repo = validate_github_repo(&settings.update_repo)?;
     let prev_root = state.settings.lock().unwrap().data_root.clone();
     if settings.data_root.trim().is_empty() {
@@ -243,21 +238,6 @@ async fn list_accounts(state: State<'_, AppState>) -> AppResult<Vec<AccountProfi
 }
 
 #[tauri::command]
-async fn create_offline_account(
-    state: State<'_, AppState>,
-    username: String,
-    skin_variant: SkinVariant,
-    local_skin_enabled: bool,
-) -> AppResult<AccountProfile> {
-    let profile = crate::services::auth::offline::create_offline_profile(
-        &username,
-        skin_variant,
-        local_skin_enabled,
-    )?;
-    upsert_account(&state, profile).map(|p| p.redacted_for_ipc())
-}
-
-#[tauri::command]
 async fn start_microsoft_device_login(
     state: State<'_, AppState>,
     client_id: Option<String>,
@@ -296,24 +276,6 @@ async fn poll_microsoft_device_login(
     let profile = crate::services::auth::microsoft::poll_and_complete_microsoft_auth(
         resolved_cid.as_deref(),
         &device_code,
-    )
-    .await?;
-    upsert_account(&state, profile).map(|p| p.redacted_for_ipc())
-}
-
-#[tauri::command]
-async fn login_yggdrasil(
-    state: State<'_, AppState>,
-    provider: AccountType,
-    username_or_email: String,
-    password: String,
-    custom_url: Option<String>,
-) -> AppResult<AccountProfile> {
-    let profile = crate::services::auth::yggdrasil::authenticate_yggdrasil(
-        provider,
-        custom_url,
-        &username_or_email,
-        &password,
     )
     .await?;
     upsert_account(&state, profile).map(|p| p.redacted_for_ipc())
@@ -377,7 +339,7 @@ async fn update_account_skin(
         None
     } else {
         Some(
-            crate::services::auth::local_skin_server::save_custom_skin_base64(
+            crate::services::auth::save_custom_skin_base64(
                 &data_root,
                 &target_snapshot.uuid,
                 &png_base64,
@@ -400,7 +362,7 @@ async fn update_account_skin(
             .and_then(|s| s.split_once("base64,").map(|(_, b)| b))
             .and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok())
             .or_else(|| {
-                let norm = crate::services::auth::offline::normalize_uuid(&target_snapshot.uuid);
+                let norm = crate::services::auth::normalize_uuid(&target_snapshot.uuid);
                 std::fs::read(data_root.join("shared").join("skins").join(format!("{}.png", norm)))
                     .ok()
             });
@@ -456,7 +418,6 @@ async fn update_account_skin(
             } else {
                 target.skin_url = Some(url);
             }
-            target.local_skin_enabled = true;
         }
         if let Some(variant) = skin_variant {
             target.skin_variant = variant;
@@ -493,14 +454,10 @@ async fn clone_mojang_skin(
     };
 
     let (skin_url, cape_url, variant) =
-        crate::services::auth::local_skin_server::clone_skin_from_mojang_username(
-            &data_root,
-            &mojang_username,
-        )
-        .await?;
+        crate::services::auth::clone_skin_from_mojang_username(&mojang_username).await?;
 
     if let Some(ref skin_b64) = skin_url {
-        let _ = crate::services::auth::local_skin_server::save_custom_skin_base64(
+        let _ = crate::services::auth::save_custom_skin_base64(
             &data_root,
             &target_snapshot.uuid,
             skin_b64,
@@ -508,7 +465,7 @@ async fn clone_mojang_skin(
         );
     }
     if let Some(ref cape_b64) = cape_url {
-        let _ = crate::services::auth::local_skin_server::save_custom_skin_base64(
+        let _ = crate::services::auth::save_custom_skin_base64(
             &data_root,
             &target_snapshot.uuid,
             cape_b64,
@@ -574,7 +531,6 @@ async fn clone_mojang_skin(
             target.cape_url = cape_url;
         }
         target.skin_variant = variant;
-        target.local_skin_enabled = true;
         target.redacted_for_ipc()
     };
 
@@ -786,12 +742,16 @@ async fn launch_instance(
     Box::pin(async move {
         let instance = state.get_instance(&instance_id)?;
         let mut account = state.get_active_account().ok_or_else(|| {
-            AppError::from("No active account found. Please create or log in to an account first.")
+            AppError::from("Vui lòng đăng nhập tài khoản Microsoft/Minecraft bản quyền để chơi. / Please sign in with a licensed Microsoft/Minecraft account.")
         })?;
+        if account.account_type != AccountType::Microsoft {
+            return Err(AppError::from(
+                "Launcher chỉ cho phép chạy bằng tài khoản Microsoft/Minecraft bản quyền. Vui lòng đăng nhập Microsoft tại mục Tài khoản. / Only licensed Microsoft/Minecraft accounts are permitted to launch.",
+            ));
+        }
 
-        let (data_root, concurrency, ms_client_id, local_skin_port, runtime_opts) = {
+        let (data_root, concurrency, ms_client_id, runtime_opts) = {
             let settings = state.settings.lock().unwrap();
-            let port = *state.local_skin_port.lock().unwrap();
             let p_core_mask = state
                 .hardware_profile
                 .lock()
@@ -810,11 +770,6 @@ async fn launch_instance(
                 PathBuf::from(&settings.data_root),
                 settings.concurrent_downloads.clamp(1, 64),
                 settings.microsoft_client_id.clone(),
-                if port > 0 {
-                    port
-                } else {
-                    settings.local_skin_server_port
-                },
                 LaunchRuntimeOptions {
                     os_boost: settings.os_boost.clone(),
                     hibernation_mode: hib_mode,
@@ -858,7 +813,6 @@ async fn launch_instance(
             &data_root,
             &instance,
             &account,
-            local_skin_port,
             quick_play,
             concurrency,
             runtime_opts,
@@ -974,6 +928,27 @@ async fn search_content(
             return crate::services::content::curseforge::search_curseforge(
                 api_key.as_deref(),
                 &cf_params,
+            )
+            .await;
+        }
+        if source.trim().eq_ignore_ascii_case("FTB") {
+            return crate::services::content::extra_providers::search_ftb_modpacks(
+                &query,
+                limit as usize,
+            )
+            .await;
+        }
+        if source.trim().eq_ignore_ascii_case("Technic") {
+            return crate::services::content::extra_providers::search_technic_modpacks(
+                &query,
+                limit as usize,
+            )
+            .await;
+        }
+        if source.trim().eq_ignore_ascii_case("ATLauncher") {
+            return crate::services::content::extra_providers::search_atlauncher_modpacks(
+                &query,
+                limit as usize,
             )
             .await;
         }
@@ -1845,149 +1820,6 @@ async fn copy_instance_keybinds(
 }
 
 #[tauri::command]
-async fn mc_tools_generate_avatar(
-    skin_base64: String,
-    style: String,
-    size: u32,
-) -> AppResult<String> {
-    crate::services::mc_tools::generate_avatar_png_async(&skin_base64, &style, size).await
-}
-
-#[tauri::command]
-async fn mc_tools_preview_totem(
-    skin_base64: String,
-    hd_32: bool,
-    skin_variant: Option<SkinVariant>,
-) -> AppResult<String> {
-    let is_slim = matches!(skin_variant, Some(SkinVariant::Slim));
-    crate::services::mc_tools::generate_totem_preview_png_async(&skin_base64, hd_32, is_slim).await
-}
-
-#[tauri::command]
-async fn mc_tools_build_totem_pack(
-    state: State<'_, AppState>,
-    skin_base64: String,
-    pack_name: String,
-    pack_format: u32,
-    hd_32: bool,
-    target_instance_id: Option<String>,
-    skin_variant: Option<SkinVariant>,
-) -> AppResult<String> {
-    let raw_safe: String = pack_name
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
-        .collect();
-    let safe_name = if raw_safe.trim_matches('_').is_empty() {
-        "CustomTotem".to_string()
-    } else {
-        raw_safe
-    };
-    let out_path = if let Some(inst_id) = target_instance_id.filter(|s| !s.trim().is_empty()) {
-        instance_dir_for(&state, &inst_id)?
-            .join(".minecraft")
-            .join("resourcepacks")
-            .join(format!("{}_totem.zip", safe_name))
-    } else {
-        state
-            .data_root()
-            .join("exports")
-            .join(format!("{}_totem.zip", safe_name))
-    };
-    let is_slim = matches!(skin_variant, Some(SkinVariant::Slim));
-    crate::services::mc_tools::build_custom_totem_pack_async(
-        &skin_base64,
-        &pack_name,
-        pack_format,
-        hd_32,
-        is_slim,
-        &out_path,
-    )
-    .await
-}
-
-#[tauri::command]
-async fn mc_tools_convert_pack_format(
-    state: State<'_, AppState>,
-    instance_id: String,
-    file_name: String,
-    target_pack_format: u32,
-) -> AppResult<String> {
-    let rp_dir = instance_dir_for(&state, &instance_id)?
-        .join(".minecraft")
-        .join("resourcepacks");
-    let safe_file = validate_single_segment(&file_name, "resource pack file name")?;
-    let in_path = rp_dir.join(&safe_file);
-    let stem = safe_file.trim_end_matches(".zip");
-    let out_path = rp_dir.join(format!("{}_fmt{}.zip", stem, target_pack_format));
-    crate::services::mc_tools::convert_resource_pack_format(&in_path, &out_path, target_pack_format)
-}
-
-#[tauri::command]
-async fn mc_tools_merge_packs(
-    state: State<'_, AppState>,
-    instance_id: String,
-    file_names: Vec<String>,
-    output_name: String,
-    pack_format: u32,
-) -> AppResult<String> {
-    let rp_dir = instance_dir_for(&state, &instance_id)?
-        .join(".minecraft")
-        .join("resourcepacks");
-    let mut inputs: Vec<PathBuf> = Vec::with_capacity(file_names.len());
-    for raw_name in file_names {
-        let safe_file = validate_single_segment(&raw_name, "resource pack file name")?;
-        inputs.push(rp_dir.join(safe_file));
-    }
-    let raw_out: String = output_name
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
-        .collect();
-    let safe_out = if raw_out.trim_matches('_').is_empty() {
-        "MergedPack".to_string()
-    } else {
-        raw_out
-    };
-    let out_path = rp_dir.join(format!("{}.zip", safe_out));
-    crate::services::mc_tools::merge_resource_packs(&inputs, &out_path, &output_name, pack_format)
-}
-
-#[tauri::command]
-async fn mc_tools_build_paintings_pack(
-    state: State<'_, AppState>,
-    paintings: Vec<PaintingInput>,
-    pack_name: String,
-    pack_format: u32,
-    target_instance_id: Option<String>,
-) -> AppResult<String> {
-    let raw_safe: String = pack_name
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '_' })
-        .collect();
-    let safe_name = if raw_safe.trim_matches('_').is_empty() {
-        "CustomPaintings".to_string()
-    } else {
-        raw_safe
-    };
-    let out_path = if let Some(inst_id) = target_instance_id.filter(|s| !s.trim().is_empty()) {
-        instance_dir_for(&state, &inst_id)?
-            .join(".minecraft")
-            .join("resourcepacks")
-            .join(format!("{}_paintings.zip", safe_name))
-    } else {
-        state
-            .data_root()
-            .join("exports")
-            .join(format!("{}_paintings.zip", safe_name))
-    };
-    crate::services::mc_tools::build_custom_paintings_pack(
-        paintings,
-        &pack_name,
-        pack_format,
-        &out_path,
-    )
-}
-
-#[tauri::command]
 async fn open_external_url(url: String) -> AppResult<()> {
     let validated = validate_external_http_url(&url)?;
 
@@ -2300,110 +2132,10 @@ async fn clear_translation_cache(state: State<'_, AppState>) -> AppResult<usize>
 }
 
 #[tauri::command]
-async fn get_bedrock_environment_status(
-    state: State<'_, AppState>,
-) -> AppResult<services::bedrock::BedrockEnvironmentStatus> {
-    let custom_horizon = state.settings.lock().unwrap().horizon_exe_path.clone();
-    tokio::task::spawn_blocking(move || {
-        services::bedrock::get_environment_status(custom_horizon.as_deref())
-    })
-    .await
-    .map_err(|e| AppError::from(format!("Bedrock status check panicked: {}", e)))
-}
-
-#[tauri::command]
-async fn launch_bedrock_edition(edition: services::bedrock::BedrockEditionKind) -> AppResult<()> {
-    services::bedrock::launch_bedrock(edition)
-}
-
-#[tauri::command]
-async fn open_bedrock_folder(
-    edition: services::bedrock::BedrockEditionKind,
-    subpath: Option<String>,
-) -> AppResult<()> {
-    services::bedrock::open_bedrock_data_dir(edition, subpath.as_deref())
-}
-
-#[tauri::command]
-async fn search_bedrock_addons(
-    state: State<'_, AppState>,
-    query: String,
-    category: Option<String>,
-    offset: Option<u32>,
-    limit: Option<u32>,
-) -> AppResult<Vec<services::bedrock::BedrockAddonSearchItem>> {
-    let api_key = state.settings.lock().unwrap().curseforge_api_key.clone();
-    services::bedrock::search_bedrock_addons(
-        api_key.as_deref(),
-        &query,
-        category.as_deref().unwrap_or("all"),
-        offset.unwrap_or(0),
-        limit.unwrap_or(20),
-    )
-    .await
-}
-
-#[tauri::command]
-async fn install_bedrock_addon_from_cf(
-    state: State<'_, AppState>,
-    edition: services::bedrock::BedrockEditionKind,
-    mod_id: u64,
-    file_id: u64,
-    download_url: Option<String>,
-    file_name: String,
-) -> AppResult<services::bedrock::BedrockInstallResult> {
-    let api_key = state.settings.lock().unwrap().curseforge_api_key.clone();
-    services::bedrock::download_and_install_bedrock_addon(
-        api_key.as_deref(),
-        edition,
-        mod_id,
-        file_id,
-        download_url,
-        &file_name,
-    )
-    .await
-}
-
-#[tauri::command]
-async fn install_local_bedrock_pack(
-    edition: services::bedrock::BedrockEditionKind,
-    file_name: String,
-    data_base64: String,
-) -> AppResult<services::bedrock::BedrockInstallResult> {
-    tokio::task::spawn_blocking(move || {
-        services::bedrock::install_local_bedrock_pack_base64(edition, &file_name, &data_base64)
-    })
-    .await
-    .map_err(|e| AppError::from(format!("Bedrock pack install panicked: {}", e)))?
-}
-
-#[tauri::command]
-async fn list_installed_bedrock_packs(
-    edition: services::bedrock::BedrockEditionKind,
-) -> AppResult<Vec<services::bedrock::InstalledBedrockPack>> {
-    tokio::task::spawn_blocking(move || services::bedrock::list_installed_bedrock_packs(edition))
-        .await
-        .map_err(|e| AppError::from(format!("Bedrock pack list panicked: {}", e)))?
-}
-
-#[tauri::command]
-async fn delete_installed_bedrock_pack(
-    edition: services::bedrock::BedrockEditionKind,
-    pack_type: String,
-    folder_name: String,
-) -> AppResult<()> {
-    services::bedrock::delete_installed_bedrock_pack(edition, &pack_type, &folder_name)
-}
-
-#[tauri::command]
-async fn launch_horizon_client(state: State<'_, AppState>) -> AppResult<String> {
-    let custom_horizon = state.settings.lock().unwrap().horizon_exe_path.clone();
-    services::bedrock::launch_horizon(custom_horizon.as_deref())
-}
-
-#[tauri::command]
-async fn get_horizon_latest_release() -> AppResult<services::bedrock::HorizonReleaseInfo> {
-    services::bedrock::fetch_horizon_latest_release().await
+async fn get_minecraft_news(
+    limit: Option<usize>,
+) -> AppResult<Vec<services::content::extra_providers::NewsArticleItem>> {
+    services::content::extra_providers::fetch_minecraft_news(limit.unwrap_or(6)).await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -2412,17 +2144,6 @@ pub fn run() {
     let data_root = app_state.data_root();
     // Auto-recover Windows Power Plan if a previous session exited abnormally.
     let _ = crate::services::system::os_boost::restore_power_plan(&data_root);
-
-    if let Ok(handle) =
-        crate::services::auth::local_skin_server::start_local_skin_server_with_accounts(
-            data_root.clone(),
-            Some(app_state.accounts.clone()),
-        )
-    {
-        *app_state.local_skin_port.lock().unwrap() = handle.port;
-        app_state.settings.lock().unwrap().local_skin_server_port = handle.port;
-        let _ = app_state.save_all();
-    }
 
     let data_root_for_tray = data_root.clone();
     tauri::Builder::default()
@@ -2435,7 +2156,7 @@ pub fn run() {
                 if let Ok(menu) = Menu::with_items(app, &[&show_item, &quit_item]) {
                     let mut builder = TrayIconBuilder::new()
                         .menu(&menu)
-                        .tooltip("Aetherium Launcher (FPS Booster)");
+                        .tooltip("Aetherium Launcher");
                     if let Some(icon) = app.default_window_icon().cloned() {
                         builder = builder.icon(icon);
                     }
@@ -2481,10 +2202,8 @@ pub fn run() {
             get_settings,
             update_settings,
             list_accounts,
-            create_offline_account,
             start_microsoft_device_login,
             poll_microsoft_device_login,
-            login_yggdrasil,
             remove_account,
             set_active_account,
             update_account_skin,
@@ -2539,12 +2258,6 @@ pub fn run() {
             copy_instance_keybinds,
             apply_instance_options_preset,
             restore_instance_options_backup,
-            mc_tools_generate_avatar,
-            mc_tools_preview_totem,
-            mc_tools_build_totem_pack,
-            mc_tools_convert_pack_format,
-            mc_tools_merge_packs,
-            mc_tools_build_paintings_pack,
             open_external_url,
             window_minimize,
             window_toggle_maximize,
@@ -2561,16 +2274,7 @@ pub fn run() {
             scan_instance_translatables,
             translate_instance_mods,
             clear_translation_cache,
-            get_bedrock_environment_status,
-            launch_bedrock_edition,
-            open_bedrock_folder,
-            search_bedrock_addons,
-            install_bedrock_addon_from_cf,
-            install_local_bedrock_pack,
-            list_installed_bedrock_packs,
-            delete_installed_bedrock_pack,
-            launch_horizon_client,
-            get_horizon_latest_release,
+            get_minecraft_news,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

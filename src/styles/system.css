@@ -1,139 +1,12 @@
 /* ==========================================================================
-   Minecraft Launcher — Uiverse Multi-Kit Design Token System (system.css)
-   Supports 6 morphing UI Kits across color, geometry, surface, physics, font
+   Aetherium Launcher — Modern Gaming Design Token System (system.css)
+   Supports Dark (aether-prismatic) & Light (aether-pearl) glass themes
    ========================================================================== */
 
 :root,
-:root[data-ui-kit="overworld-rpg"] {
-  color-scheme: dark;
-  /* 1. OVERWORLD UI Kit (16-Bit Pixel RPG — Dark Dungeon) */
-  --ui-bg-canvas: #14161D;
-  --ui-bg-surface: #1E222D;
-  --ui-bg-elevated: #282D3C;
-  --ui-bg-glass: rgba(30, 34, 45, 0.95);
-  --ui-text-primary: #F4EBD0;
-  --ui-text-secondary: #C8BFA3;
-  --ui-text-muted: #9A927C;
-  --ui-accent: #4ADE80;
-  --ui-accent-hover: #22C55E;
-  --ui-accent-secondary: #F59E0B;
-  --ui-accent-contrast: #09170E;
-  --ui-danger: #EF4444;
-  --ui-warning: #F59E0B;
-  --ui-success: #4ADE80;
-  --ui-border-color: #3E4559;
-  --ui-border-strong: #F4EBD0;
-  --ui-border-width: 2px;
-  --ui-radius-card: 4px;
-  --ui-radius-control: 2px;
-  --ui-radius-pill: 4px;
-  --ui-shadow-color: #090A0F;
-  --ui-shadow-card: 4px 4px 0px #090A0F;
-  --ui-shadow-control: 3px 3px 0px #090A0F;
-  --ui-shadow-control-active: 1px 1px 0px #090A0F;
-  --ui-active-transform: translate(2px, 2px);
-  --ui-glow-accent: 0 0 0 2px rgba(74, 222, 128, 0.35);
-  --ui-backdrop-blur: none;
-  --ui-font-display: 'Chakra Petch', 'Space Grotesk', 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
-  --ui-font-body: 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Inter', 'Segoe UI', sans-serif;
-  --ui-font-mono: 'JetBrains Mono', monospace;
-  --ui-display-scale: 1;
-  --ui-bg-pattern:
-    linear-gradient(to right, rgba(244, 235, 208, 0.03) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(244, 235, 208, 0.03) 1px, transparent 1px);
-  --ui-bg-pattern-size: 24px 24px;
-  --ui-wallpaper-url: none;
-  --ui-wallpaper-opacity: 0.25;
-}
-
-:root[data-ui-kit="overworld-parchment"] {
-  color-scheme: light;
-  /* 2. OVERWORLD UI Kit (Warm Parchment Cartography) */
-  --ui-bg-canvas: #EAE0C8;
-  --ui-bg-surface: #F4EBD0;
-  --ui-bg-elevated: #FFFDF7;
-  --ui-bg-glass: rgba(244, 235, 208, 0.95);
-  --ui-text-primary: #231F1A;
-  --ui-text-secondary: #4D4339;
-  --ui-text-muted: #6C5F51;
-  --ui-accent: #2E8B57;
-  --ui-accent-hover: #236B43;
-  --ui-accent-secondary: #B45309;
-  --ui-accent-contrast: #FFFDF7;
-  --ui-danger: #B91C1C;
-  --ui-warning: #B45309;
-  --ui-success: #15803D;
-  --ui-border-color: #4A4036;
-  --ui-border-strong: #231F1A;
-  --ui-border-width: 2px;
-  --ui-radius-card: 4px;
-  --ui-radius-control: 2px;
-  --ui-radius-pill: 4px;
-  --ui-shadow-color: #3D352E;
-  --ui-shadow-card: 4px 4px 0px #3D352E;
-  --ui-shadow-control: 3px 3px 0px #3D352E;
-  --ui-shadow-control-active: 1px 1px 0px #3D352E;
-  --ui-active-transform: translate(2px, 2px);
-  --ui-glow-accent: 0 0 0 2px rgba(46, 139, 87, 0.28);
-  --ui-backdrop-blur: none;
-  --ui-font-display: 'Chakra Petch', 'Space Grotesk', 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
-  --ui-font-body: 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Inter', 'Segoe UI', sans-serif;
-  --ui-font-mono: 'JetBrains Mono', monospace;
-  --ui-display-scale: 1;
-  --ui-bg-pattern:
-    linear-gradient(to right, rgba(61, 53, 46, 0.07) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(61, 53, 46, 0.07) 1px, transparent 1px);
-  --ui-bg-pattern-size: 32px 32px;
-  --ui-wallpaper-url: none;
-  --ui-wallpaper-opacity: 0.22;
-}
-
-:root[data-ui-kit="aether-pearl"] {
-  color-scheme: light;
-  /* 3. Aether UI Kit (bad-dodo-83-64e996bc — Apple Optical Frosted Pearl) */
-  --ui-bg-canvas: #EEF0F6;
-  --ui-bg-surface: rgba(255, 255, 255, 0.78);
-  --ui-bg-elevated: rgba(255, 255, 255, 0.92);
-  --ui-bg-glass: rgba(255, 255, 255, 0.68);
-  --ui-text-primary: #141519;
-  --ui-text-secondary: #414552;
-  --ui-text-muted: #5F6575;
-  --ui-accent: #141519;
-  --ui-accent-hover: #2C2F37;
-  --ui-accent-secondary: #2563EB;
-  --ui-accent-contrast: #FFFFFF;
-  --ui-danger: #DC2626;
-  --ui-warning: #D97706;
-  --ui-success: #16A34A;
-  --ui-border-color: rgba(20, 21, 25, 0.12);
-  --ui-border-strong: rgba(20, 21, 25, 0.22);
-  --ui-border-width: 1px;
-  --ui-radius-card: 24px;
-  --ui-radius-control: 14px;
-  --ui-radius-pill: 9999px;
-  --ui-shadow-color: rgba(20, 21, 25, 0.08);
-  --ui-shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 12px 32px rgba(20, 21, 25, 0.07);
-  --ui-shadow-control: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 4px 12px rgba(20, 21, 25, 0.08);
-  --ui-shadow-control-active: inset 0 1px 2px rgba(20, 21, 25, 0.15);
-  --ui-active-transform: scale(0.985);
-  --ui-glow-accent: 0 0 0 3px rgba(37, 99, 235, 0.18);
-  --ui-backdrop-blur: blur(20px) saturate(180%);
-  --ui-font-display: 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Inter', 'Segoe UI', sans-serif;
-  --ui-font-body: 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Inter', 'Segoe UI', sans-serif;
-  --ui-font-mono: 'JetBrains Mono', monospace;
-  --ui-display-scale: 1;
-  --ui-bg-pattern:
-    radial-gradient(circle at 12% 16%, rgba(59, 130, 246, 0.14), transparent 42%),
-    radial-gradient(circle at 86% 18%, rgba(168, 85, 247, 0.10), transparent 38%),
-    radial-gradient(circle at 50% 90%, rgba(16, 185, 129, 0.09), transparent 44%);
-  --ui-bg-pattern-size: 100% 100%;
-  --ui-wallpaper-url: none;
-  --ui-wallpaper-opacity: 0.28;
-}
-
 :root[data-ui-kit="aether-prismatic"] {
   color-scheme: dark;
-  /* 4. Aether Dark UI Kit (Brutalist Grid + Prismatic Chromatic Glass) */
+  /* Aether Prismatic Dark (Default Gaming Theme) */
   --ui-bg-canvas: #08090C;
   --ui-bg-surface: rgba(16, 18, 24, 0.84);
   --ui-bg-elevated: rgba(24, 27, 36, 0.94);
@@ -174,90 +47,47 @@
   --ui-wallpaper-opacity: 0.25;
 }
 
-:root[data-ui-kit="tessera-isometric"] {
-  color-scheme: dark;
-  /* 5. Tessera UI Kit (Deep Forest + Vivid Chartreuse Isometric Block) */
-  --ui-bg-canvas: #09130F;
-  --ui-bg-surface: #102019;
-  --ui-bg-elevated: #172E24;
-  --ui-bg-glass: rgba(16, 32, 25, 0.90);
-  --ui-text-primary: #ECFDF5;
-  --ui-text-secondary: #A7F3D0;
-  --ui-text-muted: #78B89C;
-  --ui-accent: #B8FF01;
-  --ui-accent-hover: #CCFF33;
-  --ui-accent-secondary: #10B981;
-  --ui-accent-contrast: #08140C;
-  --ui-danger: #FB7185;
-  --ui-warning: #FBBF24;
-  --ui-success: #B8FF01;
-  --ui-border-color: #214335;
-  --ui-border-strong: #B8FF01;
+:root[data-ui-kit="aether-pearl"] {
+  color-scheme: light;
+  /* Aether Frosted Pearl (Light Gaming Theme) */
+  --ui-bg-canvas: #EEF0F6;
+  --ui-bg-surface: rgba(255, 255, 255, 0.78);
+  --ui-bg-elevated: rgba(255, 255, 255, 0.92);
+  --ui-bg-glass: rgba(255, 255, 255, 0.68);
+  --ui-text-primary: #141519;
+  --ui-text-secondary: #414552;
+  --ui-text-muted: #5F6575;
+  --ui-accent: #141519;
+  --ui-accent-hover: #2C2F37;
+  --ui-accent-secondary: #2563EB;
+  --ui-accent-contrast: #FFFFFF;
+  --ui-danger: #DC2626;
+  --ui-warning: #D97706;
+  --ui-success: #16A34A;
+  --ui-border-color: rgba(20, 21, 25, 0.12);
+  --ui-border-strong: rgba(20, 21, 25, 0.22);
   --ui-border-width: 1px;
-  --ui-radius-card: 12px;
-  --ui-radius-control: 8px;
+  --ui-radius-card: 24px;
+  --ui-radius-control: 14px;
   --ui-radius-pill: 9999px;
-  --ui-shadow-color: rgba(0, 0, 0, 0.5);
-  --ui-shadow-card: 0 10px 30px rgba(0, 0, 0, 0.45);
-  --ui-shadow-control: 0 4px 14px rgba(184, 255, 1, 0.22);
-  --ui-shadow-control-active: 0 2px 6px rgba(184, 255, 1, 0.15);
-  --ui-active-transform: translateY(1px);
-  --ui-glow-accent: 0 0 18px rgba(184, 255, 1, 0.30);
-  --ui-backdrop-blur: blur(12px);
-  --ui-font-display: 'Space Grotesk', 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
+  --ui-shadow-color: rgba(20, 21, 25, 0.08);
+  --ui-shadow-card: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 12px 32px rgba(20, 21, 25, 0.07);
+  --ui-shadow-control: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 4px 12px rgba(20, 21, 25, 0.08);
+  --ui-shadow-control-active: inset 0 1px 2px rgba(20, 21, 25, 0.15);
+  --ui-active-transform: scale(0.985);
+  --ui-glow-accent: 0 0 0 3px rgba(37, 99, 235, 0.18);
+  --ui-backdrop-blur: blur(20px) saturate(180%);
+  --ui-font-display: 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Inter', 'Segoe UI', sans-serif;
   --ui-font-body: 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Inter', 'Segoe UI', sans-serif;
   --ui-font-mono: 'JetBrains Mono', monospace;
   --ui-display-scale: 1;
   --ui-bg-pattern:
-    linear-gradient(30deg, rgba(184, 255, 1, 0.03) 12%, transparent 12.5%, transparent 87%, rgba(184, 255, 1, 0.03) 87.5%, rgba(184, 255, 1, 0.03)),
-    linear-gradient(150deg, rgba(184, 255, 1, 0.03) 12%, transparent 12.5%, transparent 87%, rgba(184, 255, 1, 0.03) 87.5%, rgba(184, 255, 1, 0.03)),
-    linear-gradient(30deg, rgba(184, 255, 1, 0.03) 12%, transparent 12.5%, transparent 87%, rgba(184, 255, 1, 0.03) 87.5%, rgba(184, 255, 1, 0.03)),
-    linear-gradient(150deg, rgba(184, 255, 1, 0.03) 12%, transparent 12.5%, transparent 87%, rgba(184, 255, 1, 0.03) 87.5%, rgba(184, 255, 1, 0.03));
-  --ui-bg-pattern-size: 40px 70px;
+    radial-gradient(circle at 12% 16%, rgba(59, 130, 246, 0.14), transparent 42%),
+    radial-gradient(circle at 86% 18%, rgba(168, 85, 247, 0.10), transparent 38%),
+    radial-gradient(circle at 50% 90%, rgba(16, 185, 129, 0.09), transparent 44%);
+  --ui-bg-pattern-size: 100% 100%;
   --ui-wallpaper-url: none;
-  --ui-wallpaper-opacity: 0.25;
-}
-
-:root[data-ui-kit="savepoint-obsidian"] {
-  color-scheme: dark;
-  /* 6. Savepoint & Nightdesk UI Kit (Pitch-Black Archive & Precision HUD) */
-  --ui-bg-canvas: #050507;
-  --ui-bg-surface: #0D0E12;
-  --ui-bg-elevated: #15171F;
-  --ui-bg-glass: rgba(13, 14, 18, 0.92);
-  --ui-text-primary: #F8FAFC;
-  --ui-text-secondary: #A1B0C4;
-  --ui-text-muted: #7C8CA1;
-  --ui-accent: #6366F1;
-  --ui-accent-hover: #818CF8;
-  --ui-accent-secondary: #10B981;
-  --ui-accent-contrast: #FFFFFF;
-  --ui-danger: #EF4444;
-  --ui-warning: #F59E0B;
-  --ui-success: #10B981;
-  --ui-border-color: #212430;
-  --ui-border-strong: #6366F1;
-  --ui-border-width: 1px;
-  --ui-radius-card: 6px;
-  --ui-radius-control: 4px;
-  --ui-radius-pill: 6px;
-  --ui-shadow-color: rgba(0, 0, 0, 0.7);
-  --ui-shadow-card: 0 4px 20px rgba(0, 0, 0, 0.6);
-  --ui-shadow-control: none;
-  --ui-shadow-control-active: none;
-  --ui-active-transform: translateY(1px);
-  --ui-glow-accent: 0 0 0 2px rgba(99, 102, 241, 0.35);
-  --ui-backdrop-blur: none;
-  --ui-font-display: 'Space Grotesk', 'Be Vietnam Pro', 'Inter', 'Segoe UI', sans-serif;
-  --ui-font-body: 'Be Vietnam Pro', 'Inter', 'Segoe UI', sans-serif;
-  --ui-font-mono: 'JetBrains Mono', monospace;
-  --ui-display-scale: 1;
-  --ui-bg-pattern:
-    linear-gradient(to right, rgba(99, 102, 241, 0.05) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(99, 102, 241, 0.05) 1px, transparent 1px);
-  --ui-bg-pattern-size: 28px 28px;
-  --ui-wallpaper-url: none;
-  --ui-wallpaper-opacity: 0.25;
+  --ui-wallpaper-opacity: 0.28;
 }
 
 /* ==========================================================================
@@ -535,12 +365,6 @@
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   pointer-events: none;
-}
-
-/* Pixel crisp rendering for RPG kits */
-[data-ui-kit="overworld-rpg"] .pixelated,
-[data-ui-kit="overworld-parchment"] .pixelated {
-  image-rendering: pixelated;
 }
 
 /* Native select/option fallback synchronized with active theme tokens */

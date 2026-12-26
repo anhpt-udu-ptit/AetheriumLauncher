@@ -5,7 +5,6 @@ import {
   Download,
   ExternalLink,
   Footprints,
-  KeyRound,
   Layers,
   Loader2,
   RefreshCw,
@@ -24,9 +23,9 @@ import {
   Zap,
 } from 'lucide-react';
 import { translate } from '../i18n';
-import { generateOfflineUuidBrowser, tauriClient } from '../services/tauriClient';
+import { tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
-import type { AccountType, DeviceCodeResponse, SkinVariant } from '../types';
+import type { DeviceCodeResponse, SkinVariant } from '../types';
 import {
   TactileButton,
   UiverseBadge,
@@ -35,7 +34,6 @@ import {
 } from '../components/common/UiverseComponents';
 import { SkinViewer3D } from '../components/skin/SkinViewer3D';
 
-type AuthEngineTab = 'offline' | 'microsoft' | 'yggdrasil';
 type AnimMode = 'idle' | 'walk' | 'run' | 'fly';
 
 const POPULAR_SKINS = ['Notch', 'Dream', 'Technoblade', 'Grian', 'Mumbo'];
@@ -61,22 +59,12 @@ export const AccountsSkinPage: React.FC = () => {
   const settings = useLauncherStore((s) => s.settings);
   const accounts = useLauncherStore((s) => s.accounts);
   const activeAccountId = useLauncherStore((s) => s.activeAccountId);
-  const addOfflineAccount = useLauncherStore((s) => s.addOfflineAccount);
   const startMicrosoftLogin = useLauncherStore((s) => s.startMicrosoftLogin);
   const pollMicrosoftLogin = useLauncherStore((s) => s.pollMicrosoftLogin);
-  const loginYggdrasil = useLauncherStore((s) => s.loginYggdrasil);
   const removeAccount = useLauncherStore((s) => s.removeAccount);
   const setActiveAccount = useLauncherStore((s) => s.setActiveAccount);
   const updateAccountSkin = useLauncherStore((s) => s.updateAccountSkin);
   const cloneMojangSkin = useLauncherStore((s) => s.cloneMojangSkin);
-
-  const [authTab, setAuthTab] = useState<AuthEngineTab>('offline');
-
-  // Offline form
-  const [offlineUsername, setOfflineUsername] = useState('');
-  const [offlineVariant, setOfflineVariant] = useState<SkinVariant>('Classic');
-  const [offlineLocalSkin, setOfflineLocalSkin] = useState(true);
-  const [creatingOffline, setCreatingOffline] = useState(false);
 
   // Microsoft Device Code modal state
   const [msFlowOpen, setMsFlowOpen] = useState(false);
@@ -84,13 +72,6 @@ export const AccountsSkinPage: React.FC = () => {
   const [msLoading, setMsLoading] = useState(false);
   const [msPolling, setMsPolling] = useState(false);
   const [msCopiedCode, setMsCopiedCode] = useState(false);
-
-  // Yggdrasil form
-  const [yggProvider, setYggProvider] = useState<AccountType>('ElyBy');
-  const [yggEmail, setYggEmail] = useState('');
-  const [yggPassword, setYggPassword] = useState('');
-  const [yggCustomUrl, setYggCustomUrl] = useState('');
-  const [yggLoading, setYggLoading] = useState(false);
 
   // 3D Skin & Cape Studio state
   const [animMode, setAnimMode] = useState<AnimMode>('idle');
@@ -118,41 +99,6 @@ export const AccountsSkinPage: React.FC = () => {
       setStudioVariant(activeAccount.skin_variant);
     }
   }, [activeAccount?.id, activeAccount?.skin_variant]);
-
-  const previewOfflineUuid = useMemo(
-    () => generateOfflineUuidBrowser(offlineUsername.trim() || 'Player'),
-    [offlineUsername],
-  );
-
-  const handleCreateOffline = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const clean = offlineUsername.trim();
-    if (!clean) return;
-    setCreatingOffline(true);
-    setFeedback(null);
-    try {
-      const created = await addOfflineAccount(
-        clean,
-        offlineVariant,
-        offlineLocalSkin,
-      );
-      setOfflineUsername('');
-      setFeedback({
-        type: 'ok',
-        text:
-          language === 'vi'
-            ? `Đã tạo tài khoản Offline "${created.username}" (UUID: ${created.uuid})`
-            : `Created Offline account "${created.username}" (UUID: ${created.uuid})`,
-      });
-    } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setCreatingOffline(false);
-    }
-  };
 
   const handleStartMicrosoft = async () => {
     setMsLoading(true);
@@ -215,36 +161,6 @@ export const AccountsSkinPage: React.FC = () => {
         type: 'err',
         text: err instanceof Error ? err.message : String(err),
       });
-    }
-  };
-
-  const handleLoginYggdrasil = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!yggEmail.trim() || !yggPassword) return;
-    setYggLoading(true);
-    setFeedback(null);
-    try {
-      const profile = await loginYggdrasil(
-        yggProvider,
-        yggEmail.trim(),
-        yggPassword,
-        yggProvider === 'CustomYggdrasil' ? yggCustomUrl.trim() : undefined,
-      );
-      setYggPassword('');
-      setFeedback({
-        type: 'ok',
-        text:
-          language === 'vi'
-            ? `Đã đăng nhập ${profile.account_type}: ${profile.username}`
-            : `Signed in via ${profile.account_type}: ${profile.username}`,
-      });
-    } catch (err) {
-      setFeedback({
-        type: 'err',
-        text: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setYggLoading(false);
     }
   };
 
@@ -321,16 +237,14 @@ export const AccountsSkinPage: React.FC = () => {
     }
   };
 
-  const skinPort = settings.local_skin_server_port || 25585;
-
   return (
     <div className="flex flex-col gap-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <h1 className="font-display text-lg font-bold">
           {translate(language, 'accounts.title')}
         </h1>
-        <UiverseBadge tone="secondary" icon={<Server className="h-3.5 w-3.5" />}>
-          Local Yggdrasil Skin Server :127.0.0.1:{skinPort}
+        <UiverseBadge tone="success" icon={<Wifi className="h-3.5 w-3.5" />}>
+          {language === 'vi' ? 'Chỉ hỗ trợ tài khoản Microsoft bản quyền' : 'Licensed Microsoft Accounts Only'}
         </UiverseBadge>
       </div>
 
@@ -422,23 +336,10 @@ export const AccountsSkinPage: React.FC = () => {
                                   ? 'warning'
                                   : 'accent'
                             }
-                            icon={
-                              acc.account_type === 'Microsoft' ? (
-                                <Wifi className="h-3 w-3" />
-                              ) : acc.account_type === 'Offline' ? (
-                                <WifiOff className="h-3 w-3" />
-                              ) : (
-                                <Shield className="h-3 w-3" />
-                              )
-                            }
+                            icon={<Wifi className="h-3 w-3" />}
                           >
-                            {acc.account_type}
+                            Microsoft
                           </UiverseBadge>
-                          {acc.local_skin_enabled && (
-                            <UiverseBadge tone="secondary">
-                              authlib-injector
-                            </UiverseBadge>
-                          )}
                         </div>
                         <div
                           className="font-mono-tech text-[11px] truncate mt-0.5"
@@ -485,248 +386,55 @@ export const AccountsSkinPage: React.FC = () => {
             </div>
           </UiverseCard>
 
-          {/* 3 Authentication Engines */}
+          {/* Microsoft Official Authentication */}
           <UiverseCard padding="lg" className="flex flex-col gap-4">
-            <div className="flex items-center gap-2">
-              <UserPlus className="h-4 w-4" style={{ color: 'var(--ui-accent)' }} />
-              <h2 className="font-display text-xs font-bold uppercase tracking-wide">
-                {language === 'vi'
-                  ? 'Thêm Tài khoản (3 Cơ chế Xác thực)'
-                  : 'Add Account (3 Authentication Engines)'}
-              </h2>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <TactileButton
-                variant={authTab === 'offline' ? 'primary' : 'secondary'}
-                size="sm"
-                fullWidth
-                onClick={() => setAuthTab('offline')}
-                icon={<WifiOff className="h-3.5 w-3.5" />}
-              >
-                {translate(language, 'accounts.offlineTab')}
-              </TactileButton>
-              <TactileButton
-                variant={authTab === 'microsoft' ? 'primary' : 'secondary'}
-                size="sm"
-                fullWidth
-                onClick={() => setAuthTab('microsoft')}
-                icon={<Wifi className="h-3.5 w-3.5" />}
-              >
-                {translate(language, 'accounts.microsoftTab')}
-              </TactileButton>
-              <TactileButton
-                variant={authTab === 'yggdrasil' ? 'primary' : 'secondary'}
-                size="sm"
-                fullWidth
-                onClick={() => setAuthTab('yggdrasil')}
-                icon={<KeyRound className="h-3.5 w-3.5" />}
-              >
-                {translate(language, 'accounts.yggdrasilTab')}
-              </TactileButton>
-            </div>
-
-            {/* Engine 1: Offline */}
-            {authTab === 'offline' && (
-              <form onSubmit={handleCreateOffline} className="flex flex-col gap-4">
-                <div className="flex flex-col gap-1.5">
-                  <label htmlFor="offline-username-input" className="text-xs font-semibold">
-                    {language === 'vi' ? 'Tên người chơi' : 'Player Username'}
-                  </label>
-                  <input
-                    id="offline-username-input"
-                    name="offlineUsername"
-                    type="text"
-                    required
-                    maxLength={16}
-                    value={offlineUsername}
-                    onChange={(e) => setOfflineUsername(e.target.value)}
-                    placeholder={translate(language, 'accounts.usernamePlaceholder')}
-                    className="ui-input text-sm"
-                  />
-                  <div
-                    className="font-mono-tech text-[11px] flex items-center gap-2 mt-0.5"
-                    style={{ color: 'var(--ui-text-muted)' }}
-                  >
-                    <span>UUID v3 (OfflinePlayer):</span>
-                    <span style={{ color: 'var(--ui-accent)' }}>
-                      {previewOfflineUuid}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
-                  <span
-                    className="text-xs font-semibold shrink-0"
-                    style={{ color: 'var(--ui-text-secondary)' }}
-                  >
-                    Model:
-                  </span>
-                  <div className="grid grid-cols-2 gap-2.5 flex-1 sm:max-w-xs">
-                    <TactileButton
-                      variant={offlineVariant === 'Classic' ? 'primary' : 'secondary'}
-                      size="sm"
-                      fullWidth
-                      onClick={() => setOfflineVariant('Classic')}
-                    >
-                      {translate(language, 'accounts.armClassic')}
-                    </TactileButton>
-                    <TactileButton
-                      variant={offlineVariant === 'Slim' ? 'primary' : 'secondary'}
-                      size="sm"
-                      fullWidth
-                      onClick={() => setOfflineVariant('Slim')}
-                    >
-                      {translate(language, 'accounts.armSlim')}
-                    </TactileButton>
-                  </div>
-                </div>
-
-                <div
-                  className="ui-panel p-3"
-                  style={{ borderRadius: 'var(--ui-radius-control)' }}
-                >
-                  <UiverseToggle
-                    checked={offlineLocalSkin}
-                    onChange={setOfflineLocalSkin}
-                    label={translate(language, 'accounts.localSkinToggle')}
-                    description={
-                      language === 'vi'
-                        ? `Tiêm authlib-injector vào JVM trỏ tới 127.0.0.1:${skinPort} để hiện Skin & Cape khi chơi Offline`
-                        : `Injects authlib-injector pointing to 127.0.0.1:${skinPort} so custom Skins & Capes render in Offline mode`
-                    }
-                  />
-                </div>
-
-                <div className="flex justify-end">
-                  <TactileButton
-                    type="submit"
-                    variant="primary"
-                    size="md"
-                    loading={creatingOffline}
-                    disabled={!offlineUsername.trim()}
-                    icon={<UserPlus className="h-4 w-4" />}
-                  >
-                    {translate(language, 'accounts.addOffline')}
-                  </TactileButton>
-                </div>
-              </form>
-            )}
-
-            {/* Engine 2: Microsoft OAuth2 */}
-            {authTab === 'microsoft' && (
-              <div className="flex flex-col gap-4">
-                <div
-                  className="ui-panel p-4 flex flex-col gap-2 text-xs leading-relaxed"
-                  style={{
-                    borderRadius: 'var(--ui-radius-control)',
-                    color: 'var(--ui-text-secondary)',
-                  }}
-                >
-                  <p>
-                    {language === 'vi'
-                      ? 'Đăng nhập tài khoản Minecraft bản quyền qua Microsoft Device Code Flow (OAuth2 -> Xbox Live -> XSTS -> Minecraft Services).'
-                      : 'Sign in with a licensed Minecraft account via Microsoft Device Code Flow (OAuth2 -> Xbox Live -> XSTS -> Minecraft Services).'}
-                  </p>
-                  <p className="font-mono-tech text-[11px]" style={{ color: 'var(--ui-text-muted)' }}>
-                    Client ID:{' '}
-                    {settings.microsoft_client_id
-                      ? settings.microsoft_client_id
-                      : 'Built-in Public Client ID'}
-                  </p>
-                </div>
-
-                <div className="flex justify-start">
-                  <TactileButton
-                    variant="primary"
-                    size="md"
-                    loading={msLoading}
-                    onClick={handleStartMicrosoft}
-                    icon={<Wifi className="h-4 w-4" />}
-                  >
-                    {translate(language, 'accounts.startMicrosoftFlow')}
-                  </TactileButton>
-                </div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <UserPlus className="h-4 w-4" style={{ color: 'var(--ui-accent)' }} />
+                <h2 className="font-display text-xs font-bold uppercase tracking-wide">
+                  {language === 'vi'
+                    ? 'Đăng nhập Tài khoản Microsoft / Minecraft Bản quyền'
+                    : 'Sign In with Microsoft / Licensed Minecraft Account'}
+                </h2>
               </div>
-            )}
+              <UiverseBadge tone="success" icon={<Wifi className="h-3 w-3" />}>
+                Official OAuth2
+              </UiverseBadge>
+            </div>
 
-            {/* Engine 3: 3rd-Party Yggdrasil */}
-            {authTab === 'yggdrasil' && (
-              <form onSubmit={handleLoginYggdrasil} className="flex flex-col gap-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {(
-                    [
-                      { id: 'ElyBy', label: 'Ely.by' },
-                      { id: 'LittleSkin', label: 'LittleSkin' },
-                      { id: 'CustomYggdrasil', label: 'Custom Yggdrasil' },
-                    ] as Array<{ id: AccountType; label: string }>
-                  ).map((prov) => (
-                    <TactileButton
-                      key={prov.id}
-                      variant={yggProvider === prov.id ? 'primary' : 'secondary'}
-                      size="sm"
-                      fullWidth
-                      onClick={() => setYggProvider(prov.id)}
-                    >
-                      {prov.label}
-                    </TactileButton>
-                  ))}
-                </div>
+            <div className="flex flex-col gap-4">
+              <div
+                className="ui-panel p-4 flex flex-col gap-2 text-xs leading-relaxed"
+                style={{
+                  borderRadius: 'var(--ui-radius-control)',
+                  color: 'var(--ui-text-secondary)',
+                }}
+              >
+                <p>
+                  {language === 'vi'
+                    ? 'Launcher chỉ hỗ trợ tài khoản Microsoft/Minecraft bản quyền qua Microsoft Device Code Flow (OAuth2 -> Xbox Live -> XSTS -> Minecraft Services). Bạn có thể đăng nhập nhiều tài khoản và chuyển đổi nhanh.'
+                    : 'This launcher requires a licensed Minecraft account via Microsoft Device Code Flow (OAuth2 -> Xbox Live -> XSTS -> Minecraft Services). Multiple Microsoft accounts are supported for quick switching.'}
+                </p>
+                <p className="font-mono-tech text-[11px]" style={{ color: 'var(--ui-text-muted)' }}>
+                  Client ID:{' '}
+                  {settings.microsoft_client_id
+                    ? settings.microsoft_client_id
+                    : 'Built-in Public Client ID'}
+                </p>
+              </div>
 
-                {yggProvider === 'CustomYggdrasil' && (
-                  <label className="flex flex-col gap-1 text-xs">
-                    <span className="font-semibold">Auth Server URL (API Root)</span>
-                    <input
-                      type="url"
-                      required
-                      value={yggCustomUrl}
-                      onChange={(e) => setYggCustomUrl(e.target.value)}
-                      placeholder="https://example.com/api/yggdrasil"
-                      className="ui-input text-xs font-mono-tech"
-                    />
-                  </label>
-                )}
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <label className="flex flex-col gap-1 text-xs">
-                    <span className="font-semibold">
-                      {translate(language, 'accounts.yggdrasilEmail')}
-                    </span>
-                    <input
-                      type="text"
-                      required
-                      value={yggEmail}
-                      onChange={(e) => setYggEmail(e.target.value)}
-                      className="ui-input text-sm"
-                    />
-                  </label>
-                  <label className="flex flex-col gap-1 text-xs">
-                    <span className="font-semibold">
-                      {translate(language, 'accounts.yggdrasilPassword')}
-                    </span>
-                    <input
-                      type="password"
-                      required
-                      value={yggPassword}
-                      onChange={(e) => setYggPassword(e.target.value)}
-                      className="ui-input text-sm"
-                    />
-                  </label>
-                </div>
-
-                <div className="flex justify-end">
-                  <TactileButton
-                    type="submit"
-                    variant="primary"
-                    size="md"
-                    loading={yggLoading}
-                    icon={<KeyRound className="h-4 w-4" />}
-                  >
-                    {translate(language, 'accounts.loginYggdrasil')}
-                  </TactileButton>
-                </div>
-              </form>
-            )}
+              <div className="flex justify-start">
+                <TactileButton
+                  variant="primary"
+                  size="md"
+                  loading={msLoading}
+                  onClick={handleStartMicrosoft}
+                  icon={<Wifi className="h-4 w-4" />}
+                >
+                  {translate(language, 'accounts.startMicrosoftFlow')}
+                </TactileButton>
+              </div>
+            </div>
           </UiverseCard>
         </div>
 

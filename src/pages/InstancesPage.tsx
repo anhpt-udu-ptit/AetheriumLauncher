@@ -192,6 +192,7 @@ export const InstancesPage: React.FC = () => {
     useState<TranslateProgressPayload | null>(null);
   const [translateResult, setTranslateResult] =
     useState<TranslateInstanceResult | null>(null);
+  const [dragOverImport, setDragOverImport] = useState(false);
 
   const mrpackInputRef = useRef<HTMLInputElement | null>(null);
   const restoreInputRef = useRef<HTMLInputElement | null>(null);
@@ -849,8 +850,77 @@ export const InstancesPage: React.FC = () => {
     [resourcePacks, shaderPacks],
   );
 
+  const handleDropModpack = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setDragOverImport(false);
+    const file = e.dataTransfer.files?.[0];
+    if (!file || !selectedInstance) return;
+    const lower = file.name.toLowerCase();
+    if (!lower.endsWith('.mrpack') && !lower.endsWith('.zip')) {
+      setActionMsg({
+        type: 'err',
+        text:
+          language === 'vi'
+            ? 'Chỉ hỗ trợ kéo thả file .mrpack hoặc .zip!'
+            : 'Only .mrpack or .zip modpack files are supported!',
+      });
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = async () => {
+      try {
+        const payload =
+          typeof reader.result === 'string' ? reader.result : file.name;
+        await tauriClient.importMrpack(selectedInstance.id, payload);
+        await loadInspectorData();
+        setActionMsg({
+          type: 'ok',
+          text:
+            language === 'vi'
+              ? `Đã nhập Modpack "${file.name}" vào ${selectedInstance.name}!`
+              : `Imported modpack "${file.name}" into ${selectedInstance.name}!`,
+        });
+      } catch (err) {
+        setActionMsg({
+          type: 'err',
+          text: err instanceof Error ? err.message : String(err),
+        });
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   return (
-    <div className="flex flex-col gap-5">
+    <div
+      className="relative flex flex-col gap-5"
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!dragOverImport) setDragOverImport(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragOverImport(false);
+      }}
+      onDrop={handleDropModpack}
+    >
+      {dragOverImport && (
+        <div
+          className="pointer-events-none fixed inset-6 z-50 flex flex-col items-center justify-center gap-2 border-2 border-dashed"
+          style={{
+            background: 'rgba(10, 14, 24, 0.85)',
+            borderColor: 'var(--ui-accent)',
+            borderRadius: 'var(--ui-radius-card)',
+            backdropFilter: 'blur(8px)',
+          }}
+        >
+          <Upload className="h-10 w-10" style={{ color: 'var(--ui-accent)' }} />
+          <div className="font-display text-base font-bold">
+            {language === 'vi'
+              ? 'Thả file .mrpack / .zip để nhập vào Instance đang chọn'
+              : 'Drop .mrpack / .zip to import into the active Instance'}
+          </div>
+        </div>
+      )}
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">

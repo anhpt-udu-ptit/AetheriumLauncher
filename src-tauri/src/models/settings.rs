@@ -31,8 +31,6 @@ pub struct LauncherSettings {
     pub curseforge_api_key: Option<String>,
     #[serde(default)]
     pub close_launcher_on_play: bool,
-    #[serde(default)]
-    pub local_skin_server_port: u16,
     #[serde(default = "default_true")]
     pub auto_check_updates: bool,
     #[serde(default = "default_installer_type")]
@@ -45,8 +43,6 @@ pub struct LauncherSettings {
     pub hibernation_mode: HibernationMode,
     #[serde(default)]
     pub preferred_java_vendor: JavaVendorSource,
-    #[serde(default)]
-    pub horizon_exe_path: Option<String>,
 }
 
 impl Default for LauncherSettings {
@@ -63,19 +59,17 @@ impl Default for LauncherSettings {
             default_jvm_preset: JvmPreset::AikarG1GC,
             concurrent_downloads: 16,
             language: "vi".to_string(),
-            active_ui_kit: "overworld-rpg".to_string(),
+            active_ui_kit: "aether-prismatic".to_string(),
             custom_theme_tokens: serde_json::json!({}),
             microsoft_client_id: None,
             curseforge_api_key: None,
             close_launcher_on_play: false,
-            local_skin_server_port: 0,
             auto_check_updates: true,
             preferred_installer_type: "msi".to_string(),
             update_repo: "anhpt-udu-ptit/AetheriumLauncher".to_string(),
             os_boost: OsBoostConfig::default(),
             hibernation_mode: HibernationMode::default(),
             preferred_java_vendor: JavaVendorSource::default(),
-            horizon_exe_path: None,
         }
     }
 }

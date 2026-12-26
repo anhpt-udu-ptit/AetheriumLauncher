@@ -24,12 +24,8 @@ import { useLauncherStore } from '../../store/useLauncherStore';
 import type { NavTabId, UiverseKitId } from '../../types';
 
 const KIT_ORDER: UiverseKitId[] = [
-  'overworld-rpg',
-  'overworld-parchment',
-  'aether-pearl',
   'aether-prismatic',
-  'tessera-isometric',
-  'savepoint-obsidian',
+  'aether-pearl',
 ];
 
 interface ContextTargetMeta {

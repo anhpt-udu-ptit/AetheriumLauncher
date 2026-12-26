@@ -2,11 +2,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AccountType {
-    Offline,
     Microsoft,
-    ElyBy,
-    LittleSkin,
-    CustomYggdrasil,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,14 +27,10 @@ pub struct AccountProfile {
     #[serde(default)]
     pub cape_url: Option<String>,
     pub skin_variant: SkinVariant,
-    #[serde(default)]
-    pub yggdrasil_auth_url: Option<String>,
-    #[serde(default)]
-    pub local_skin_enabled: bool,
 }
 
 impl AccountProfile {
-    /// Returns a clone safe to cross the Tauri IPC boundary (strips OAuth/Yggdrasil session tokens).
+    /// Returns a clone safe to cross the Tauri IPC boundary (strips OAuth session tokens).
     pub fn redacted_for_ipc(&self) -> Self {
         let mut cloned = self.clone();
         cloned.access_token.clear();
@@ -73,8 +65,6 @@ mod tests {
             skin_url: Some("https://example.com/skin.png".to_string()),
             cape_url: None,
             skin_variant: SkinVariant::Slim,
-            yggdrasil_auth_url: None,
-            local_skin_enabled: false,
         };
 
         let safe = profile.redacted_for_ipc();

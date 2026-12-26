@@ -1,9 +1,4 @@
-export type AccountType =
-  | 'Offline'
-  | 'Microsoft'
-  | 'ElyBy'
-  | 'LittleSkin'
-  | 'CustomYggdrasil';
+export type AccountType = 'Microsoft';
 
 export type SkinVariant = 'Classic' | 'Slim';
 
@@ -18,8 +13,6 @@ export interface AccountProfile {
   skin_url?: string | null;
   cape_url?: string | null;
   skin_variant: SkinVariant;
-  yggdrasil_auth_url?: string | null;
-  local_skin_enabled: boolean;
 }
 
 export interface DeviceCodeResponse {

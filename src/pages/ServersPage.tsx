@@ -610,19 +610,6 @@ export const ServersPage: React.FC = () => {
                   </button>
                 ))}
               </div>
-
-              {activeAccount?.account_type === 'Offline' && authFilter !== 'cracked' && (
-                <button
-                  type="button"
-                  onClick={() => setAuthFilter('cracked')}
-                  className="text-xs underline"
-                  style={{ color: 'var(--ui-accent-secondary)' }}
-                >
-                  {language === 'vi'
-                    ? 'Đang dùng tài khoản Offline — Lọc server cho phép Offline?'
-                    : 'Using Offline account — Filter Cracked servers?'}
-                </button>
-              )}
             </div>
           </UiverseCard>
 
@@ -631,8 +618,7 @@ export const ServersPage: React.FC = () => {
             {filteredDirectory.map((srv) => {
               const live = liveStatusMap[srv.address.toLowerCase()];
               const isOnline = live?.online ?? false;
-              const isIncompatibleWithOffline =
-                activeAccount?.account_type === 'Offline' && srv.authMode === 'premium';
+              const isIncompatibleWithOffline = false;
 
               return (
                 <UiverseCard key={srv.id} interactive className="flex flex-col justify-between gap-3 min-w-0">

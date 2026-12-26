@@ -312,7 +312,9 @@ export const ContentBrowserPage: React.FC = () => {
   const selectInstance = useLauncherStore((s) => s.selectInstance);
   const installModpackAsInstance = useLauncherStore((s) => s.installModpackAsInstance);
 
-  const [source, setSource] = useState<'Modrinth' | 'CurseForge'>('Modrinth');
+  const [source, setSource] = useState<
+    'Modrinth' | 'CurseForge' | 'FTB' | 'Technic' | 'ATLauncher'
+  >('Modrinth');
   const [category, setCategory] = useState<ContentCategory>('mod');
   const [hasBuiltinCfKey, setHasBuiltinCfKey] = useState(false);
   const hasCurseForgeKey = Boolean(settings.curseforge_api_key?.trim()) || hasBuiltinCfKey;
@@ -1043,8 +1045,8 @@ export const ContentBrowserPage: React.FC = () => {
               />
             )}
 
-            <div className="flex items-center gap-1.5">
-              {(['Modrinth', 'CurseForge'] as const).map((src) => (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(['Modrinth', 'CurseForge', 'FTB', 'Technic', 'ATLauncher'] as const).map((src) => (
                 <TactileButton
                   key={src}
                   variant={source === src ? 'primary' : 'secondary'}
@@ -1052,6 +1054,9 @@ export const ContentBrowserPage: React.FC = () => {
                   onClick={() => {
                     if (source === src) return;
                     setSource(src);
+                    if (src === 'FTB' || src === 'Technic' || src === 'ATLauncher') {
+                      setCategory('modpack');
+                    }
                     setSelectedCategories([]);
                     setSearchError(null);
                     setPageIndex(0);
