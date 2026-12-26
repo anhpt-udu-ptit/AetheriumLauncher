@@ -1,6 +1,6 @@
 [package]
 name = "mc-launcher"
-version = "0.9.2"
+version = "0.9.3"
 description = "Aetherium Launcher — Modern Cross-Platform Minecraft Gaming Launcher"
 authors = ["Aetherium Team"]
 edition = "2021"
@@ -46,7 +46,8 @@ windows = { version = "0.62", features = [
 ] }
 
 [profile.release]
-opt-level = 3
-lto = "thin"
-codegen-units = 1
+opt-level = 2
+lto = false
+codegen-units = 16
+incremental = true
 strip = "symbols"

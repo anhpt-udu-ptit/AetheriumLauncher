@@ -307,136 +307,52 @@ pub fn parse_2b2t_stats(val: &Value) -> ServerStatCard {
     }
 }
 
-pub fn parse_hypixel_stats(val: &Value) -> ServerStatCard {
-    let Some(player) = val.get("player").and_then(|v| v.as_object()) else {
+pub fn parse_capes_dev_stats(val: &Value) -> ServerStatCard {
+    let known = [
+        ("minecraft", "Minecraft"),
+        ("optifine", "OptiFine"),
+        ("labymod", "LabyMod"),
+        ("5zig", "5zig"),
+        ("wynntils", "Wynntils"),
+        ("minecraftcapes", "MCCapes"),
+    ];
+    let mut found_sources = Vec::new();
+    for (key, label) in known {
+        if val
+            .get(key)
+            .and_then(|v| v.get("exists"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false)
+        {
+            found_sources.push(label);
+        }
+    }
+
+    if found_sources.is_empty() {
         return ServerStatCard {
-            server_id: "hypixel".to_string(),
-            server_name: "Hypixel".to_string(),
+            server_id: "capes".to_string(),
+            server_name: "Capes & Badges".to_string(),
             status: "not_found".to_string(),
             rank: None,
             rank_color: None,
             online: None,
             metrics: Vec::new(),
-            note: Some("Chưa có dữ liệu Hypixel".to_string()),
+            note: Some("Chưa có áo choàng công khai".to_string()),
         };
-    };
-
-    let staff_rank = player
-        .get("rank")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty() && *s != "NORMAL");
-    let monthly = player
-        .get("monthlyPackageRank")
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty() && *s != "NONE");
-    let pkg = player
-        .get("newPackageRank")
-        .or_else(|| player.get("packageRank"))
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty() && *s != "NONE");
-
-    let (rank, rank_color) = if let Some(sr) = staff_rank {
-        let color = if sr == "YOUTUBER" || sr == "ADMIN" {
-            "#EF4444"
-        } else {
-            "#F59E0B"
-        };
-        (Some(sr.to_string()), Some(color.to_string()))
-    } else if monthly == Some("SUPERSTAR") {
-        (Some("MVP++".to_string()), Some("#F59E0B".to_string()))
-    } else {
-        match pkg {
-            Some("MVP_PLUS") => (Some("MVP+".to_string()), Some("#38BDF8".to_string())),
-            Some("MVP") => (Some("MVP".to_string()), Some("#38BDF8".to_string())),
-            Some("VIP_PLUS") => (Some("VIP+".to_string()), Some("#22C55E".to_string())),
-            Some("VIP") => (Some("VIP".to_string()), Some("#22C55E".to_string())),
-            _ => (None, None),
-        }
-    };
-
-    let mut metrics = Vec::new();
-    if let Some(exp) = player.get("networkExp").and_then(|v| v.as_f64()) {
-        let level = (((2.0 * exp) + 30625.0).sqrt() / 50.0 - 2.5).max(1.0);
-        metrics.push(ServerStatMetric {
-            label: "Level".to_string(),
-            value: format!("{:.0}", level),
-        });
     }
 
-    if let Some(stars) = player
-        .get("achievements")
-        .and_then(|a| a.get("bedwars_level"))
-        .and_then(|v| v.as_u64())
-    {
-        metrics.push(ServerStatMetric {
-            label: "BW Stars".to_string(),
-            value: format!("{}*", stars),
-        });
-    }
-
-    if let Some(bw) = player
-        .get("stats")
-        .and_then(|s| s.get("Bedwars"))
-        .and_then(|v| v.as_object())
-    {
-        let wins = bw.get("wins_bedwars").and_then(|v| v.as_u64()).unwrap_or(0);
-        let fk = bw
-            .get("final_kills_bedwars")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(0.0);
-        let fd = bw
-            .get("final_deaths_bedwars")
-            .and_then(|v| v.as_f64())
-            .unwrap_or(0.0);
-        metrics.push(ServerStatMetric {
-            label: "BW Wins".to_string(),
-            value: wins.to_string(),
-        });
-        if fk > 0.0 || fd > 0.0 {
-            let fkdr = if fd > 0.0 { fk / fd } else { fk };
-            metrics.push(ServerStatMetric {
-                label: "FKDR".to_string(),
-                value: format!("{:.2}", fkdr),
-            });
-        }
-    }
-
-    if metrics.len() < 4 {
-        if let Some(sw_wins) = player
-            .get("stats")
-            .and_then(|s| s.get("SkyWars"))
-            .and_then(|s| s.get("wins"))
-            .and_then(|v| v.as_u64())
-        {
-            metrics.push(ServerStatMetric {
-                label: "SW Wins".to_string(),
-                value: sw_wins.to_string(),
-            });
-        }
-    }
-
-    if metrics.len() < 4 {
-        if let Some(duels_wins) = player
-            .get("stats")
-            .and_then(|s| s.get("Duels"))
-            .and_then(|s| s.get("wins"))
-            .and_then(|v| v.as_u64())
-        {
-            metrics.push(ServerStatMetric {
-                label: "Duels".to_string(),
-                value: duels_wins.to_string(),
-            });
-        }
-    }
-
+    let count = found_sources.len();
     ServerStatCard {
-        server_id: "hypixel".to_string(),
-        server_name: "Hypixel".to_string(),
+        server_id: "capes".to_string(),
+        server_name: "Capes & Badges".to_string(),
         status: "found".to_string(),
-        rank,
-        rank_color,
+        rank: Some(format!("{} cape", count)),
+        rank_color: Some("#38BDF8".to_string()),
         online: None,
-        metrics,
+        metrics: vec![ServerStatMetric {
+            label: "Sources".to_string(),
+            value: found_sources.join(", "),
+        }],
         note: None,
     }
 }
@@ -640,47 +556,20 @@ async fn fetch_2b2t(uuid_dashed: Option<&str>) -> ServerStatCard {
     }
 }
 
-async fn fetch_hypixel(uuid_dashed: Option<&str>, api_key: Option<&str>) -> ServerStatCard {
-    let Some(key) = api_key.map(str::trim).filter(|s| !s.is_empty()) else {
-        return ServerStatCard {
-            server_id: "hypixel".to_string(),
-            server_name: "Hypixel".to_string(),
-            status: "needs_key".to_string(),
-            rank: None,
-            rank_color: None,
-            online: None,
-            metrics: Vec::new(),
-            note: Some("Nhập Hypixel API Key trong Cài đặt".to_string()),
-        };
-    };
-    let Some(uuid) = uuid_dashed else {
-        return ServerStatCard {
-            server_id: "hypixel".to_string(),
-            server_name: "Hypixel".to_string(),
-            status: "not_found".to_string(),
-            rank: None,
-            rank_color: None,
-            online: None,
-            metrics: Vec::new(),
-            note: Some("Không tìm thấy UUID".to_string()),
-        };
-    };
-
-    let uuid_raw = uuid.replace('-', "");
-    let url = format!("https://api.hypixel.net/v2/player?uuid={}", uuid_raw);
+async fn fetch_capes_dev(username: &str) -> ServerStatCard {
+    let url = format!("https://api.capes.dev/load/{}", username);
     let resp = shared_http_client()
         .get(&url)
-        .header("API-Key", key)
         .header("User-Agent", "AetheriumLauncher/0.9.2")
         .timeout(Duration::from_secs(7))
         .send()
         .await;
     match resp {
         Ok(r) if r.status().is_success() => match r.json::<Value>().await {
-            Ok(val) => parse_hypixel_stats(&val),
+            Ok(val) => parse_capes_dev_stats(&val),
             Err(_) => ServerStatCard {
-                server_id: "hypixel".to_string(),
-                server_name: "Hypixel".to_string(),
+                server_id: "capes".to_string(),
+                server_name: "Capes & Badges".to_string(),
                 status: "error".to_string(),
                 rank: None,
                 rank_color: None,
@@ -689,25 +578,15 @@ async fn fetch_hypixel(uuid_dashed: Option<&str>, api_key: Option<&str>) -> Serv
                 note: Some("Lỗi đọc dữ liệu".to_string()),
             },
         },
-        Ok(r) if r.status().as_u16() == 403 => ServerStatCard {
-            server_id: "hypixel".to_string(),
-            server_name: "Hypixel".to_string(),
-            status: "needs_key".to_string(),
-            rank: None,
-            rank_color: None,
-            online: None,
-            metrics: Vec::new(),
-            note: Some("Hypixel API Key không hợp lệ hoặc đã hết hạn".to_string()),
-        },
         _ => ServerStatCard {
-            server_id: "hypixel".to_string(),
-            server_name: "Hypixel".to_string(),
-            status: "error".to_string(),
+            server_id: "capes".to_string(),
+            server_name: "Capes & Badges".to_string(),
+            status: "not_found".to_string(),
             rank: None,
             rank_color: None,
             online: None,
             metrics: Vec::new(),
-            note: Some("Không thể kết nối".to_string()),
+            note: Some("Chưa có dữ liệu".to_string()),
         },
     }
 }
@@ -715,7 +594,6 @@ async fn fetch_hypixel(uuid_dashed: Option<&str>, api_key: Option<&str>) -> Serv
 pub async fn fetch_player_server_stats(
     username: &str,
     uuid_opt: Option<&str>,
-    hypixel_api_key: Option<&str>,
 ) -> AppResult<PlayerServerStatsReport> {
     let clean = username.trim();
     if clean.is_empty() {
@@ -725,8 +603,8 @@ pub async fn fetch_player_server_stats(
     let (resolved_name, resolved_uuid) = resolve_player_identity(clean, uuid_opt).await;
     let uuid_ref = resolved_uuid.as_deref();
 
-    let (hypixel, wynncraft, minehut, anarchy) = tokio::join!(
-        fetch_hypixel(uuid_ref, hypixel_api_key),
+    let (capes, wynncraft, minehut, anarchy) = tokio::join!(
+        fetch_capes_dev(&resolved_name),
         fetch_wynncraft(&resolved_name),
         fetch_minehut(uuid_ref),
         fetch_2b2t(uuid_ref),
@@ -736,7 +614,7 @@ pub async fn fetch_player_server_stats(
         username: resolved_name,
         uuid: resolved_uuid,
         fetched_at: Utc::now().to_rfc3339(),
-        servers: vec![hypixel, wynncraft, minehut, anarchy],
+        servers: vec![capes, wynncraft, minehut, anarchy],
     })
 }
 
@@ -803,21 +681,15 @@ mod tests {
         assert_eq!(t_card.status, "found");
         assert_eq!(t_card.rank.as_deref(), Some("Priority"));
 
-        let hyp = serde_json::json!({
-            "player": {
-                "monthlyPackageRank": "SUPERSTAR",
-                "newPackageRank": "MVP_PLUS",
-                "networkExp": 1000000.0,
-                "achievements": { "bedwars_level": 210 },
-                "stats": {
-                    "Bedwars": { "wins_bedwars": 500, "final_kills_bedwars": 1200, "final_deaths_bedwars": 400 },
-                    "SkyWars": { "wins": 88 }
-                }
-            }
+        let capes = serde_json::json!({
+            "minecraft": { "exists": true },
+            "optifine": { "exists": true },
+            "labymod": { "exists": false }
         });
-        let h_card = parse_hypixel_stats(&hyp);
-        assert_eq!(h_card.rank.as_deref(), Some("MVP++"));
-        assert!(h_card.metrics.iter().any(|m| m.label == "BW Stars" && m.value == "210*"));
-        assert!(h_card.metrics.iter().any(|m| m.label == "FKDR" && m.value == "3.00"));
+        let c_card = parse_capes_dev_stats(&capes);
+        assert_eq!(c_card.status, "found");
+        assert_eq!(c_card.rank.as_deref(), Some("2 cape"));
+        assert!(c_card.metrics.iter().any(|m| m.label == "Sources" && m.value == "Minecraft, OptiFine"));
+        assert_eq!(parse_capes_dev_stats(&serde_json::json!({})).status, "not_found");
     }
 }

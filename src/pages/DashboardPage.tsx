@@ -7,7 +7,6 @@ import {
   Film,
   Flame,
   FolderOpen,
-  KeyRound,
   Play,
   Plus,
   RefreshCw,
@@ -860,7 +859,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             {(statsReport?.servers ?? [
-              { server_id: 'hypixel', server_name: 'Hypixel', status: 'not_found', metrics: [] },
+              { server_id: 'capes', server_name: 'Capes & Badges', status: 'not_found', metrics: [] },
               { server_id: 'wynncraft', server_name: 'Wynncraft', status: 'not_found', metrics: [] },
               { server_id: 'minehut', server_name: 'Minehut', status: 'not_found', metrics: [] },
               { server_id: '2b2t', server_name: '2b2t', status: 'not_found', metrics: [] },
@@ -908,24 +907,6 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         </span>
                       </div>
                     ))}
-                  </div>
-                ) : srv.status === 'needs_key' ? (
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] leading-snug" style={{ color: 'var(--ui-text-muted)' }}>
-                      {srv.note || (vi ? 'Cần API Key' : 'API Key needed')}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab('settings')}
-                      className="shrink-0 inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold hover:brightness-110"
-                      style={{
-                        background: 'var(--ui-accent-soft)',
-                        color: 'var(--ui-accent)',
-                      }}
-                    >
-                      <KeyRound className="h-3 w-3" />
-                      <span>{vi ? 'Thêm' : 'Add'}</span>
-                    </button>
                   </div>
                 ) : (
                   <span className="text-[11px]" style={{ color: 'var(--ui-text-muted)' }}>

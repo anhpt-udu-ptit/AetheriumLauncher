@@ -2538,11 +2538,14 @@ export async function getPlayerServerStats(
     fetched_at: new Date().toISOString(),
     servers: [
       {
-        server_id: 'hypixel',
-        server_name: 'Hypixel',
-        status: 'needs_key',
-        metrics: [],
-        note: 'Nhập Hypixel API Key trong Cài đặt',
+        server_id: 'capes',
+        server_name: 'Capes & Badges',
+        status: 'found',
+        rank: '1 cape',
+        rank_color: '#38BDF8',
+        metrics: [
+          { label: 'Sources', value: 'Minecraft' },
+        ],
       },
       {
         server_id: 'wynncraft',

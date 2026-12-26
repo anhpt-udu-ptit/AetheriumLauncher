@@ -11,15 +11,12 @@ import {
   FolderOpen,
   Gamepad2,
   Gauge,
-  Globe,
   HardDrive,
-  KeyRound,
   Monitor,
   Palette,
   RefreshCw,
   RotateCcw,
   Search,
-  ShieldCheck,
   Terminal,
   X,
   Zap,
@@ -80,8 +77,8 @@ const SEARCH_KEYWORDS: Record<SettingsTab, string[]> = {
     'sang', 'sáng', 'toi', 'tối', 'language', 'ngon ngu', 'ngôn ngữ', 'vietnamese', 'english',
   ],
   network: [
-    'api', 'key', 'curseforge', 'microsoft', 'azure', 'client id', 'update', 'cap nhat', 'cập nhật',
-    'github', 'repo', 'msi', 'exe', 'installer', 'signing', 'code signing', 'network', 'mang', 'mạng',
+    'update', 'cap nhat', 'cập nhật',
+    'github', 'repo', 'msi', 'exe', 'installer', 'signing', 'code signing',
   ],
 };
 
@@ -122,22 +119,12 @@ export const SettingsPage: React.FC = () => {
   const [updateRepoInput, setUpdateRepoInput] = useState(
     settings.update_repo || 'anhpt-udu-ptit/AetheriumLauncher',
   );
-  const [msClientIdInput, setMsClientIdInput] = useState(
-    settings.microsoft_client_id ?? '',
-  );
-  const [cfApiKeyInput, setCfApiKeyInput] = useState(
-    settings.curseforge_api_key ?? '',
-  );
-  const [hypixelApiKeyInput, setHypixelApiKeyInput] = useState(
-    settings.hypixel_api_key ?? '',
-  );
   const [ramDraft, setRamDraft] = useState(String(settings.default_ram_mb));
   const [resW, setResW] = useState('1280');
   const [resH, setResH] = useState('720');
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [errorNotice, setErrorNotice] = useState<string | null>(null);
   const [copiedFlags, setCopiedFlags] = useState(false);
-  const [hasBuiltinCfKey, setHasBuiltinCfKey] = useState(false);
 
   const activeInstance = useMemo(
     () => instances.find((i) => i.id === selectedInstanceId) ?? instances[0] ?? null,
@@ -145,31 +132,9 @@ export const SettingsPage: React.FC = () => {
   );
 
   useEffect(() => {
-    let active = true;
-    tauriClient
-      .hasBuiltinCurseForgeKey()
-      .then((v) => {
-        if (active) setHasBuiltinCfKey(v);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
     setDataRootInput(settings.data_root);
     setUpdateRepoInput(settings.update_repo || 'anhpt-udu-ptit/AetheriumLauncher');
-    setMsClientIdInput(settings.microsoft_client_id ?? '');
-    setCfApiKeyInput(settings.curseforge_api_key ?? '');
-    setHypixelApiKeyInput(settings.hypixel_api_key ?? '');
-  }, [
-    settings.data_root,
-    settings.update_repo,
-    settings.microsoft_client_id,
-    settings.curseforge_api_key,
-    settings.hypixel_api_key,
-  ]);
+  }, [settings.data_root, settings.update_repo]);
 
   useEffect(() => {
     setRamDraft(String(settings.default_ram_mb));
@@ -309,20 +274,6 @@ export const SettingsPage: React.FC = () => {
     }
   };
 
-  const handleSaveApiKeys = async () => {
-    setErrorNotice(null);
-    try {
-      await updateSettings({
-        microsoft_client_id: msClientIdInput.trim() || null,
-        curseforge_api_key: cfApiKeyInput.trim() || null,
-        hypixel_api_key: hypixelApiKeyInput.trim() || null,
-      });
-      flashSaved(language === 'vi' ? 'Đã lưu API Keys.' : 'Saved API Keys.');
-    } catch (err) {
-      setErrorNotice(err instanceof Error ? err.message : String(err));
-    }
-  };
-
   const handleSaveDataRoot = async () => {
     setErrorNotice(null);
     const trimmed = dataRootInput.trim();
@@ -383,7 +334,7 @@ export const SettingsPage: React.FC = () => {
     { id: 'performance', labelVi: 'Hiệu năng & FPS', labelEn: 'Performance', icon: Gauge },
     { id: 'java', labelVi: 'Java Runtime', labelEn: 'Java Runtime', icon: Cpu },
     { id: 'appearance', labelVi: 'Giao diện', labelEn: 'Appearance', icon: Palette },
-    { id: 'network', labelVi: 'API & Cập nhật', labelEn: 'API & Updates', icon: Globe },
+    { id: 'network', labelVi: 'Cập nhật', labelEn: 'Updates', icon: ArrowUpCircle },
   ];
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
@@ -1304,7 +1255,7 @@ export const SettingsPage: React.FC = () => {
               {language === 'vi' ? 'Cập nhật Launcher' : 'Launcher Updates'}
             </h3>
             <UiverseBadge tone="neutral">
-              v{updateInfo?.current_version || '0.9.2'}
+              v{updateInfo?.current_version || '0.9.3'}
             </UiverseBadge>
           </div>
           <div className="flex items-center gap-2">
@@ -1379,91 +1330,6 @@ export const SettingsPage: React.FC = () => {
               {language === 'vi' ? 'Lưu' : 'Save'}
             </TactileButton>
           </div>
-        </div>
-      </section>
-
-      {/* API Keys */}
-      <section className="pb-6 mb-6 border-b border-[var(--ui-border-color)] flex flex-col gap-4 max-w-xl">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4" style={{ color: 'var(--ui-text-secondary)' }} />
-            <h3 className="text-sm font-bold">API Keys</h3>
-          </div>
-          <span className="inline-flex items-center gap-1 text-[11px]" style={{ color: 'var(--ui-success)' }}>
-            <ShieldCheck className="h-3.5 w-3.5" />
-            Modrinth, FTB, Technic, ATLauncher: Free
-          </span>
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <label htmlFor="settings-cf-api-key" className="font-medium">
-              CurseForge Core API Key
-            </label>
-            <UiverseBadge tone="success">
-              {settings.curseforge_api_key
-                ? 'Custom'
-                : hasBuiltinCfKey
-                  ? language === 'vi'
-                    ? 'Tích hợp sẵn (Sẵn sàng)'
-                    : 'Built-in (Ready)'
-                  : language === 'vi'
-                    ? 'Sẵn sàng'
-                    : 'Ready'}
-            </UiverseBadge>
-          </div>
-          <input
-            id="settings-cf-api-key"
-            type="password"
-            value={cfApiKeyInput}
-            onChange={(e) => setCfApiKeyInput(e.target.value)}
-            placeholder="$2a$10$..."
-            className="ui-input font-mono-tech text-xs"
-          />
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <label htmlFor="settings-hypixel-api-key" className="font-medium">
-              Hypixel API Key ({language === 'vi' ? 'tùy chọn • xem rank & BedWars' : 'optional • ranks & stats'})
-            </label>
-            <UiverseBadge tone={settings.hypixel_api_key ? 'success' : 'neutral'}>
-              {settings.hypixel_api_key ? (language === 'vi' ? 'Đã đặt' : 'Set') : 'developer.hypixel.net'}
-            </UiverseBadge>
-          </div>
-          <input
-            id="settings-hypixel-api-key"
-            type="password"
-            value={hypixelApiKeyInput}
-            onChange={(e) => setHypixelApiKeyInput(e.target.value)}
-            placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-            className="ui-input font-mono-tech text-xs"
-          />
-        </div>
-
-        <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <label htmlFor="settings-ms-client-id" className="font-medium">
-              Microsoft Azure Client ID ({language === 'vi' ? 'tùy chọn' : 'optional'})
-            </label>
-            <UiverseBadge tone={settings.microsoft_client_id ? 'success' : 'neutral'}>
-              {settings.microsoft_client_id ? 'Custom' : 'Fallback'}
-            </UiverseBadge>
-          </div>
-          <input
-            id="settings-ms-client-id"
-            type="text"
-            value={msClientIdInput}
-            onChange={(e) => setMsClientIdInput(e.target.value)}
-            placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
-            className="ui-input font-mono-tech text-xs"
-          />
-        </div>
-
-        <div>
-          <TactileButton variant="primary" size="sm" onClick={handleSaveApiKeys}>
-            {language === 'vi' ? 'Lưu API Keys' : 'Save API Keys'}
-          </TactileButton>
         </div>
       </section>
 
@@ -1588,7 +1454,7 @@ export const SettingsPage: React.FC = () => {
 
         <div className="hidden md:flex flex-col gap-0.5 px-2 pt-3 text-[11px]" style={{ color: 'var(--ui-text-muted)' }}>
           <span className="font-semibold">
-            Aetherium v{updateInfo?.current_version || '0.9.2'}
+            Aetherium v{updateInfo?.current_version || '0.9.3'}
           </span>
           <span>
             {language === 'vi' ? 'Mã nguồn mở • Không quảng cáo' : 'Open source • Zero ads'}

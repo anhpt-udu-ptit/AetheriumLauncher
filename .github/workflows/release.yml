@@ -1,0 +1,132 @@
+name: Release Windows
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v0.9.3)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install npm dependencies
+        run: npm ci
+
+      - name: Type check frontend
+        run: npx tsc --noEmit
+
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml --lib
+
+      - name: Build Tauri Windows release installers
+        run: npx tauri build
+
+      - name: Stage release artifacts and SHA256SUMS
+        id: stage
+        run: |
+          $tag = "${{ github.event.inputs.tag }}"
+          if ([string]::IsNullOrWhiteSpace($tag)) {
+            $tag = "${{ github.ref_name }}"
+          }
+          if (-not $tag.StartsWith("v")) {
+            $pkg = Get-Content package.json -Raw | ConvertFrom-Json
+            $tag = "v$($pkg.version)"
+          }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+          $stage = Join-Path $env:RUNNER_TEMP "release-stage"
+          if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+          New-Item -ItemType Directory -Path $stage | Out-Null
+
+          $target = "src-tauri/target/release"
+          $exeSrc = Get-ChildItem -Path "$target/bundle/nsis" -Filter "*.exe" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          $msiSrc = Get-ChildItem -Path "$target/bundle/msi" -Filter "*.msi" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          $binSrc = Join-Path $target "mc-launcher.exe"
+
+          if (-not $exeSrc -or -not $msiSrc -or -not (Test-Path $binSrc)) {
+            throw "Missing Tauri release build artifacts"
+          }
+
+          $exeOut = Join-Path $stage "Aetherium-Launcher-$tag-windows-x64-setup.exe"
+          $msiOut = Join-Path $stage "Aetherium-Launcher-$tag-windows-x64.msi"
+          $zipOut = Join-Path $stage "Aetherium-Launcher-$tag-windows-x64-portable.zip"
+          $sumOut = Join-Path $stage "SHA256SUMS.txt"
+
+          Copy-Item $exeSrc.FullName $exeOut -Force
+          Copy-Item $msiSrc.FullName $msiOut -Force
+
+          # Optional Authenticode signing (set SIGN_PFX_BASE64 & SIGN_PFX_PASSWORD secrets to enable)
+          if ($env:SIGN_PFX_BASE64 -and $env:SIGN_PFX_PASSWORD) {
+            $pfxPath = Join-Path $env:RUNNER_TEMP "codesign.pfx"
+            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
+            $signtool = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+            if ($signtool) {
+              foreach ($f in @($binSrc, $exeOut, $msiOut)) {
+                & $signtool.FullName sign /f $pfxPath /p $env:SIGN_PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $f
+              }
+            } else {
+              Write-Warning "signtool.exe not found; skipping signing"
+            }
+            Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
+          }
+
+          Compress-Archive -Path $binSrc -DestinationPath $zipOut -Force
+
+          $lines = foreach ($f in @($exeOut, $msiOut, $zipOut)) {
+            $h = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLower()
+            "$h  $(Split-Path $f -Leaf)"
+          }
+          $lines | Set-Content -Path $sumOut -Encoding ASCII
+          Get-ChildItem $stage | Format-Table Name, Length
+        env:
+          SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
+          SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.stage.outputs.tag }}"
+          $stage = Join-Path $env:RUNNER_TEMP "release-stage"
+          $files = @(
+            (Join-Path $stage "Aetherium-Launcher-$tag-windows-x64-setup.exe"),
+            (Join-Path $stage "Aetherium-Launcher-$tag-windows-x64.msi"),
+            (Join-Path $stage "Aetherium-Launcher-$tag-windows-x64-portable.zip"),
+            (Join-Path $stage "SHA256SUMS.txt")
+          )
+          $exists = gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @files --clobber
+          } else {
+            gh release create $tag @files --title "Aetherium Launcher $tag" --generate-notes
+          }

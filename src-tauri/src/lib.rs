@@ -2596,20 +2596,10 @@ async fn get_player_activity(
 
 #[tauri::command]
 async fn get_player_server_stats(
-    state: State<'_, AppState>,
     username: String,
     uuid: Option<String>,
 ) -> AppResult<services::player_stats::PlayerServerStatsReport> {
-    let hypixel_key = {
-        let s = state.settings.lock().unwrap();
-        s.hypixel_api_key.clone()
-    };
-    services::player_stats::fetch_player_server_stats(
-        &username,
-        uuid.as_deref(),
-        hypixel_key.as_deref(),
-    )
-    .await
+    services::player_stats::fetch_player_server_stats(&username, uuid.as_deref()).await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

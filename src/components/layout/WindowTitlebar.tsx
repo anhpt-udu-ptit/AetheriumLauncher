@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Copy,
   Layers,
+  LogOut,
   Menu,
   Minus,
   Moon,
@@ -85,6 +86,7 @@ export const WindowTitlebar: React.FC = () => {
   const accounts = useLauncherStore((s) => s.accounts);
   const activeAccountId = useLauncherStore((s) => s.activeAccountId);
   const setActiveAccount = useLauncherStore((s) => s.setActiveAccount);
+  const removeAccount = useLauncherStore((s) => s.removeAccount);
   const updateInfo = useLauncherStore((s) => s.updateInfo);
   const setUpdateModalOpen = useLauncherStore((s) => s.setUpdateModalOpen);
 
@@ -465,6 +467,21 @@ export const WindowTitlebar: React.FC = () => {
                     {language === 'vi' ? 'Cài đặt launcher' : 'Launcher Settings'}
                   </span>
                 </button>
+
+                {activeAccount && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      removeAccount(activeAccount.id);
+                    }}
+                    className="mt-1 pt-2 flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-semibold text-red-400 transition-colors hover:bg-red-500/15"
+                    style={{ borderTop: '1px solid var(--ui-border-color)' }}
+                  >
+                    <LogOut className="h-3.5 w-3.5 shrink-0" />
+                    <span>{language === 'vi' ? 'Đăng xuất' : 'Sign out'}</span>
+                  </button>
+                )}
               </div>
             </div>
           )}

@@ -7,7 +7,6 @@ import {
   ExternalLink,
   Eye,
   Heart,
-  KeyRound,
   Layers,
   Package,
   Plus,
@@ -301,7 +300,6 @@ function buildExternalProjectUrl(item: ContentItem): string | null {
 
 export const ContentBrowserPage: React.FC = () => {
   const language = useLauncherStore((s) => s.language);
-  const settings = useLauncherStore((s) => s.settings);
   const instances = useLauncherStore((s) => s.instances);
   const selectedInstanceId = useLauncherStore((s) => s.selectedInstanceId);
   const globalSearchQuery = useLauncherStore((s) => s.globalSearchQuery);
@@ -314,28 +312,13 @@ export const ContentBrowserPage: React.FC = () => {
     'Modrinth' | 'CurseForge' | 'FTB' | 'Technic' | 'ATLauncher'
   >('Modrinth');
   const [category, setCategory] = useState<ContentCategory>('mod');
-  const [hasBuiltinCfKey, setHasBuiltinCfKey] = useState(false);
-  const hasCurseForgeKey = Boolean(settings.curseforge_api_key?.trim()) || hasBuiltinCfKey;
   const [cfCategoriesByType, setCfCategoriesByType] = useState<
     Partial<Record<ContentCategory, FacetOption[]>>
   >({});
   const [loadingCfCategories, setLoadingCfCategories] = useState(false);
 
   useEffect(() => {
-    let active = true;
-    tauriClient
-      .hasBuiltinCurseForgeKey()
-      .then((v) => {
-        if (active) setHasBuiltinCfKey(v);
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (source !== 'CurseForge' || !hasCurseForgeKey) return;
+    if (source !== 'CurseForge') return;
     if (cfCategoriesByType[category]) return;
     let active = true;
     setLoadingCfCategories(true);
@@ -362,7 +345,7 @@ export const ContentBrowserPage: React.FC = () => {
     return () => {
       active = false;
     };
-  }, [source, hasCurseForgeKey, category, cfCategoriesByType]);
+  }, [source, category, cfCategoriesByType]);
   const [modpackMode, setModpackMode] = useState<'new' | 'existing'>('new');
   const [targetInstanceId, setTargetInstanceId] = useState<string>(
     selectedInstanceId ?? instances[0]?.id ?? '',
@@ -497,12 +480,6 @@ export const ContentBrowserPage: React.FC = () => {
 
   const runSearch = useCallback(
     async (searchText: string) => {
-      if (source === 'CurseForge' && !hasCurseForgeKey) {
-        setResults([]);
-        setSearchError(null);
-        setLoadingSearch(false);
-        return;
-      }
       setLoadingSearch(true);
       setSearchError(null);
       try {
@@ -532,7 +509,6 @@ export const ContentBrowserPage: React.FC = () => {
     },
     [
       source,
-      hasCurseForgeKey,
       category,
       selectedVersions,
       selectedLoaders,
@@ -1122,34 +1098,6 @@ export const ContentBrowserPage: React.FC = () => {
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
-          </div>
-        )}
-
-        {source === 'CurseForge' && !hasCurseForgeKey && (
-          <div
-            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl p-4"
-            style={{
-              background: 'rgba(245,158,11,0.08)',
-              border: '1px solid rgba(245,158,11,0.35)',
-            }}
-          >
-            <div className="flex items-start gap-2.5 min-w-0">
-              <KeyRound className="h-4 w-4 shrink-0 mt-0.5" style={{ color: 'var(--ui-warning)' }} />
-              <p className="text-xs leading-relaxed" style={{ color: 'var(--ui-text-secondary)' }}>
-                {language === 'vi'
-                  ? 'CurseForge yêu cầu API Key miễn phí từ console.curseforge.com.'
-                  : 'CurseForge requires a free API Key from console.curseforge.com.'}
-              </p>
-            </div>
-            <TactileButton
-              variant="secondary"
-              size="sm"
-              className="shrink-0"
-              onClick={() => setActiveTab('settings')}
-              icon={<KeyRound className="h-3.5 w-3.5" />}
-            >
-              {language === 'vi' ? 'Mở Cài đặt' : 'Settings'}
-            </TactileButton>
           </div>
         )}
 
