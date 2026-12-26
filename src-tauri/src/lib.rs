@@ -31,6 +31,7 @@ use crate::services::minecraft::launcher::{LaunchRuntimeOptions, QuickPlayTarget
 use crate::services::minecraft::mod_scanner::ModScanReport;
 use crate::services::minecraft::perf_metrics::PerfComparisonSummary;
 use crate::services::minecraft::telemetry::ProcessTelemetry;
+use crate::services::system::media_controls::SystemMediaSession;
 use crate::services::system::os_boost::OsBoostStatus;
 use crate::services::updater::{
     check_github_release_update, download_and_apply_update, validate_github_repo, UpdateCheckResult,
@@ -185,6 +186,22 @@ fn hydrate_account_skin_fields(data_root: &std::path::Path, acc: &mut AccountPro
             }
         }
     }
+}
+
+#[tauri::command]
+async fn get_system_media_session() -> AppResult<Option<SystemMediaSession>> {
+    tokio::task::spawn_blocking(crate::services::system::media_controls::get_system_media_session)
+        .await
+        .map_err(|e| AppError::from(e.to_string()))?
+}
+
+#[tauri::command]
+async fn control_system_media(action: String) -> AppResult<bool> {
+    tokio::task::spawn_blocking(move || {
+        crate::services::system::media_controls::control_system_media(&action)
+    })
+    .await
+    .map_err(|e| AppError::from(e.to_string()))?
 }
 
 #[tauri::command]
@@ -2786,6 +2803,8 @@ pub fn run() {
             apply_perf_preset_to_instance,
             get_os_boost_status,
             restore_os_gpu_preferences,
+            get_system_media_session,
+            control_system_media,
             get_instance_perf_metrics,
             clear_safe_fallback,
             scan_instance_translatables,

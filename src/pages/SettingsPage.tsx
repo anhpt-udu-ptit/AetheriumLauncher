@@ -29,15 +29,18 @@ import {
   UiverseToggle,
 } from '../components/common/UiverseComponents';
 
-type SettingsTab = 'game' | 'performance' | 'java' | 'appearance' | 'network';
+type SettingsTab = 'game' | 'performance' | 'appearance' | 'network';
 
-const JVM_PRESETS: Array<{ id: JvmPreset; label: string; hintVi: string; hintEn: string }> = [
-  { id: 'PvpLowLatency', label: 'PvP Low-Latency', hintVi: 'G1GC 35ms • ổn định 1% low', hintEn: 'G1GC 35ms • stable 1% lows' },
-  { id: 'AikarG1GC', label: "Aikar's G1GC", hintVi: 'Cân bằng tốt cho modpack', hintEn: 'Balanced for modded MC' },
-  { id: 'GenerationalZGC', label: 'Gen ZGC', hintVi: 'Độ trễ cực thấp (Java 21+)', hintEn: 'Ultra-low pause (Java 21+)' },
-  { id: 'Shenandoah', label: 'Shenandoah', hintVi: 'Thu gom đồng thời ít khựng', hintEn: 'Concurrent low-latency GC' },
-  { id: 'Standard', label: 'Standard', hintVi: 'Cờ JVM nhẹ mặc định', hintEn: 'Lightweight defaults' },
-  { id: 'Custom', label: 'Custom', hintVi: 'Dùng cờ riêng của hồ sơ', hintEn: 'Use instance custom args' },
+const JVM_PRESETS_SIMPLE: Array<{ id: JvmPreset; labelVi: string; labelEn: string; hintVi: string; hintEn: string }> = [
+  { id: 'GenerationalZGC', labelVi: 'Chống giật tối đa', labelEn: 'Smooth / Low-Stutter', hintVi: 'Giảm khựng khi tải map • Khuyên dùng Java 21+', hintEn: 'Minimal map-load stutters • Best on Java 21+' },
+  { id: 'AikarG1GC', labelVi: 'Ổn định Modpack', labelEn: 'Modpack Stable', hintVi: 'Quản lý RAM tốt khi chơi nhiều mod', hintEn: 'Balanced memory for heavy modpacks' },
+  { id: 'Standard', labelVi: 'Mặc định nhẹ', labelEn: 'Standard Default', hintVi: 'Cài đặt gốc, tương thích mọi phiên bản', hintEn: 'Lightweight & universally compatible' },
+];
+
+const JVM_PRESETS_ADVANCED: Array<{ id: JvmPreset; labelVi: string; labelEn: string; hintVi: string; hintEn: string }> = [
+  { id: 'PvpLowLatency', labelVi: 'PvP Giảm trễ', labelEn: 'PvP Low-Latency', hintVi: 'G1GC 35ms • giữ khung hình ổn định', hintEn: 'G1GC 35ms • stable 1% lows' },
+  { id: 'Shenandoah', labelVi: 'Shenandoah GC', labelEn: 'Shenandoah GC', hintVi: 'Dọn bộ nhớ song song ít khựng', hintEn: 'Concurrent low-latency GC' },
+  { id: 'Custom', labelVi: 'Tùy chỉnh riêng', labelEn: 'Custom Args', hintVi: 'Dùng cờ JVM tự nhập của hồ sơ', hintEn: 'Use instance custom args' },
 ];
 
 const RESOLUTION_PRESETS = [
@@ -53,15 +56,13 @@ const SEARCH_KEYWORDS: Record<SettingsTab, string[]> = {
     'resolution', 'do phan giai', 'độ phân giải', 'window', 'width', 'height',
     'hibernate', 'hibernation', 'tray', 'auto hide', 'tu an', 'tự ẩn',
     'storage', 'luu tru', 'lưu trữ', 'data root', 'thu muc', 'thư mục', 'download', 'luong', 'threads',
+    'java', 'runtime', 'jdk', 'jre', 'adoptium', 'zulu', 'azul', 'scan', 'quet', 'quét',
+    'install', 'java 8', 'java 17', 'java 21', 'managed',
   ],
   performance: [
     'performance', 'hieu nang', 'hiệu năng', 'fps', 'auto tune', 'hardware', 'phan cung', 'phần cứng',
     'cpu', 'gpu', 'potato', 'balanced', 'pvp', 'jvm', 'flags', 'gc', 'aikar', 'zgc', 'shenandoah',
     'windows', 'os boost', 'p-core', 'power plan', 'timer', 'priority', 'uu tien', 'ưu tiên',
-  ],
-  java: [
-    'java', 'runtime', 'jdk', 'jre', 'adoptium', 'zulu', 'azul', 'scan', 'quet', 'quét',
-    'install', 'java 8', 'java 17', 'java 21', 'managed',
   ],
   appearance: [
     'appearance', 'giao dien', 'giao diện', 'theme', 'dark', 'light', 'obsidian', 'pearl',
@@ -108,6 +109,7 @@ export const SettingsPage: React.FC = () => {
   const [applyOptionsWithPreset, setApplyOptionsWithPreset] = useState(true);
   const [osBoostStatus, setOsBoostStatus] = useState<OsBoostStatus | null>(null);
   const [jvmValidation, setJvmValidation] = useState<JvmFlagValidationResult | null>(null);
+  const [showAdvancedJvm, setShowAdvancedJvm] = useState(false);
 
   const [dataRootInput, setDataRootInput] = useState(settings.data_root);
   const [updateRepoInput, setUpdateRepoInput] = useState(
@@ -326,7 +328,6 @@ export const SettingsPage: React.FC = () => {
   }> = [
     { id: 'game', labelVi: 'Trò chơi', labelEn: 'Game', iconName: 'instances' },
     { id: 'performance', labelVi: 'Hiệu năng & FPS', labelEn: 'Performance', iconName: 'ram-cpu' },
-    { id: 'java', labelVi: 'Java Runtime', labelEn: 'Java Runtime', iconName: 'ram-cpu' },
     { id: 'appearance', labelVi: 'Giao diện', labelEn: 'Appearance', iconName: 'palette' },
     { id: 'network', labelVi: 'Cập nhật', labelEn: 'Updates', iconName: 'update' },
   ];
@@ -670,6 +671,115 @@ export const SettingsPage: React.FC = () => {
           />
         </div>
       </section>
+
+      {/* Merged Java Runtime Section */}
+      <section className="pt-6 mt-6 border-t border-[var(--ui-border-color)] flex flex-col gap-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <AetheriumIcon name="console" className="h-4 w-4" />
+            <h3 className="text-sm font-bold">
+              {language === 'vi' ? 'Java Runtime (Tự quản lý)' : 'Java Runtime (Managed)'}
+            </h3>
+          </div>
+          <div className="flex items-center gap-1 rounded-xl p-1" style={{ background: 'var(--ui-bg-elevated)' }}>
+            {(
+              [
+                { id: 'Adoptium', label: 'Adoptium' },
+                { id: 'AzulZulu', label: 'Azul Zulu' },
+              ] as Array<{ id: JavaVendorSource; label: string }>
+            ).map((v) => {
+              const active = (settings.preferred_java_vendor ?? 'Adoptium') === v.id;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => updateSettings({ preferred_java_vendor: v.id })}
+                  className="px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors"
+                  style={{
+                    background: active ? 'var(--ui-bg-surface)' : 'transparent',
+                    color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-muted)',
+                  }}
+                >
+                  {v.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <TactileButton
+            variant="secondary"
+            size="sm"
+            loading={scanningJava}
+            onClick={handleScanJava}
+            icon={<AetheriumIcon name="refresh" className="h-3.5 w-3.5" />}
+          >
+            {language === 'vi' ? 'Quét máy' : 'Scan Local'}
+          </TactileButton>
+          {[8, 17, 21].map((major) => {
+            const hasMajor = javaList.some((j) => j.major_version === major);
+            return (
+              <TactileButton
+                key={major}
+                variant={hasMajor ? 'secondary' : 'install'}
+                size="sm"
+                loading={installingMajor === major}
+                onClick={() => handleInstallJava(major)}
+                icon={
+                  hasMajor ? (
+                    <CheckCircle2 className="h-3.5 w-3.5" style={{ color: 'var(--ui-success)' }} />
+                  ) : (
+                    <AetheriumIcon name="download" className="h-3.5 w-3.5" />
+                  )
+                }
+              >
+                Java {major}
+              </TactileButton>
+            );
+          })}
+        </div>
+
+        {javaMsg && (
+          <div
+            className="text-xs px-3.5 py-2.5 rounded-xl"
+            style={{
+              background: 'var(--ui-accent-soft)',
+              color: 'var(--ui-accent)',
+            }}
+          >
+            {javaMsg}
+          </div>
+        )}
+
+        <div className="flex flex-col divide-y divide-[var(--ui-border-color)]">
+          {javaList.map((java) => (
+            <div key={java.path} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-3 min-w-0">
+                <UiverseBadge tone="accent">Java {java.major_version}</UiverseBadge>
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold truncate">
+                    {java.vendor} ({java.version}) • {java.arch}
+                  </div>
+                  <div className="font-mono-tech text-[11px] truncate" style={{ color: 'var(--ui-text-muted)' }}>
+                    {java.path}
+                  </div>
+                </div>
+              </div>
+              <UiverseBadge tone={java.is_managed ? 'success' : 'neutral'}>
+                {java.is_managed ? 'Managed' : 'System'}
+              </UiverseBadge>
+            </div>
+          ))}
+          {javaList.length === 0 && (
+            <p className="text-xs py-4 text-center" style={{ color: 'var(--ui-text-muted)' }}>
+              {language === 'vi'
+                ? 'Chưa phát hiện Java. Nhấn "Quét máy" hoặc cài nhanh Java 21 ở trên.'
+                : 'No Java runtime found. Click Scan Local or install Java 21 above.'}
+            </p>
+          )}
+        </div>
+      </section>
     </div>
   );
 
@@ -755,18 +865,36 @@ export const SettingsPage: React.FC = () => {
               onChange={setApplyOptionsWithPreset}
               label={
                 language === 'vi'
-                  ? 'Tối ưu options.txt (tự sao lưu)'
-                  : 'Tune options.txt (auto-backup)'
+                  ? 'Tự tối ưu cài đặt trong game (options.txt)'
+                  : 'Auto-tune in-game options.txt'
               }
             />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             {(
               [
-                { id: 'Potato', title: 'Potato', descVi: 'iGPU • ưu tiên FPS tối đa', descEn: 'iGPU • max FPS' },
-                { id: 'Balanced', title: 'Balanced', descVi: 'Cân bằng FPS & tầm nhìn', descEn: 'Balanced visuals' },
-                { id: 'CompetitivePvp', title: 'Competitive PvP', descVi: 'Ổn định 1% low & độ trễ thấp', descEn: '1% lows & low latency' },
-              ] as Array<{ id: PerfPresetId; title: string; descVi: string; descEn: string }>
+                {
+                  id: 'Potato',
+                  titleVi: 'Máy yếu / Tiết kiệm',
+                  titleEn: 'Low-End / Max FPS',
+                  descVi: 'Giảm đồ họa, ưu tiên FPS cao nhất',
+                  descEn: 'Lowest graphics, highest FPS',
+                },
+                {
+                  id: 'Balanced',
+                  titleVi: 'Cân bằng',
+                  titleEn: 'Balanced',
+                  descVi: 'Mượt mà, giữ hình ảnh & tầm nhìn đẹp',
+                  descEn: 'Smooth gameplay & crisp visuals',
+                },
+                {
+                  id: 'CompetitivePvp',
+                  titleVi: 'Thi đấu / Mượt tối đa',
+                  titleEn: 'Ultra Smooth / PvP',
+                  descVi: 'Giảm khựng khung hình & độ trễ thấp nhất',
+                  descEn: 'Minimal frame drops & lowest latency',
+                },
+              ] as Array<{ id: PerfPresetId; titleVi: string; titleEn: string; descVi: string; descEn: string }>
             ).map((preset) => (
               <TactileButton
                 key={preset.id}
@@ -796,51 +924,53 @@ export const SettingsPage: React.FC = () => {
                   }
                 }}
               >
-                {preset.title}
+                {language === 'vi' ? preset.titleVi : preset.titleEn}
               </TactileButton>
             ))}
           </div>
         </div>
       </section>
 
-      {/* JVM Preset & Live Flag Validator */}
+      {/* Simplified Memory / Anti-Stutter Mode (Advanced JVM hidden behind toggle) */}
       <section className="pb-6 mb-6 border-b border-[var(--ui-border-color)] flex flex-col gap-3.5">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <AetheriumIcon name="console" className="h-4 w-4" />
             <h3 className="text-sm font-bold">
-              {language === 'vi' ? 'Cấu hình JVM & GC Flags' : 'JVM & GC Flags'}
+              {language === 'vi' ? 'Chế độ quản lý RAM (Chống giật)' : 'Memory Mode (Anti-Stutter)'}
             </h3>
           </div>
           <button
             type="button"
-            onClick={handleCopyFlags}
+            onClick={() => setShowAdvancedJvm((v) => !v)}
             className="inline-flex items-center gap-1.5 text-xs font-medium hover:underline"
             style={{ color: 'var(--ui-accent)' }}
           >
-            {copiedFlags ? <Check className="h-3.5 w-3.5" /> : <AetheriumIcon name="copy" className="h-3.5 w-3.5" />}
-            <span>{copiedFlags ? (language === 'vi' ? 'Đã chép' : 'Copied') : (language === 'vi' ? 'Sao chép flags' : 'Copy flags')}</span>
+            <span>
+              {language === 'vi' ? 'Tùy chọn nâng cao (Cờ JVM)' : 'Advanced JVM Options'}
+            </span>
+            <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showAdvancedJvm ? 'rotate-180' : ''}`} />
           </button>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-          {JVM_PRESETS.map((preset) => {
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {JVM_PRESETS_SIMPLE.map((preset) => {
             const selected = settings.default_jvm_preset === preset.id;
             return (
               <button
                 key={preset.id}
                 type="button"
                 onClick={() => updateSettings({ default_jvm_preset: preset.id })}
-                className="rounded-xl p-2.5 text-left transition-colors"
+                className="rounded-xl p-3 text-left transition-colors"
                 style={{
                   background: selected ? 'var(--ui-accent-soft)' : 'var(--ui-bg-elevated)',
                   border: `1px solid ${selected ? 'var(--ui-accent)' : 'var(--ui-border-color)'}`,
                 }}
               >
                 <div className="text-xs font-bold" style={{ color: selected ? 'var(--ui-accent)' : 'var(--ui-text-primary)' }}>
-                  {preset.label}
+                  {language === 'vi' ? preset.labelVi : preset.labelEn}
                 </div>
-                <div className="text-[11px] mt-0.5 truncate" style={{ color: 'var(--ui-text-muted)' }}>
+                <div className="text-[11px] mt-0.5 leading-snug" style={{ color: 'var(--ui-text-muted)' }}>
                   {language === 'vi' ? preset.hintVi : preset.hintEn}
                 </div>
               </button>
@@ -848,34 +978,86 @@ export const SettingsPage: React.FC = () => {
           })}
         </div>
 
-        <div
-          className="rounded-xl p-3 font-mono-tech text-[11px] leading-relaxed break-all max-h-28 overflow-y-auto"
-          style={{
-            background: 'var(--ui-bg-canvas)',
-            border: '1px solid var(--ui-border-color)',
-            color: 'var(--ui-text-secondary)',
-          }}
-        >
-          {jvmPreviewFlags.join(' ')}
-        </div>
-
-        {jvmValidation &&
-          (jvmValidation.warnings.length > 0 || jvmValidation.conflicts_resolved.length > 0) && (
-            <div className="flex flex-col gap-1.5 text-[11px]">
-              {jvmValidation.warnings.map((w, i) => (
-                <div key={`w-${i}`} className="flex items-start gap-2" style={{ color: 'var(--ui-warning)' }}>
-                  <AetheriumIcon name="alert" className="h-3.5 w-3.5 mt-0.5" />
-                  <span>{w}</span>
-                </div>
-              ))}
-              {jvmValidation.conflicts_resolved.map((c, i) => (
-                <div key={`c-${i}`} className="flex items-start gap-2" style={{ color: 'var(--ui-success)' }}>
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 mt-0.5" />
-                  <span>{c}</span>
-                </div>
-              ))}
+        {showAdvancedJvm && (
+          <div className="flex flex-col gap-3 pt-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              {JVM_PRESETS_ADVANCED.map((preset) => {
+                const selected = settings.default_jvm_preset === preset.id;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => updateSettings({ default_jvm_preset: preset.id })}
+                    className="rounded-xl p-2.5 text-left transition-colors"
+                    style={{
+                      background: selected ? 'var(--ui-accent-soft)' : 'var(--ui-bg-elevated)',
+                      border: `1px solid ${selected ? 'var(--ui-accent)' : 'var(--ui-border-color)'}`,
+                    }}
+                  >
+                    <div className="text-xs font-bold" style={{ color: selected ? 'var(--ui-accent)' : 'var(--ui-text-primary)' }}>
+                      {language === 'vi' ? preset.labelVi : preset.labelEn}
+                    </div>
+                    <div className="text-[11px] mt-0.5 truncate" style={{ color: 'var(--ui-text-muted)' }}>
+                      {language === 'vi' ? preset.hintVi : preset.hintEn}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
-          )}
+
+            <div className="flex items-center justify-between gap-2">
+              <UiverseToggle
+                checked={currentOsBoost.enable_gc_diagnostics}
+                onChange={(checked) =>
+                  updateSettings({ os_boost: { ...currentOsBoost, enable_gc_diagnostics: checked } })
+                }
+                label={
+                  language === 'vi'
+                    ? 'Ghi log chẩn đoán bộ nhớ (GC Log)'
+                    : 'Enable GC pause diagnostics (-Xlog:gc*)'
+                }
+              />
+              <button
+                type="button"
+                onClick={handleCopyFlags}
+                className="inline-flex items-center gap-1.5 text-xs font-medium hover:underline shrink-0"
+                style={{ color: 'var(--ui-accent)' }}
+              >
+                {copiedFlags ? <Check className="h-3.5 w-3.5" /> : <AetheriumIcon name="copy" className="h-3.5 w-3.5" />}
+                <span>{copiedFlags ? (language === 'vi' ? 'Đã chép' : 'Copied') : (language === 'vi' ? 'Sao chép flags' : 'Copy flags')}</span>
+              </button>
+            </div>
+
+            <div
+              className="rounded-xl p-3 font-mono-tech text-[11px] leading-relaxed break-all max-h-28 overflow-y-auto"
+              style={{
+                background: 'var(--ui-bg-canvas)',
+                border: '1px solid var(--ui-border-color)',
+                color: 'var(--ui-text-secondary)',
+              }}
+            >
+              {jvmPreviewFlags.join(' ')}
+            </div>
+
+            {jvmValidation &&
+              (jvmValidation.warnings.length > 0 || jvmValidation.conflicts_resolved.length > 0) && (
+                <div className="flex flex-col gap-1.5 text-[11px]">
+                  {jvmValidation.warnings.map((w, i) => (
+                    <div key={`w-${i}`} className="flex items-start gap-2" style={{ color: 'var(--ui-warning)' }}>
+                      <AetheriumIcon name="alert" className="h-3.5 w-3.5 mt-0.5" />
+                      <span>{w}</span>
+                    </div>
+                  ))}
+                  {jvmValidation.conflicts_resolved.map((c, i) => (
+                    <div key={`c-${i}`} className="flex items-start gap-2" style={{ color: 'var(--ui-success)' }}>
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                      <span>{c}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+          </div>
+        )}
       </section>
 
       {/* Windows OS & GPU Boost */}
@@ -925,8 +1107,8 @@ export const SettingsPage: React.FC = () => {
             }
             label={
               language === 'vi'
-                ? 'Ưu tiên GPU rời cho Java (HKCU, không cần quyền Admin)'
-                : 'Force High Performance GPU for Java (HKCU)'
+                ? 'Dùng card đồ họa rời (GPU) cho Minecraft'
+                : 'Use Dedicated GPU for Minecraft'
             }
           />
           <UiverseToggle
@@ -936,8 +1118,8 @@ export const SettingsPage: React.FC = () => {
             }
             label={
               language === 'vi'
-                ? 'Gắn tiến trình lên P-Cores (CPU Hybrid >= 4 P-threads)'
-                : 'Pin process to P-Cores (Hybrid CPUs)'
+                ? 'Ưu tiên nhân CPU hiệu năng cao'
+                : 'Prioritize High-Performance CPU Cores'
             }
           />
           <UiverseToggle
@@ -949,8 +1131,8 @@ export const SettingsPage: React.FC = () => {
             }
             label={
               language === 'vi'
-                ? 'Bật Power Plan High Performance khi chơi (tự khôi phục khi thoát)'
-                : 'Switch to High Performance Power Plan in-game'
+                ? 'Chế độ nguồn Hiệu năng cao khi chơi'
+                : 'High-Performance Power Mode while playing'
             }
           />
           <UiverseToggle
@@ -960,19 +1142,8 @@ export const SettingsPage: React.FC = () => {
             }
             label={
               language === 'vi'
-                ? 'Windows 1ms Timer Resolution (giảm micro-stutter)'
-                : 'Windows 1ms Timer Resolution'
-            }
-          />
-          <UiverseToggle
-            checked={currentOsBoost.enable_gc_diagnostics}
-            onChange={(checked) =>
-              updateSettings({ os_boost: { ...currentOsBoost, enable_gc_diagnostics: checked } })
-            }
-            label={
-              language === 'vi'
-                ? 'Ghi log chẩn đoán GC Pause (-Xlog:gc*)'
-                : 'Enable GC pause diagnostics (-Xlog:gc*)'
+                ? 'Giảm độ trễ khung hình Windows (1ms)'
+                : 'Low-Latency Frame Timing (1ms)'
             }
           />
         </div>
@@ -982,14 +1153,20 @@ export const SettingsPage: React.FC = () => {
             {language === 'vi' ? 'Độ ưu tiên tiến trình' : 'Process Priority'}
           </span>
           <div className="flex items-center gap-1 rounded-xl p-1" style={{ background: 'var(--ui-bg-elevated)' }}>
-            {(['Normal', 'AboveNormal', 'High'] as ProcessPriorityLevel[]).map((prio) => {
-              const active = (currentOsBoost.process_priority ?? 'AboveNormal') === prio;
+            {(
+              [
+                { id: 'Normal', vi: 'Bình thường', en: 'Normal' },
+                { id: 'AboveNormal', vi: 'Cao', en: 'High' },
+                { id: 'High', vi: 'Tối đa', en: 'Max' },
+              ] as Array<{ id: ProcessPriorityLevel; vi: string; en: string }>
+            ).map((prio) => {
+              const active = (currentOsBoost.process_priority ?? 'AboveNormal') === prio.id;
               return (
                 <button
-                  key={prio}
+                  key={prio.id}
                   type="button"
                   onClick={() =>
-                    updateSettings({ os_boost: { ...currentOsBoost, process_priority: prio } })
+                    updateSettings({ os_boost: { ...currentOsBoost, process_priority: prio.id } })
                   }
                   className="px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors"
                   style={{
@@ -997,7 +1174,7 @@ export const SettingsPage: React.FC = () => {
                     color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-muted)',
                   }}
                 >
-                  {prio}
+                  {language === 'vi' ? prio.vi : prio.en}
                 </button>
               );
             })}
@@ -1021,110 +1198,6 @@ export const SettingsPage: React.FC = () => {
           </div>
         )}
       </section>
-    </div>
-  );
-
-  const renderSectionJava = () => (
-    <div className="flex flex-col gap-5">
-      <div className="flex flex-wrap items-center justify-between gap-2 pb-5 border-b border-[var(--ui-border-color)]">
-        <div className="flex flex-wrap items-center gap-2">
-          <TactileButton
-            variant="secondary"
-            size="sm"
-            loading={scanningJava}
-            onClick={handleScanJava}
-            icon={<AetheriumIcon name="refresh" className="h-3.5 w-3.5" />}
-          >
-            {language === 'vi' ? 'Quét máy' : 'Scan Local'}
-          </TactileButton>
-          {[8, 17, 21].map((major) => {
-            const hasMajor = javaList.some((j) => j.major_version === major);
-            return (
-              <TactileButton
-                key={major}
-                variant={hasMajor ? 'secondary' : 'install'}
-                size="sm"
-                loading={installingMajor === major}
-                onClick={() => handleInstallJava(major)}
-                icon={
-                  hasMajor ? (
-                    <CheckCircle2 className="h-3.5 w-3.5" style={{ color: 'var(--ui-success)' }} />
-                  ) : (
-                    <AetheriumIcon name="download" className="h-3.5 w-3.5" />
-                  )
-                }
-              >
-                Java {major}
-              </TactileButton>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center gap-1 rounded-xl p-1" style={{ background: 'var(--ui-bg-elevated)' }}>
-          {(
-            [
-              { id: 'Adoptium', label: 'Adoptium' },
-              { id: 'AzulZulu', label: 'Azul Zulu' },
-            ] as Array<{ id: JavaVendorSource; label: string }>
-          ).map((v) => {
-            const active = (settings.preferred_java_vendor ?? 'Adoptium') === v.id;
-            return (
-              <button
-                key={v.id}
-                type="button"
-                onClick={() => updateSettings({ preferred_java_vendor: v.id })}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors"
-                style={{
-                  background: active ? 'var(--ui-bg-surface)' : 'transparent',
-                  color: active ? 'var(--ui-text-primary)' : 'var(--ui-text-muted)',
-                }}
-              >
-                {v.label}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {javaMsg && (
-        <div
-          className="text-xs px-3.5 py-2.5 rounded-xl"
-          style={{
-            background: 'var(--ui-accent-soft)',
-            color: 'var(--ui-accent)',
-          }}
-        >
-          {javaMsg}
-        </div>
-      )}
-
-      <div className="flex flex-col divide-y divide-[var(--ui-border-color)]">
-        {javaList.map((java) => (
-          <div key={java.path} className="py-3 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-3 min-w-0">
-              <UiverseBadge tone="accent">Java {java.major_version}</UiverseBadge>
-              <div className="min-w-0">
-                <div className="text-xs font-semibold truncate">
-                  {java.vendor} ({java.version}) • {java.arch}
-                </div>
-                <div className="font-mono-tech text-[11px] truncate" style={{ color: 'var(--ui-text-muted)' }}>
-                  {java.path}
-                </div>
-              </div>
-            </div>
-            <UiverseBadge tone={java.is_managed ? 'success' : 'neutral'}>
-              {java.is_managed ? 'Managed' : 'System'}
-            </UiverseBadge>
-          </div>
-        ))}
-        {javaList.length === 0 && (
-          <p className="text-xs py-6 text-center" style={{ color: 'var(--ui-text-muted)' }}>
-            {language === 'vi'
-              ? 'Chưa phát hiện Java. Nhấn "Quét máy" hoặc cài nhanh Java 21 ở trên.'
-              : 'No Java runtime found. Click Scan Local or install Java 21 above.'}
-          </p>
-        )}
-      </div>
     </div>
   );
 
@@ -1326,7 +1399,7 @@ export const SettingsPage: React.FC = () => {
               {language === 'vi' ? 'Cập nhật Launcher' : 'Launcher Updates'}
             </h3>
             <UiverseBadge tone="neutral">
-              v{updateInfo?.current_version || '0.9.7'}
+              v{updateInfo?.current_version || '0.9.8'}
             </UiverseBadge>
           </div>
           <div className="flex items-center gap-2">
@@ -1439,7 +1512,6 @@ export const SettingsPage: React.FC = () => {
   const sectionRenderers: Record<SettingsTab, () => React.ReactNode> = {
     game: renderSectionGame,
     performance: renderSectionPerformance,
-    java: renderSectionJava,
     appearance: renderSectionAppearance,
     network: renderSectionNetwork,
   };
@@ -1524,7 +1596,7 @@ export const SettingsPage: React.FC = () => {
 
         <div className="hidden md:flex flex-col gap-0.5 px-2 pt-3 text-[11px]" style={{ color: 'var(--ui-text-muted)' }}>
           <span className="font-semibold">
-            Aetherium v{updateInfo?.current_version || '0.9.7'}
+            Aetherium v{updateInfo?.current_version || '0.9.8'}
           </span>
           <span>
             {language === 'vi' ? 'Mã nguồn mở • Không quảng cáo' : 'Open source • Zero ads'}

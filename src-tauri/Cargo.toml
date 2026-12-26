@@ -1,6 +1,6 @@
 [package]
 name = "mc-launcher"
-version = "0.9.7"
+version = "0.9.8"
 description = "Aetherium Launcher — Modern Cross-Platform Minecraft Gaming Launcher"
 authors = ["Aetherium Team"]
 edition = "2021"
@@ -34,9 +34,14 @@ toml = "0.8"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Media_Control",
+    "Storage_Streams",
     "Win32_Foundation",
     "Win32_Graphics_Dxgi",
     "Win32_Security",
+    "Win32_System_Com",
     "Win32_System_Memory",
     "Win32_System_Power",
     "Win32_System_ProcessStatus",

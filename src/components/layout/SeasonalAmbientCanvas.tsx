@@ -25,9 +25,9 @@ export function resolveActiveSeason(
 }
 
 const PARTICLE_COUNTS: Record<SeasonalEffectIntensity, number> = {
-  subtle: 28,
-  balanced: 50,
-  vivid: 80,
+  subtle: 22,
+  balanced: 38,
+  vivid: 62,
 };
 
 const SPRING_DARK = ['#FFB7D5', '#FFC8DD', '#F9A8D4', '#FDE2ED'];
@@ -103,47 +103,52 @@ function initParticle(
   p.y = scatterY ? Math.random() * h : -24 - Math.random() * 40;
 
   if (season === 'spring') {
-    const depth = 0.75 + p.layer * 0.25;
-    p.size = (6.5 + Math.random() * 5.2) * depth;
-    p.vy = (28 + Math.random() * 26) * depth;
-    p.vx = (16 + Math.random() * 18) * depth;
-    p.vRot = (Math.random() - 0.5) * 1.6;
-    p.vFlip = 1.4 + Math.random() * 1.8;
-    p.swayAmp = 18 + Math.random() * 24;
-    p.swaySpeed = 0.9 + Math.random() * 0.7;
-    p.alpha = 0.68 + p.layer * 0.12;
+    const depth = 0.72 + p.layer * 0.22;
+    p.size = (3.2 + Math.random() * 2.6) * depth;
+    p.vy = (18 + Math.random() * 18) * depth;
+    p.vx = (10 + Math.random() * 12) * depth;
+    p.vRot = (Math.random() - 0.5) * 1.4;
+    p.vFlip = 1.2 + Math.random() * 1.4;
+    p.swayAmp = 12 + Math.random() * 16;
+    p.swaySpeed = 0.75 + Math.random() * 0.6;
+    p.alpha = 0.35 + p.layer * 0.13;
   } else if (season === 'summer') {
-    const depth = 0.75 + p.layer * 0.28;
-    p.y = scatterY ? Math.random() * h : h + 16 + Math.random() * 40;
-    p.size = (12 + Math.random() * 12) * depth;
-    p.vy = -(9 + Math.random() * 15) * depth;
-    p.vx = (Math.random() - 0.5) * 14;
+    const depth = 0.75 + p.layer * 0.22;
+    p.y = scatterY ? Math.random() * h : h + 12 + Math.random() * 28;
+    p.size = (4.5 + Math.random() * 4.0) * depth;
+    p.vy = -(7 + Math.random() * 11) * depth;
+    p.vx = (Math.random() - 0.5) * 10;
     p.vRot = 0;
     p.vFlip = 0;
-    p.swayAmp = 18 + Math.random() * 24;
-    p.swaySpeed = 0.65 + Math.random() * 0.65;
-    p.alpha = 0.55 + Math.random() * 0.42;
+    p.swayAmp = 12 + Math.random() * 16;
+    p.swaySpeed = 0.55 + Math.random() * 0.55;
+    p.alpha = 0.32 + Math.random() * 0.33;
   } else if (season === 'autumn') {
-    const depth = 0.75 + p.layer * 0.24;
-    p.size = (8.5 + Math.random() * 5.8) * depth;
-    p.vy = (32 + Math.random() * 28) * depth;
-    p.vx = (12 + Math.random() * 16) * depth;
-    p.vRot = (Math.random() - 0.5) * 1.9;
-    p.vFlip = 1.1 + Math.random() * 1.6;
-    p.swayAmp = 24 + Math.random() * 30;
-    p.swaySpeed = 0.8 + Math.random() * 0.6;
-    p.alpha = 0.72 + p.layer * 0.11;
+    const depth = 0.72 + p.layer * 0.2;
+    p.size = (4.2 + Math.random() * 2.6) * depth;
+    p.vy = (22 + Math.random() * 20) * depth;
+    p.vx = (9 + Math.random() * 11) * depth;
+    p.vRot = (Math.random() - 0.5) * 1.6;
+    p.vFlip = 1.0 + Math.random() * 1.4;
+    p.swayAmp = 16 + Math.random() * 20;
+    p.swaySpeed = 0.65 + Math.random() * 0.55;
+    p.alpha = 0.38 + p.layer * 0.13;
   } else {
-    // winter
-    const depth = p.layer === 0 ? 0.65 : p.layer === 1 ? 0.95 : 1.3;
-    p.size = (p.layer === 0 ? 2.8 : p.layer === 1 ? 6.8 : 6.5) + Math.random() * 2.4;
-    p.vy = (24 + Math.random() * 26) * depth;
-    p.vx = (Math.random() - 0.35) * 16 * depth;
-    p.vRot = (Math.random() - 0.5) * 0.85;
+    // winter — delicate micro snowflakes, soft ice bokeh, fine snow dust
+    const depth = p.layer === 0 ? 0.65 : p.layer === 1 ? 0.92 : 1.15;
+    p.size =
+      p.layer === 0
+        ? 1.0 + Math.random() * 0.8
+        : p.layer === 1
+          ? 2.2 + Math.random() * 1.4
+          : 2.8 + Math.random() * 1.6;
+    p.vy = (16 + Math.random() * 18) * depth;
+    p.vx = (Math.random() - 0.35) * 11 * depth;
+    p.vRot = (Math.random() - 0.5) * 0.65;
     p.vFlip = 0;
-    p.swayAmp = 14 + Math.random() * 18;
-    p.swaySpeed = 0.6 + Math.random() * 0.7;
-    p.alpha = p.layer === 0 ? 0.5 : p.layer === 1 ? 0.75 : 0.92;
+    p.swayAmp = 10 + Math.random() * 12;
+    p.swaySpeed = 0.5 + Math.random() * 0.55;
+    p.alpha = p.layer === 0 ? 0.28 : p.layer === 1 ? 0.42 : 0.58;
   }
 }
 
@@ -182,16 +187,21 @@ function drawAutumnLeaf(ctx: CanvasRenderingContext2D, r: number, color: string)
 
 function drawSnowCrystal(ctx: CanvasRenderingContext2D, r: number, color: string) {
   ctx.strokeStyle = color;
-  ctx.lineWidth = Math.max(1, r * 0.16);
+  ctx.lineWidth = Math.max(0.75, r * 0.14);
   ctx.lineCap = 'round';
-  for (let i = 0; i < 3; i++) {
-    const a = (i * Math.PI) / 3;
-    const dx = Math.cos(a) * r;
-    const dy = Math.sin(a) * r;
+  ctx.lineJoin = 'round';
+  for (let i = 0; i < 6; i++) {
+    ctx.save();
+    ctx.rotate((i * Math.PI) / 3);
     ctx.beginPath();
-    ctx.moveTo(-dx, -dy);
-    ctx.lineTo(dx, dy);
+    ctx.moveTo(0, 0);
+    ctx.lineTo(0, -r);
+    // Tiny delicate V-barb near each snowflake tip
+    ctx.moveTo(-r * 0.28, -r * 0.68);
+    ctx.lineTo(0, -r * 0.44);
+    ctx.lineTo(r * 0.28, -r * 0.68);
     ctx.stroke();
+    ctx.restore();
   }
 }
 
@@ -408,7 +418,7 @@ export const SeasonalAmbientCanvas: React.FC = React.memo(() => {
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-[2]"
+      className="pointer-events-none fixed inset-0 z-[1]"
     />
   );
 });

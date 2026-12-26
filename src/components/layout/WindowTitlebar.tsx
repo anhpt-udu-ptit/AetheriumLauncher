@@ -29,6 +29,7 @@ import { AetheriumIcon, type AetheriumIconName } from '../common/AetheriumIcon';
 import { AetheriumLogo } from '../common/AetheriumLogo';
 import { CommandPaletteModal } from './CommandPaletteModal';
 import { resolveActiveSeason } from './SeasonalAmbientCanvas';
+import { TitlebarMediaWidget } from './TitlebarMediaWidget';
 
 const TAB_LABELS: Record<NavTabId, { vi: string; en: string }> = {
   dashboard: { vi: 'Launchpad', en: 'Launchpad' },
@@ -291,6 +292,14 @@ export const WindowTitlebar: React.FC = () => {
             <span>v{updateInfo.latest_version}</span>
           </button>
         )}
+      </div>
+
+      {/* Center: System Media Controls (Spotify / Browser / Music) */}
+      <div
+        data-tauri-drag-region
+        className="hidden md:flex flex-1 min-w-0 items-center justify-center px-2"
+      >
+        <TitlebarMediaWidget />
       </div>
 
       {/* Right: Search + Utilities + Account Pill + Flat Window Controls */}

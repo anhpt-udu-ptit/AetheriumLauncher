@@ -238,14 +238,19 @@ const InstancePosterCover: React.FC<InstancePosterCoverProps> = ({
       style={{
         background: bgStyle,
         boxShadow: isSelected
-          ? '0 0 0 2px var(--ui-success), 0 12px 28px rgba(0,0,0,0.38)'
+          ? useLightStage
+            ? '0 10px 24px rgba(15,23,42,0.14)'
+            : '0 12px 28px rgba(0,0,0,0.44)'
           : useLightStage
-            ? '0 4px 16px rgba(15,23,42,0.08)'
-            : '0 6px 20px rgba(0,0,0,0.28)',
-        border:
-          useLightStage && !isSelected
-            ? '1px solid rgba(15,23,42,0.18)'
-            : undefined,
+            ? '0 4px 14px rgba(15,23,42,0.06)'
+            : '0 6px 18px rgba(0,0,0,0.26)',
+        border: isSelected
+          ? useLightStage
+            ? '1.5px solid rgba(15,23,42,0.34)'
+            : '1.5px solid rgba(255,255,255,0.24)'
+          : useLightStage
+            ? '1px solid rgba(15,23,42,0.14)'
+            : '1px solid rgba(255,255,255,0.06)',
       }}
     >
       {iconSrc ? (
@@ -1307,7 +1312,7 @@ export const InstancesPage: React.FC = () => {
         <div className="flex-1 min-w-0 min-h-0 h-full overflow-y-auto pr-1">
           {filteredInstances.length > 0 ? (
             <div
-              className={`grid gap-3.5 ${
+              className={`grid gap-3.5 p-1 ${
                 inspectorExpanded
                   ? 'grid-cols-2 xl:grid-cols-3'
                   : 'grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4'

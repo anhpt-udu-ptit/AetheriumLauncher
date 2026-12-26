@@ -80,12 +80,14 @@ const C = {
   goldHi: 'var(--ae-ic-gold-hi, #FEF08A)',
   goldLo: 'var(--ae-ic-gold-lo, #CA8A04)',
   orange: 'var(--ae-ic-orange, #FB923C)',
+  orangeHi: 'var(--ae-ic-orange-hi, #FDBA74)',
   orangeLo: 'var(--ae-ic-orange-lo, #EA580C)',
   red: 'var(--ae-ic-red, #F87171)',
   redHi: 'var(--ae-ic-red-hi, #FCA5A5)',
   redLo: 'var(--ae-ic-red-lo, #DC2626)',
   pink: 'var(--ae-ic-pink, #F472B6)',
   pinkHi: 'var(--ae-ic-pink-hi, #F9A8D4)',
+  pinkLo: 'var(--ae-ic-pink-lo, #DB2777)',
   violet: 'var(--ae-ic-violet, #A78BFA)',
   violetHi: 'var(--ae-ic-violet-hi, #C4B5FD)',
   violetLo: 'var(--ae-ic-violet-lo, #7C3AED)',
@@ -97,6 +99,7 @@ const C = {
   panelLo: 'var(--ae-ic-panel-lo, #1D2738)',
   ink: 'var(--ae-ic-ink, #131A26)',
   cream: 'var(--ae-ic-cream, #E6EDF7)',
+  creamHi: 'var(--ae-ic-cream-hi, #F8FAFC)',
   creamLo: 'var(--ae-ic-cream-lo, #B4C2D6)',
   wood: 'var(--ae-ic-wood, #DFA96B)',
   woodHi: 'var(--ae-ic-wood-hi, #F2C994)',
@@ -154,18 +157,18 @@ export const AetheriumIcon: React.FC<AetheriumIconProps> = React.memo(
         case 'launchpad':
           return (
             <>
-              <path d="M8.5 13.6 L4.6 16.4 L4.6 19.2 L8.8 17.4 Z" fill={C.red} stroke={C.redLo} strokeWidth="0.5" strokeLinejoin="round" />
-              <path d="M15.5 13.6 L19.4 16.4 L19.4 19.2 L15.2 17.4 Z" fill={C.redLo} stroke={C.redLo} strokeWidth="0.5" strokeLinejoin="round" />
-              <path d="M9.6 17.6 H14.4 L12 21.6 Z" fill={C.orange} />
-              <path d="M10.7 17.6 H13.3 L12 20.1 Z" fill={C.gold} />
-              <path d="M12 2.4 C15.2 5.2 16.3 9.8 15.8 15.6 L14.6 17.4 H9.4 L8.2 15.6 C7.7 9.8 8.8 5.2 12 2.4 Z" fill={C.cream} />
-              <path d="M12 2.4 C15.2 5.2 16.3 9.8 15.8 15.6 L14.6 17.4 H12 Z" fill={C.creamLo} fillOpacity="0.65" />
-              <path d="M12 2.4 C13.5 3.7 14.5 5.4 15.1 7.2 H8.9 C9.5 5.4 10.5 3.7 12 2.4 Z" fill={C.red} />
-              <path d="M12 2.4 C13.5 3.7 14.5 5.4 15.1 7.2 H12 Z" fill={C.redLo} />
-              <rect x="9.4" y="15.8" width="5.2" height="1.6" rx="0.8" fill={C.slateLo} />
-              <circle cx="12" cy="11.2" r="2.7" fill={C.slate} />
-              <circle cx="12" cy="11.2" r="1.75" fill={C.sky} />
-              <circle cx="11.35" cy="10.55" r="0.65" fill={C.white} />
+              <path d="M8.2 12.6 C5.2 13.8 3.8 16.0 4.0 18.6 C5.6 18.2 7.2 17.6 8.6 16.8 Z" fill={C.red} />
+              <path d="M15.8 12.6 C18.8 13.8 20.2 16.0 20.0 18.6 C18.4 18.2 16.8 17.6 15.4 16.8 Z" fill={C.redLo} />
+              <path d="M9.5 17.2 H14.5 C14.3 19.4 13.3 20.8 12.0 21.8 C10.7 20.8 9.7 19.4 9.5 17.2 Z" fill={C.orange} />
+              <path d="M10.7 17.2 H13.3 C13.2 18.7 12.6 19.6 12.0 20.3 C11.4 19.6 10.8 18.7 10.7 17.2 Z" fill={C.gold} />
+              <path d="M12.0 2.2 C15.8 4.8 17.1 9.4 16.4 15.4 C16.3 16.3 15.5 17.0 14.6 17.0 H9.4 C8.5 17.0 7.7 16.3 7.6 15.4 C6.9 9.4 8.2 4.8 12.0 2.2 Z" fill={C.cream} />
+              <path d="M12.0 2.2 C15.8 4.8 17.1 9.4 16.4 15.4 C16.3 16.3 15.5 17.0 14.6 17.0 H12.0 Z" fill={C.creamLo} fillOpacity="0.55" />
+              <path d="M12.0 2.2 C14.0 3.5 15.3 5.3 16.0 7.4 C14.7 6.8 13.4 6.5 12.0 6.5 C10.6 6.5 9.3 6.8 8.0 7.4 C8.7 5.3 10.0 3.5 12.0 2.2 Z" fill={C.red} />
+              <path d="M12.0 2.2 C14.0 3.5 15.3 5.3 16.0 7.4 C14.7 6.8 13.4 6.5 12.0 6.5 Z" fill={C.redLo} />
+              <rect x="9.2" y="15.8" width="5.6" height="1.7" rx="0.85" fill={C.slateLo} />
+              <circle cx="12" cy="11.1" r="3.0" fill={C.skyLo} />
+              <circle cx="12" cy="11.1" r="2.05" fill={C.sky} />
+              <circle cx="11.2" cy="10.3" r="0.72" fill={C.white} />
             </>
           );
         case 'instances': // Bản B — Lưới Thư viện 4 ô 2×2
@@ -198,18 +201,15 @@ export const AetheriumIcon: React.FC<AetheriumIconProps> = React.memo(
         case 'servers':
           return (
             <>
-              <rect x="6.9" y="9.6" width="1.8" height="4.8" fill={C.skyLo} />
-              <rect x="15.3" y="9.6" width="1.8" height="4.8" fill={C.skyLo} />
-              <rect x="3.0" y="3.4" width="18.0" height="7.2" rx="2.4" fill={C.slateLo} />
-              <rect x="3.0" y="3.4" width="18.0" height="5.6" rx="2.4" fill={C.slate} />
-              <rect x="5.6" y="4.3" width="5.2" height="1.0" rx="0.5" fill={C.slateHi} />
-              <circle cx="6.8" cy="6.6" r="1.45" fill={C.green} />
-              <rect x="10.4" y="5.8" width="7.6" height="1.6" rx="0.8" fill={C.ink} />
-              <rect x="3.0" y="13.4" width="18.0" height="7.2" rx="2.4" fill={C.slateLo} />
-              <rect x="3.0" y="13.4" width="18.0" height="5.6" rx="2.4" fill={C.slate} />
-              <rect x="5.6" y="14.3" width="5.2" height="1.0" rx="0.5" fill={C.slateHi} />
-              <circle cx="6.8" cy="16.6" r="1.45" fill={C.sky} />
-              <rect x="10.4" y="15.8" width="7.6" height="1.6" rx="0.8" fill={C.ink} />
+              <rect x="3.6" y="3.8" width="16.8" height="17.4" rx="3.8" fill={C.panelLo} />
+              <rect x="3.6" y="3.0" width="16.8" height="16.4" rx="3.6" fill={C.panel} />
+              <rect x="6.4" y="4.2" width="5.2" height="1.1" rx="0.55" fill={C.panelHi} />
+              <rect x="5.4" y="6.0" width="13.2" height="4.8" rx="1.6" fill={C.slate} />
+              <circle cx="7.9" cy="8.4" r="1.25" fill={C.green} />
+              <rect x="10.8" y="7.55" width="5.8" height="1.7" rx="0.85" fill={C.sky} />
+              <rect x="5.4" y="12.4" width="13.2" height="4.8" rx="1.6" fill={C.slate} />
+              <circle cx="7.9" cy="14.8" r="1.25" fill={C.sky} />
+              <rect x="10.8" y="13.95" width="5.8" height="1.7" rx="0.85" fill={C.cream} />
             </>
           );
         case 'accounts': { // Bản A — Huy hiệu Avatar tròn xanh dương
@@ -464,20 +464,21 @@ export const AetheriumIcon: React.FC<AetheriumIconProps> = React.memo(
             <>
               {SUN_ANGLES.map((a) => (
                 <g key={a} transform={`rotate(${a} 12 12)`}>
-                  <path d="M12 2.6 V5.1" stroke={C.orange} strokeWidth="2.4" strokeLinecap="round" />
+                  <path d="M12 2.3 V4.2" stroke={C.orange} strokeWidth="2.5" strokeLinecap="round" />
                 </g>
               ))}
-              <circle cx="12" cy="12" r="4.8" fill={C.goldLo} />
-              <circle cx="12" cy="11.6" r="4.5" fill={C.gold} />
-              <path d="M9.6 10.4 A2.6 2.6 0 0 1 11.5 8.8" stroke={C.goldHi} strokeWidth="1.3" strokeLinecap="round" fill="none" />
+              <circle cx="12" cy="12.5" r="5.3" fill={C.goldLo} />
+              <circle cx="12" cy="11.8" r="5.2" fill={C.gold} />
+              <path d="M9.3 10.4 A3.0 3.0 0 0 1 11.7 8.5" stroke={C.goldHi} strokeWidth="1.5" strokeLinecap="round" fill="none" />
             </>
           );
         case 'moon':
           return (
             <>
-              <path d="M10.9 4.02 A8.2 8.2 0 1 0 19.44 13.84 A6.6 6.6 0 0 1 10.9 4.02 Z" fill={C.gold} />
-              <path d="M8.6 7.8 A5.2 5.2 0 0 0 8.9 15.2" stroke={C.goldHi} strokeWidth="1.4" strokeLinecap="round" fill="none" />
-              <path d="M17.6 3.7 L18.35 5.45 L20.1 6.2 L18.35 6.95 L17.6 8.7 L16.85 6.95 L15.1 6.2 L16.85 5.45 Z" fill={C.star} />
+              <path d="M11.6 3.5 A8.5 8.5 0 1 0 20.1 14.5 A6.6 6.6 0 0 1 11.6 3.5 Z" fill={C.goldLo} transform="translate(0 0.7)" />
+              <path d="M11.6 3.5 A8.5 8.5 0 1 0 20.1 14.5 A6.6 6.6 0 0 1 11.6 3.5 Z" fill={C.gold} />
+              <path d="M8.5 8.0 A5.4 5.4 0 0 0 9.0 15.6" stroke={C.goldHi} strokeWidth="1.5" strokeLinecap="round" fill="none" />
+              <path d="M17.6 3.4 L18.5 5.6 L20.7 6.5 L18.5 7.4 L17.6 9.6 L16.7 7.4 L14.5 6.5 L16.7 5.6 Z" fill={C.star} />
             </>
           );
         case 'alert':
@@ -494,57 +495,146 @@ export const AetheriumIcon: React.FC<AetheriumIconProps> = React.memo(
         case 'loader-vanilla':
           return (
             <>
-              <polygon points="3.9,7.3 12,12 12,21.4 3.9,16.7" fill={C.dirt} />
-              <polygon points="20.1,7.3 12,12 12,21.4 20.1,16.7" fill={C.dirtLo} />
-              <path d="M12 2.6 L20.1 7.3 V10.7 L17.9 12.0 V10.7 L15.5 12.1 V13.4 L12 15.4 L8.5 13.4 V12.1 L6.1 10.7 V12.0 L3.9 10.7 V7.3 Z" fill={C.greenLo} />
-              <polygon points="12,2.6 20.1,7.3 12,12 3.9,7.3" fill={C.green} />
-              <polygon points="12,4.4 16.0,6.7 12,9.0 8.0,6.7" fill={C.greenHi} fillOpacity="0.45" />
+              {/* Dirt side faces */}
+              <polygon points="3.2,7.2 12,12.2 12,21.8 3.2,16.8" fill={C.dirt} />
+              <polygon points="20.8,7.2 12,12.2 12,21.8 20.8,16.8" fill={C.dirtLo} />
+              {/* Subtle Minecraft dirt pebbles on left & right faces */}
+              <polygon points="5.2,13.6 7.0,14.6 7.0,16.2 5.2,15.2" fill={C.dirtLo} />
+              <polygon points="8.4,16.4 10.2,17.4 10.2,19.0 8.4,18.0" fill={C.dirtLo} />
+              <polygon points="14.2,15.6 16.0,14.6 16.0,16.2 14.2,17.2" fill={C.ink} fillOpacity="0.22" />
+              <polygon points="17.2,12.8 19.0,11.8 19.0,13.4 17.2,14.4" fill={C.ink} fillOpacity="0.22" />
+              {/* Left stepped grass overhang (distinct uneven Minecraft pixel drips) */}
+              <path
+                d="M3.2 7.2 L12 12.2 V15.4 L9.8 14.15 V12.9 L7.6 11.65 V13.1 L5.4 11.85 V10.4 L3.2 9.15 Z"
+                fill={C.greenLo}
+              />
+              {/* Right stepped grass overhang (darker shaded side) */}
+              <path
+                d="M20.8 7.2 L12 12.2 V15.4 L14.2 14.15 V12.9 L16.4 11.65 V13.1 L18.6 11.85 V10.4 L20.8 9.15 Z"
+                fill={C.greenLo}
+              />
+              <path
+                d="M20.8 7.2 L12 12.2 V15.4 L14.2 14.15 V12.9 L16.4 11.65 V13.1 L18.6 11.85 V10.4 L20.8 9.15 Z"
+                fill={C.ink}
+                fillOpacity="0.20"
+              />
+              {/* Top grass face + crisp bevel highlight */}
+              <polygon points="12,2.2 20.8,7.2 12,12.2 3.2,7.2" fill={C.green} />
+              <polygon points="12,3.7 17.4,6.8 12,9.8 6.6,6.8" fill={C.greenHi} fillOpacity="0.55" />
             </>
           );
         case 'loader-fabric':
           return (
             <g transform="rotate(38 12 12)">
-              <rect x="6.2" y="5.8" width="11.6" height="12.4" fill={C.parchment} />
-              <rect x="5.0" y="3.8" width="14.0" height="3.4" rx="1.7" fill={C.parchmentMid} />
-              <circle cx="6.7" cy="5.5" r="1.7" fill={C.parchmentLo} />
-              <circle cx="17.3" cy="5.5" r="1.7" fill={C.parchmentLo} />
-              <rect x="5.0" y="16.8" width="14.0" height="3.4" rx="1.7" fill={C.parchmentMid} />
-              <circle cx="6.7" cy="18.5" r="1.7" fill={C.parchmentLo} />
-              <circle cx="17.3" cy="18.5" r="1.7" fill={C.parchmentLo} />
-              <rect x="8.6" y="9.9" width="6.8" height="1.6" rx="0.8" fill={C.wood} />
-              <rect x="8.6" y="12.5" width="6.8" height="1.6" rx="0.8" fill={C.woodLo} />
+              {/* Bottom tucked roll (curling underneath toward left) */}
+              <rect x="4.6" y="16.2" width="13.8" height="4.2" rx="2.1" fill={C.parchmentLo} />
+              <circle cx="6.7" cy="18.3" r="2.1" fill={C.woodLo} />
+              <circle cx="6.7" cy="18.3" r="0.95" fill={C.parchmentMid} />
+              {/* Main woven cloth sheet */}
+              <path
+                d="M6.4 5.4 H17.6 V17.2 C17.6 18.6 16.5 19.6 15.0 19.6 H6.8 C8.1 19.6 8.8 18.7 8.8 17.4 V7.4 C8.8 6.2 7.8 5.4 6.4 5.4 Z"
+                fill={C.parchment}
+              />
+              {/* Left cloth shadow strip + soft underside fold under top curl */}
+              <rect x="6.4" y="6.8" width="2.2" height="10.2" rx="1.0" fill={C.parchmentMid} />
+              <rect x="7.0" y="7.2" width="10.6" height="1.5" rx="0.75" fill={C.parchmentLo} fillOpacity="0.55" />
+              {/* Subtle linen thread stripes */}
+              <rect x="9.6" y="10.4" width="6.2" height="1.4" rx="0.7" fill={C.parchmentMid} />
+              <rect x="9.6" y="13.2" width="5.2" height="1.4" rx="0.7" fill={C.parchmentMid} />
+              {/* Top forward roll (iconic FabricMC spiral cylinder end on right) */}
+              <rect x="5.4" y="3.4" width="14.0" height="4.4" rx="2.2" fill={C.parchment} />
+              <rect x="6.6" y="4.1" width="9.8" height="1.35" rx="0.68" fill={C.creamHi} fillOpacity="0.75" />
+              <circle cx="17.2" cy="5.6" r="2.2" fill={C.parchmentLo} />
+              <circle cx="17.2" cy="5.6" r="1.2" fill={C.woodLo} />
             </g>
           );
         case 'loader-forge':
           return (
             <>
-              <path d="M5.6 18.8 C5.6 17.5 6.8 16.4 8.2 16.2 L9.0 14.8 H15.2 L16.0 16.2 C17.4 16.4 18.6 17.5 18.6 18.8 V19.6 H14.5 A2.4 2.4 0 0 0 9.7 19.6 H5.6 Z" fill={C.slateLo} />
-              <path d="M2.4 7.4 C3.4 6.2 5.4 5.8 7.6 5.8 H20.4 C21.0 5.8 21.4 6.2 21.4 6.8 V8.8 C21.4 9.4 21.0 9.8 20.4 9.8 H16.4 C15.6 10.6 15.2 12.2 15.2 14.8 H9.0 C9.0 12.4 8.2 10.6 6.4 9.6 C4.4 9.2 3.0 8.5 2.4 7.4 Z" fill={C.slate} />
-              <rect x="8.2" y="6.6" width="11.6" height="1.5" rx="0.75" fill={C.slateHi} />
+              {/* Bottom bevel pedestal shadow */}
+              <path
+                d="M4.8 19.2 C4.8 17.8 5.8 16.8 7.2 16.6 H16.8 C18.2 16.8 19.2 17.8 19.2 19.2 V20.4 H14.8 C14.5 18.8 13.4 17.8 12.0 17.8 C10.6 17.8 9.5 18.8 9.2 20.4 H4.8 Z"
+                fill={C.panelLo}
+              />
+              {/* Main pinched waist + flared arched base */}
+              <path
+                d="M5.0 18.4 C5.0 17.1 6.0 16.1 7.6 15.8 L9.1 14.4 C9.3 12.6 9.0 11.4 8.2 10.6 H16.0 C15.2 11.4 14.9 12.6 15.1 14.4 L16.6 15.8 C18.2 16.1 19.2 17.1 19.2 18.4 V19.5 H14.6 C14.3 18.0 13.3 17.1 12.0 17.1 C10.7 17.1 9.7 18.0 9.4 19.5 H5.0 Z"
+                fill={C.slateLo}
+              />
+              {/* Pedestal step bevel */}
+              <rect x="7.4" y="15.0" width="9.2" height="1.2" rx="0.6" fill={C.slate} fillOpacity="0.55" />
+              {/* Heavy upper anvil head: long tapered left horn + flat face + cantilevered right heel */}
+              <path
+                d="M1.9 7.2 C3.4 6.2 5.4 6.1 7.2 6.1 L7.6 5.2 H21.0 C21.6 5.2 22.0 5.6 22.0 6.2 V8.6 C22.0 9.2 21.5 9.7 20.8 9.8 L17.4 10.2 C16.6 10.4 16.0 11.0 15.8 11.6 H8.4 C8.0 10.4 6.8 9.6 5.0 9.3 C3.2 9.0 2.0 8.2 1.9 7.2 Z"
+                fill={C.slate}
+              />
+              {/* Forged steel top hammering surface bevel + glint */}
+              <path
+                d="M7.6 5.2 H21.0 C21.6 5.2 22.0 5.6 22.0 6.2 V6.9 H7.2 Z"
+                fill={C.slateHi}
+              />
+              <rect x="8.6" y="5.7" width="6.2" height="1.0" rx="0.5" fill={C.creamHi} fillOpacity="0.6" />
             </>
           );
         case 'loader-neoforge':
           return (
             <>
-              <polygon points="4.8,3.4 9.6,8.2 4.0,12.4" fill={C.orange} />
-              <polygon points="6.0,5.6 8.4,8.0 5.6,10.2" fill={C.orangeLo} />
-              <polygon points="19.2,3.4 14.4,8.2 20.0,12.4" fill={C.orange} />
-              <polygon points="18.0,5.6 15.6,8.0 18.4,10.2" fill={C.orangeLo} />
-              <polygon points="4.0,12.4 9.6,8.2 14.4,8.2 20.0,12.4 12,20.6" fill={C.orange} />
-              <polygon points="4.0,12.4 8.9,12.4 12,20.6" fill={C.cream} />
-              <polygon points="20.0,12.4 15.1,12.4 12,20.6" fill={C.creamLo} />
-              <polygon points="12,17.0 13.7,18.7 12,20.6 10.3,18.7" fill={C.ink} />
-              <path d="M8.6 12.1 L10.2 13.1 M15.4 12.1 L13.8 13.1" stroke={C.ink} strokeWidth="1.6" strokeLinecap="round" />
+              {/* Tall pointed fox ears (orange base + iconic dark tips + warm inner ear) */}
+              <path d="M4.0 3.0 L10.2 7.2 L4.4 12.2 Z" fill={C.orange} stroke={C.orange} strokeWidth="0.9" strokeLinejoin="round" />
+              <path d="M20.0 3.0 L13.8 7.2 L19.6 12.2 Z" fill={C.orangeLo} stroke={C.orangeLo} strokeWidth="0.9" strokeLinejoin="round" />
+              {/* Dark outer ear tips */}
+              <polygon points="4.0,3.0 7.1,5.1 4.2,7.3" fill={C.ink} />
+              <polygon points="20.0,3.0 16.9,5.1 19.8,7.3" fill={C.ink} />
+              {/* Inner ear triangles */}
+              <polygon points="5.4,6.4 8.6,8.0 5.6,10.4" fill={C.cream} />
+              <polygon points="18.6,6.4 15.4,8.0 18.4,10.4" fill={C.creamLo} />
+              {/* Main sculpted orange fox head with cheek tufts */}
+              <path
+                d="M12 6.6 C15.2 6.6 17.8 7.8 19.4 9.8 L21.2 12.6 L18.8 14.0 L19.4 15.4 L12 21.0 L4.6 15.4 L5.2 14.0 L2.8 12.6 L4.6 9.8 C6.2 7.8 8.8 6.6 12 6.6 Z"
+                fill={C.orange}
+              />
+              {/* Right-side subtle Duolingo flat bevel */}
+              <path
+                d="M12 6.6 C15.2 6.6 17.8 7.8 19.4 9.8 L21.2 12.6 L18.8 14.0 L19.4 15.4 L12 21.0 Z"
+                fill={C.orangeLo}
+                fillOpacity="0.42"
+              />
+              {/* Forehead crown glint */}
+              <path d="M9.6 8.2 Q12 7.3 14.4 8.2" stroke={C.orangeHi} strokeWidth="1.35" strokeLinecap="round" fill="none" />
+              {/* Iconic white/cream fox cheeks framing the orange snout bridge */}
+              <path d="M3.1 12.7 L7.8 13.8 C9.2 14.2 10.2 15.6 10.6 17.6 L12 21.0 L4.6 15.4 L5.2 14.0 Z" fill={C.cream} />
+              <path d="M20.9 12.7 L16.2 13.8 C14.8 14.2 13.8 15.6 13.4 17.6 L12 21.0 L19.4 15.4 L18.8 14.0 Z" fill={C.creamLo} />
+              {/* Expressive sleek fox eyes */}
+              <path d="M7.8 11.8 L10.0 12.8" stroke={C.ink} strokeWidth="1.75" strokeLinecap="round" />
+              <path d="M16.2 11.8 L14.0 12.8" stroke={C.ink} strokeWidth="1.75" strokeLinecap="round" />
+              {/* Dark fox nose */}
+              <path d="M10.4 18.2 C10.4 17.6 13.6 17.6 13.6 18.2 C13.6 19.3 12.6 20.6 12 20.9 C11.4 20.6 10.4 19.3 10.4 18.2 Z" fill={C.ink} />
             </>
           );
         case 'loader-quilt':
           return (
             <>
-              <rect x="3.6" y="3.6" width="7.6" height="7.6" rx="2.2" fill={C.violet} />
-              <rect x="12.8" y="3.6" width="7.6" height="7.6" rx="2.2" fill={C.violetLo} />
-              <rect x="3.6" y="12.8" width="7.6" height="7.6" rx="2.2" fill={C.violetLo} />
-              <rect x="12.8" y="12.8" width="7.6" height="7.6" rx="2.2" fill={C.violet} />
-              <polygon points="12,8.8 15.2,12 12,15.2 8.8,12" fill={C.gold} />
+              {/* Subtle Duolingo lower-bevel backing for each interlocking quilt strip */}
+              <rect x="3.0" y="3.7" width="11.6" height="5.2" rx="2.0" fill={C.violetLo} />
+              <rect x="15.8" y="3.7" width="5.2" height="11.6" rx="2.0" fill={C.pinkLo} />
+              <rect x="9.4" y="16.4" width="11.6" height="5.0" rx="2.0" fill={C.panelLo} fillOpacity="0.45" />
+              <rect x="3.0" y="10.0" width="5.2" height="11.4" rx="2.0" fill={C.panelLo} fillOpacity="0.45" />
+              {/* 4 interlocking pinwheel patchwork strips (exact 90° rotational symmetry) */}
+              {/* Top horizontal strip */}
+              <rect x="3.0" y="3.0" width="11.6" height="5.2" rx="2.0" fill={C.violet} />
+              <rect x="4.4" y="3.8" width="6.4" height="1.15" rx="0.58" fill={C.violetHi} fillOpacity="0.8" />
+              {/* Right vertical strip */}
+              <rect x="15.8" y="3.0" width="5.2" height="11.6" rx="2.0" fill={C.pink} />
+              <rect x="16.8" y="4.4" width="1.15" height="6.0" rx="0.58" fill={C.pinkHi} fillOpacity="0.8" />
+              {/* Bottom horizontal strip */}
+              <rect x="9.4" y="15.8" width="11.6" height="5.2" rx="2.0" fill={C.violetLo} />
+              <rect x="12.6" y="16.6" width="6.4" height="1.15" rx="0.58" fill={C.violet} fillOpacity="0.7" />
+              {/* Left vertical strip */}
+              <rect x="3.0" y="9.4" width="5.2" height="11.6" rx="2.0" fill={C.pinkLo} />
+              <rect x="4.0" y="11.0" width="1.15" height="6.0" rx="0.58" fill={C.pink} fillOpacity="0.7" />
+              {/* Center nested quilt square */}
+              <rect x="9.4" y="9.4" width="5.2" height="5.2" rx="1.6" fill={C.violetHi} />
+              <rect x="10.9" y="10.9" width="2.2" height="2.2" rx="0.65" fill={C.white} fillOpacity="0.9" />
             </>
           );
         case 'season-spring':

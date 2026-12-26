@@ -47,6 +47,8 @@ import type {
   SavedSkinOutfit,
   GlobalServerItem,
   GlobalServerSearchResponse,
+  SystemMediaAction,
+  SystemMediaSession,
 } from '../types';
 
 const MOCK_STORAGE_KEY = 'aethercraft_mock_state_v1';
@@ -2883,6 +2885,26 @@ export async function searchGlobalServers(params?: {
   };
 }
 
+export async function getSystemMediaSession(): Promise<SystemMediaSession | null> {
+  if (!isTauriRuntime()) return null;
+  try {
+    return await invoke<SystemMediaSession | null>('get_system_media_session');
+  } catch {
+    return null;
+  }
+}
+
+export async function controlSystemMedia(
+  action: SystemMediaAction,
+): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  try {
+    return await invoke<boolean>('control_system_media', { action });
+  } catch {
+    return false;
+  }
+}
+
 export const tauriClient = {
   isTauriRuntime,
   getSettings,
@@ -2985,4 +3007,6 @@ export const tauriClient = {
   saveSkinOutfit,
   deleteSkinOutfit,
   searchGlobalServers,
+  getSystemMediaSession,
+  controlSystemMedia,
 };

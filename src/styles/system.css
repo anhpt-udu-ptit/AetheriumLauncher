@@ -8,7 +8,7 @@
   color-scheme: dark;
   --ui-bg-canvas: #090A0E;
   --ui-bg-rail: rgba(11, 12, 17, 0.84);
-  --ui-bg-surface: rgba(17, 19, 26, 0.78);
+  --ui-bg-surface: rgba(17, 19, 26, 0.88);
   --ui-bg-elevated: rgba(24, 27, 36, 0.82);
   --ui-bg-popover: #131620;
   --ui-bg-hover: #212533;
@@ -78,7 +78,7 @@
   color-scheme: light;
   --ui-bg-canvas: #E2E8F0;
   --ui-bg-rail: rgba(213, 222, 234, 0.88);
-  --ui-bg-surface: rgba(255, 255, 255, 0.88);
+  --ui-bg-surface: rgba(255, 255, 255, 0.92);
   --ui-bg-elevated: rgba(235, 240, 247, 0.94);
   --ui-bg-popover: #FFFFFF;
   --ui-bg-hover: #D4DFEE;

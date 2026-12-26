@@ -375,19 +375,27 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         {/* CENTERPIECE EMERALD SPLIT LAUNCH BUTTON */}
         <div className="relative z-20 flex flex-col items-center">
           {selectedInstance ? (
-            <div ref={switcherRef} className="relative flex items-stretch shadow-2xl rounded-xl">
+            <div
+              ref={switcherRef}
+              className={`relative flex items-stretch rounded-2xl transition-shadow ${
+                runningPid
+                  ? 'shadow-[0_14px_38px_rgba(239,68,68,0.34)]'
+                  : 'shadow-[0_14px_38px_rgba(16,185,129,0.34)]'
+              }`}
+            >
               {runningPid ? (
                 <button
                   type="button"
                   onClick={() => stopRunningInstance()}
-                  className="ui-btn ui-btn-danger h-[64px] sm:h-[74px] min-w-[230px] sm:min-w-[310px] flex-col justify-center gap-0.5 rounded-l-xl rounded-r-none px-6 sm:px-8"
+                  className="ui-btn ui-btn-danger h-[66px] sm:h-[76px] min-w-[240px] sm:min-w-[320px] flex-col justify-center gap-0.5 rounded-l-2xl rounded-r-none px-6 sm:px-8"
                 >
                   <span className="flex items-center gap-2 font-display text-lg sm:text-xl font-extrabold tracking-wide">
                     <AetheriumIcon name="stop" tone="cta" className="h-4 w-4" />
                     {vi ? 'DỪNG GAME' : 'STOP GAME'}
                   </span>
-                  <span className="text-xs font-medium text-white/85 truncate max-w-[220px] sm:max-w-[260px]">
-                    {selectedInstance.name}
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-white/90 truncate max-w-[230px] sm:max-w-[270px]">
+                    <AetheriumIcon name={getLoaderIconName(selectedInstance.loader)} className="h-3.5 w-3.5" />
+                    <span className="truncate">{selectedInstance.name}</span>
                   </span>
                 </button>
               ) : (
@@ -401,7 +409,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     }
                     launchInstance(selectedInstance.id);
                   }}
-                  className="ui-btn ui-btn-play h-[64px] sm:h-[74px] min-w-[230px] sm:min-w-[310px] flex-col justify-center gap-0.5 rounded-l-xl rounded-r-none px-6 sm:px-8"
+                  className="ui-btn ui-btn-play h-[66px] sm:h-[76px] min-w-[240px] sm:min-w-[320px] flex-col justify-center gap-0.5 rounded-l-2xl rounded-r-none px-6 sm:px-8"
                 >
                   <span className="flex items-center gap-2.5 font-display text-lg sm:text-xl font-extrabold tracking-wide">
                     <AetheriumIcon name="play" tone="cta" className="h-5 w-5" />
@@ -413,8 +421,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         ? 'KHỞI CHẠY'
                         : 'LAUNCH'}
                   </span>
-                  <span className="text-xs font-medium text-white/90 truncate max-w-[220px] sm:max-w-[260px]">
-                    {selectedInstance.name} • {selectedInstance.mc_version} {selectedInstance.loader}
+                  <span className="flex items-center gap-1.5 text-xs font-medium text-white/90 truncate max-w-[230px] sm:max-w-[270px]">
+                    <AetheriumIcon name={getLoaderIconName(selectedInstance.loader)} className="h-3.5 w-3.5" />
+                    <span className="truncate">
+                      {selectedInstance.name} • {selectedInstance.mc_version} {selectedInstance.loader}
+                    </span>
                   </span>
                 </button>
               )}
@@ -423,7 +434,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 type="button"
                 aria-label="Switch instance"
                 onClick={() => setSwitcherOpen((v) => !v)}
-                className={`flex h-[64px] sm:h-[74px] w-11 sm:w-12 items-center justify-center rounded-r-xl border-l border-white/20 text-white ${
+                className={`flex h-[66px] sm:h-[76px] w-11 sm:w-12 items-center justify-center rounded-r-2xl border-l border-white/20 text-white ${
                   runningPid ? 'ui-btn-danger rounded-l-none' : 'ui-btn-play rounded-l-none'
                 }`}
               >
@@ -603,7 +614,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   className="group flex items-center justify-between gap-2.5 rounded-xl p-3 transition-all hover:bg-[var(--ui-bg-hover)]"
                   style={{
                     background: 'var(--ui-bg-surface)',
-                    border: `1px solid ${isSel ? 'var(--ui-success)' : 'var(--ui-border-color)'}`,
+                    border: `1px solid ${isSel ? 'var(--ui-border-strong)' : 'var(--ui-border-color)'}`,
                   }}
                 >
                   <button
@@ -646,13 +657,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                       launchInstance(inst.id);
                     }}
                     aria-label={`Play ${inst.name}`}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all hover:brightness-110 disabled:opacity-35"
-                    style={{
-                      background: 'var(--ui-install-bg)',
-                      color: 'var(--ui-install-text)',
-                    }}
+                    className="ui-btn ui-btn-play flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-all hover:-translate-y-0.5 hover:shadow-[0_6px_18px_rgba(16,185,129,0.48)] active:scale-95 disabled:opacity-35"
                   >
-                    <AetheriumIcon name="play" className="h-3.5 w-3.5" />
+                    <AetheriumIcon name="play" tone="cta" className="h-4 w-4" />
                   </button>
                 </div>
               );

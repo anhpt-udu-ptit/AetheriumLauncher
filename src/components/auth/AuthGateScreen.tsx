@@ -131,7 +131,7 @@ export const AuthGateScreen: React.FC = () => {
 
   return (
     <div
-      className="relative flex h-screen w-screen overflow-hidden select-none"
+      className="relative z-10 flex h-screen w-screen overflow-hidden select-none"
       style={{ background: '#0B0D12', color: '#F3F5F8' }}
     >
       {/* LEFT OFFICIAL MINECRAFT KEY ART BANNER (bundled offline) */}
