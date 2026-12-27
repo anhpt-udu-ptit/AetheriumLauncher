@@ -132,32 +132,77 @@ public final class CosmeticTextureRegistry {
         mc.getTextureManager().register(WHITE_ID, tex);
     }
 
+    public static void invalidateCustomCape(String itemId) {
+        if (itemId == null) return;
+        Identifier old;
+        synchronized (CAPE_CACHE) {
+            old = CAPE_CACHE.remove(itemId);
+        }
+        if (old == null) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc != null) {
+            mc.execute(() -> {
+                try {
+                    if (mc.getTextureManager() != null) {
+                        mc.getTextureManager().release(old);
+                    }
+                } catch (Throwable ignored) {}
+            });
+        }
+    }
+
+    private static NativeImage normalizeCapeAspect(NativeImage raw) {
+        int w = raw.getWidth(), h = raw.getHeight();
+        if (w == h * 2) return raw;
+        int cw = w <= 64 ? 64 : (w <= 128 ? 128 : 256);
+        int ch = cw / 2;
+        NativeImage padded = new NativeImage(NativeImage.Format.RGBA, cw, ch, true);
+        for (int y = 0; y < Math.min(h, ch); y++) {
+            for (int x = 0; x < Math.min(w, cw); x++) {
+                padded.setPixel(x, y, raw.getPixel(x, y));
+            }
+        }
+        raw.close();
+        return padded;
+    }
+
     public static Identifier getCapeTexture(CosmeticItem item) {
         if (item == null) return null;
         if (item.customFilePath() != null && item.customFilePath().startsWith("public:")) {
             String key = item.customFilePath().substring("public:".length());
-            return CAPE_CACHE.get(key);
+            synchronized (CAPE_CACHE) {
+                return CAPE_CACHE.get(key);
+            }
         }
-        Identifier cached = CAPE_CACHE.get(item.id());
+        Identifier cached;
+        synchronized (CAPE_CACHE) {
+            cached = CAPE_CACHE.get(item.id());
+        }
         if (cached != null) return cached;
 
         Minecraft mc = Minecraft.getInstance();
         if (mc == null || mc.getTextureManager() == null) return null;
 
         NativeImage img = null;
+        boolean customReadFailed = false;
         if (item.isCustomCape()) {
             try {
                 Path p = Path.of(item.customFilePath());
                 if (Files.isRegularFile(p)) {
                     try (InputStream in = Files.newInputStream(p)) {
-                        img = NativeImage.read(in);
+                        img = normalizeCapeAspect(NativeImage.read(in));
                     }
+                } else {
+                    customReadFailed = true;
                 }
             } catch (Throwable ignored) {
                 img = null;
+                customReadFailed = true;
             }
         }
         if (img == null) {
+            // Do not permanently cache procedural fallback when a custom PNG is still being written
+            if (customReadFailed) return null;
             img = bakeProceduralCape(item);
         }
         Identifier id = Identifier.fromNamespaceAndPath(
@@ -166,7 +211,9 @@ public final class CosmeticTextureRegistry {
         DynamicTexture tex = new DynamicTexture(() -> id.toString(), img);
         tex.upload();
         mc.getTextureManager().register(id, tex);
-        CAPE_CACHE.put(item.id(), id);
+        synchronized (CAPE_CACHE) {
+            CAPE_CACHE.put(item.id(), id);
+        }
         return id;
     }
 

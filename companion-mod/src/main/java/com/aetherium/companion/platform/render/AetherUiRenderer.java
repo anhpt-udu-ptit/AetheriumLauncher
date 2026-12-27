@@ -1,6 +1,7 @@
 package com.aetherium.companion.platform.render;
 
 import com.aetherium.companion.core.theme.AetherTheme;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
@@ -21,25 +22,82 @@ public final class AetherUiRenderer {
             g.fill(x, y, x + w, y + h, fillArgb);
         }
         if ((borderArgb >>> 24) > 0) {
-            g.fill(x, y, x + w, y + 1, borderArgb);
-            if (h > 1) {
-                g.fill(x, y + h - 1, x + w, y + h, borderArgb);
-            }
-            if (h > 2) {
-                g.fill(x, y + 1, x + 1, y + h - 1, borderArgb);
-                if (w > 1) {
-                    g.fill(x + w - 1, y + 1, x + w, y + h - 1, borderArgb);
+            Minecraft mc = Minecraft.getInstance();
+            int gs = (mc != null && mc.getWindow() != null) ? Math.max(1, mc.getWindow().getGuiScale()) : 1;
+            if (gs > 1) {
+                int sx = x * gs;
+                int sy = y * gs;
+                int sw = w * gs;
+                int sh = h * gs;
+                float inv = 1.0f / gs;
+                g.pose().pushMatrix();
+                g.pose().scale(inv, inv);
+                g.fill(sx, sy, sx + sw, sy + 1, borderArgb);
+                if (sh > 1) {
+                    g.fill(sx, sy + sh - 1, sx + sw, sy + sh, borderArgb);
+                }
+                if (sh > 2) {
+                    g.fill(sx, sy + 1, sx + 1, sy + sh - 1, borderArgb);
+                    if (sw > 1) {
+                        g.fill(sx + sw - 1, sy + 1, sx + sw, sy + sh - 1, borderArgb);
+                    }
+                }
+                g.pose().popMatrix();
+            } else {
+                g.fill(x, y, x + w, y + 1, borderArgb);
+                if (h > 1) {
+                    g.fill(x, y + h - 1, x + w, y + h, borderArgb);
+                }
+                if (h > 2) {
+                    g.fill(x, y + 1, x + 1, y + h - 1, borderArgb);
+                    if (w > 1) {
+                        g.fill(x + w - 1, y + 1, x + w, y + h - 1, borderArgb);
+                    }
                 }
             }
         }
     }
 
+    public static boolean isScaled(float s) {
+        return Math.abs(s - 1.0f) >= 0.005f;
+    }
+
+    public static int scaledWidth(int screenW, float s) {
+        return isScaled(s) ? Math.max(320, Math.round(screenW / s)) : screenW;
+    }
+
+    public static int scaledHeight(int screenH, float s) {
+        return isScaled(s) ? Math.max(200, Math.round(screenH / s)) : screenH;
+    }
+
+    public static void beginUiScale(GuiGraphicsExtractor g, int screenW, int screenH, float s) {
+        if (!isScaled(s)) return;
+        g.pose().pushMatrix();
+        g.pose().scale(s, s);
+    }
+
+    public static void endUiScale(GuiGraphicsExtractor g, float s) {
+        if (!isScaled(s)) return;
+        g.pose().popMatrix();
+    }
+
+    public static double unscaleX(double mx, int screenW, float s) {
+        return isScaled(s) ? mx / s : mx;
+    }
+
+    public static double unscaleY(double my, int screenH, float s) {
+        return isScaled(s) ? my / s : my;
+    }
+
+    public static void enableScaledScissor(GuiGraphicsExtractor g, int screenW, int screenH, float s,
+                                           int x1, int y1, int x2, int y2) {
+        // MC 26.3 GuiGraphicsExtractor.enableScissor already transforms by g.pose(); avoid double-scaling.
+        g.enableScissor(x1, y1, x2, y2);
+    }
+
     public static void drawCard(GuiGraphicsExtractor g, AetherTheme theme, int x, int y, int w, int h, boolean elevated) {
         if (theme.hardShadow) {
             g.fill(x + 2, y + 2, x + w + 2, y + h + 2, 0x99000000);
-        } else {
-            // Subtle crisp outer dark frame for depth without blurry rounded glow
-            drawSharpBox(g, x - 1, y - 1, w + 2, h + 2, 0, 0x66000000);
         }
         int base = elevated ? theme.elevated : theme.surface;
         drawSharpBox(g, x, y, w, h, base, theme.borderStrong);

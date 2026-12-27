@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   ChevronDown,
@@ -43,26 +44,39 @@ const TAB_LABELS: Record<NavTabId, { vi: string; en: string }> = {
 
 export const PlayerHeadAvatar: React.FC<{
   username?: string | null;
+  skinUrl?: string | null;
   size?: number;
   className?: string;
-}> = React.memo(({ username, size = 22, className = '' }) => {
+}> = React.memo(({ username, skinUrl, size = 22, className = '' }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
   useEffect(() => {
     setImgFailed(false);
-  }, [username]);
+  }, [skinUrl, username]);
 
-  if (username && !imgFailed) {
+  // Privacy: never auto-fetch avatars from third-party mc-heads.net; render local/cached Mojang skin head when provided.
+  if (skinUrl && !imgFailed) {
     return (
-      <img
-        src={`https://mc-heads.net/avatar/${encodeURIComponent(username)}/${size * 2}`}
-        alt={username}
-        width={size}
-        height={size}
-        onError={() => setImgFailed(true)}
-        className={`rounded-[5px] object-cover shrink-0 ${className}`}
-        style={{ width: size, height: size, imageRendering: 'pixelated' }}
-      />
+      <span
+        role="img"
+        aria-label={username ?? 'Player avatar'}
+        className={`inline-block rounded-[5px] shrink-0 overflow-hidden ${className}`}
+        style={{
+          width: size,
+          height: size,
+          backgroundImage: `url("${skinUrl}")`,
+          backgroundSize: `${size * 8}px ${size * 8}px`,
+          backgroundPosition: `-${size}px -${size}px`,
+          imageRendering: 'pixelated',
+        }}
+      >
+        <img
+          src={skinUrl}
+          alt=""
+          className="hidden"
+          onError={() => setImgFailed(true)}
+        />
+      </span>
     );
   }
 
@@ -231,8 +245,11 @@ export const WindowTitlebar: React.FC = () => {
     <header
       data-tauri-drag-region
       onMouseDown={handleDragMouseDown}
-      onDoubleClick={handleToggleMaximize}
-      className="relative z-30 flex h-[46px] shrink-0 items-center justify-between gap-2 px-3 select-none"
+      onDoubleClick={(e) => {
+        if ((e.target as HTMLElement | null)?.closest?.('[data-no-drag]')) return;
+        handleToggleMaximize();
+      }}
+      className="relative z-30 flex h-[46px] w-full max-w-full shrink-0 items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-3 overflow-x-clip select-none"
       style={{
         background: 'var(--ui-bg-rail)',
         borderBottom: '1px solid var(--ui-border-color)',
@@ -296,7 +313,7 @@ export const WindowTitlebar: React.FC = () => {
       {/* Center: System Media Controls (Spotify / Browser / Music) */}
       <div
         data-tauri-drag-region
-        className="hidden md:flex flex-1 min-w-0 items-center justify-center px-2"
+        className="hidden lg:flex flex-1 min-w-0 items-center justify-center px-2"
       >
         <TitlebarMediaWidget />
       </div>
@@ -316,7 +333,7 @@ export const WindowTitlebar: React.FC = () => {
         </button>
 
         {/* 4-Season Ambient Effect Quick Switcher */}
-        <div ref={seasonMenuRef} className="relative">
+        <div ref={seasonMenuRef} className="relative hidden sm:block">
           <button
             type="button"
             onClick={() => setSeasonMenuOpen((v) => !v)}
@@ -444,7 +461,7 @@ export const WindowTitlebar: React.FC = () => {
           onClick={() => setLanguage(language === 'vi' ? 'en' : 'vi')}
           title={language === 'vi' ? 'Đổi ngôn ngữ' : 'Switch language'}
           aria-label="Toggle language"
-          className="inline-flex h-8 items-center justify-center rounded-lg px-2 text-[11px] font-semibold transition-colors hover:bg-[var(--ui-bg-hover)]"
+          className="hidden sm:inline-flex h-8 items-center justify-center rounded-lg px-2 text-[11px] font-semibold transition-colors hover:bg-[var(--ui-bg-hover)]"
           style={{ color: 'var(--ui-text-secondary)' }}
         >
           {language === 'vi' ? 'VI' : 'EN'}
@@ -467,7 +484,11 @@ export const WindowTitlebar: React.FC = () => {
               color: 'var(--ui-text-primary)',
             }}
           >
-            <PlayerHeadAvatar username={activeAccount?.username} size={20} />
+            <PlayerHeadAvatar
+              username={activeAccount?.username}
+              skinUrl={activeAccount?.skin_url}
+              size={20}
+            />
             <span className="hidden sm:inline max-w-[116px] truncate">
               {activeAccount
                 ? activeAccount.username
@@ -509,7 +530,11 @@ export const WindowTitlebar: React.FC = () => {
                 className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 mb-1 text-left transition-colors hover:bg-[var(--ui-bg-hover)]"
                 style={{ background: 'var(--ui-bg-elevated)' }}
               >
-                <PlayerHeadAvatar username={activeAccount?.username} size={32} />
+                <PlayerHeadAvatar
+                  username={activeAccount?.username}
+                  skinUrl={activeAccount?.skin_url}
+                  size={32}
+                />
                 <div className="min-w-0 flex-1">
                   <div
                     className="text-xs font-bold truncate"
@@ -597,7 +622,11 @@ export const WindowTitlebar: React.FC = () => {
                               className="flex flex-1 items-center gap-2 min-w-0 text-left text-xs font-semibold"
                               style={{ color: 'var(--ui-text-primary)' }}
                             >
-                              <PlayerHeadAvatar username={acc.username} size={22} />
+                              <PlayerHeadAvatar
+                                username={acc.username}
+                                skinUrl={acc.skin_url}
+                                size={22}
+                              />
                               <span className="truncate">{acc.username}</span>
                             </button>
 
@@ -817,83 +846,88 @@ export const WindowTitlebar: React.FC = () => {
         </div>
       </div>
 
-      <CommandPaletteModal
-        open={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
-      />
+      {createPortal(
+        <>
+          <CommandPaletteModal
+            open={paletteOpen}
+            onClose={() => setPaletteOpen(false)}
+          />
 
-      {deviceModalData && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm"
-          role="dialog"
-          aria-modal="true"
-          data-no-drag
-        >
-          <div
-            className="w-full max-w-[380px] rounded-2xl p-5 flex flex-col gap-3"
-            style={{
-              background: 'var(--ui-bg-surface)',
-              border: '1px solid var(--ui-border-strong)',
-              boxShadow: 'var(--ui-shadow-popover)',
-            }}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-bold" style={{ color: 'var(--ui-text-primary)' }}>
-                {language === 'vi' ? 'Thêm tài khoản Microsoft' : 'Add Microsoft Account'}
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  setDeviceModalData(null);
-                  setDeviceError(null);
-                }}
-                className="opacity-70 hover:opacity-100"
-                aria-label="Close"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <div className="flex items-center gap-2">
+          {deviceModalData && (
+            <div
+              className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm"
+              role="dialog"
+              aria-modal="true"
+              data-no-drag
+            >
               <div
-                className="flex-1 rounded-lg px-3 py-2 text-center font-mono-tech text-lg font-extrabold tracking-[0.2em] select-text"
-                style={{ background: 'var(--ui-bg-elevated)', color: 'var(--ui-accent)' }}
-              >
-                {deviceModalData.user_code}
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(deviceModalData.user_code).catch(() => {});
-                  setDeviceCopied(true);
-                  setTimeout(() => setDeviceCopied(false), 1600);
+                className="w-full max-w-[380px] rounded-2xl p-5 flex flex-col gap-3"
+                style={{
+                  background: 'var(--ui-bg-surface)',
+                  border: '1px solid var(--ui-border-strong)',
+                  boxShadow: 'var(--ui-shadow-popover)',
                 }}
-                className="h-11 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1"
-                style={{ background: 'var(--ui-bg-elevated)', color: 'var(--ui-text-primary)' }}
               >
-                {deviceCopied ? <Check className="h-3.5 w-3.5" /> : <AetheriumIcon name="copy" className="h-3.5 w-3.5" />}
-                <span>{deviceCopied ? 'OK' : language === 'vi' ? 'Chép' : 'Copy'}</span>
-              </button>
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-bold" style={{ color: 'var(--ui-text-primary)' }}>
+                    {language === 'vi' ? 'Thêm tài khoản Microsoft' : 'Add Microsoft Account'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDeviceModalData(null);
+                      setDeviceError(null);
+                    }}
+                    className="opacity-70 hover:opacity-100"
+                    aria-label="Close"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div
+                    className="flex-1 rounded-lg px-3 py-2 text-center font-mono-tech text-lg font-extrabold tracking-[0.2em] select-text"
+                    style={{ background: 'var(--ui-bg-elevated)', color: 'var(--ui-accent)' }}
+                  >
+                    {deviceModalData.user_code}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(deviceModalData.user_code).catch(() => {});
+                      setDeviceCopied(true);
+                      setTimeout(() => setDeviceCopied(false), 1600);
+                    }}
+                    className="h-11 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1"
+                    style={{ background: 'var(--ui-bg-elevated)', color: 'var(--ui-text-primary)' }}
+                  >
+                    {deviceCopied ? <Check className="h-3.5 w-3.5" /> : <AetheriumIcon name="copy" className="h-3.5 w-3.5" />}
+                    <span>{deviceCopied ? 'OK' : language === 'vi' ? 'Chép' : 'Copy'}</span>
+                  </button>
+                </div>
+                {deviceError && (
+                  <div className="text-xs text-red-400">{deviceError}</div>
+                )}
+                <div className="flex items-center justify-between text-xs" style={{ color: 'var(--ui-text-secondary)' }}>
+                  <span className="inline-flex items-center gap-1.5">
+                    {devicePolling && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    <span>{language === 'vi' ? 'Đang chờ xác nhận...' : 'Waiting for confirmation...'}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => tauriClient.openExternalUrl(deviceModalData.verification_uri)}
+                    className="inline-flex items-center gap-1 font-semibold hover:underline"
+                    style={{ color: 'var(--ui-accent)' }}
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    <span>{language === 'vi' ? 'Mở lại' : 'Open'}</span>
+                  </button>
+                </div>
+              </div>
             </div>
-            {deviceError && (
-              <div className="text-xs text-red-400">{deviceError}</div>
-            )}
-            <div className="flex items-center justify-between text-xs" style={{ color: 'var(--ui-text-secondary)' }}>
-              <span className="inline-flex items-center gap-1.5">
-                {devicePolling && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                <span>{language === 'vi' ? 'Đang chờ xác nhận...' : 'Waiting for confirmation...'}</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => tauriClient.openExternalUrl(deviceModalData.verification_uri)}
-                className="inline-flex items-center gap-1 font-semibold hover:underline"
-                style={{ color: 'var(--ui-accent)' }}
-              >
-                <ExternalLink className="h-3 w-3" />
-                <span>{language === 'vi' ? 'Mở lại' : 'Open'}</span>
-              </button>
-            </div>
-          </div>
-        </div>
+          )}
+        </>,
+        document.body
       )}
     </header>
   );

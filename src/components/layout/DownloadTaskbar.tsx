@@ -14,11 +14,15 @@ export const DownloadTaskbar: React.FC = () => {
   const language = useLauncherStore((s) => s.language);
   const downloads = useLauncherStore((s) => s.downloads);
   const latestCrash = useLauncherStore((s) => s.latestCrash);
+  const runningPid = useLauncherStore((s) => s.runningPid);
   const setActiveTab = useLauncherStore((s) => s.setActiveTab);
 
   const activeTask =
     downloads.find(
-      (d) => d.status === 'downloading' || d.status === 'verifying',
+      (d) =>
+        d.status === 'downloading' ||
+        d.status === 'verifying' ||
+        d.status === 'error',
     ) ?? null;
 
   // Render nothing when idle — zero wasted screen space
@@ -46,7 +50,9 @@ export const DownloadTaskbar: React.FC = () => {
 
   return (
     <div
-      className="ui-popover-enter fixed bottom-4 right-4 z-40 flex items-center gap-3 rounded-xl px-4 py-2.5 text-xs shadow-2xl max-w-[440px]"
+      className={`ui-popover-enter fixed right-4 z-40 flex items-center gap-3 rounded-xl px-4 py-2.5 text-xs shadow-2xl max-w-[min(440px,calc(100vw-2rem))] ${
+        runningPid !== null ? 'bottom-16' : 'bottom-4'
+      }`}
       style={{
         background: 'var(--ui-bg-surface)',
         border: '1px solid var(--ui-border-strong)',

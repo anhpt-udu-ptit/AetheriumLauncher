@@ -17,10 +17,17 @@ fn dir_size_recursive(dir: &Path) -> u64 {
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            let Ok(ft) = entry.file_type() else { continue };
+            // Skip symlinks/junctions to prevent infinite recursion or escaping saves/.
+            if ft.is_symlink() {
+                continue;
+            }
+            if ft.is_dir() {
                 total = total.saturating_add(dir_size_recursive(&path));
-            } else if let Ok(meta) = entry.metadata() {
-                total = total.saturating_add(meta.len());
+            } else if ft.is_file() {
+                if let Ok(meta) = entry.metadata() {
+                    total = total.saturating_add(meta.len());
+                }
             }
         }
     }
@@ -105,10 +112,15 @@ fn zip_directory_recursive(
             format!("{}/{}", prefix, rel_str)
         };
 
-        if path.is_dir() {
+        let Ok(ft) = entry.file_type() else { continue };
+        // Never follow symlinks/junctions out of the world folder during backup.
+        if ft.is_symlink() {
+            continue;
+        }
+        if ft.is_dir() {
             writer.add_directory(format!("{}/", zip_entry_name), options)?;
             zip_directory_recursive(root, &path, prefix, writer, options)?;
-        } else if path.is_file() {
+        } else if ft.is_file() {
             writer.start_file(&zip_entry_name, options)?;
             let mut f = File::open(&path)?;
             io::copy(&mut f, writer)?;
@@ -121,9 +133,13 @@ fn zip_directory_recursive(
 pub fn backup_world(instance_dir: &Path, world_folder: &str) -> AppResult<String> {
     let trimmed = world_folder.trim();
     if trimmed.is_empty()
+        || trimmed == "."
+        || trimmed == ".."
         || trimmed.contains("..")
         || trimmed.contains('/')
         || trimmed.contains('\\')
+        || trimmed.contains(':')
+        || trimmed.chars().any(|c| c.is_control())
     {
         return Err(AppError::from("Invalid world folder name"));
     }
@@ -214,47 +230,85 @@ pub fn restore_world_backup(instance_dir: &Path, backup_zip_path: &Path) -> AppR
         fallback_folder
     };
 
-    let extract_root = if has_root_level_dat {
-        saves.join(&fallback_folder)
-    } else {
-        saves
-    };
-    std::fs::create_dir_all(&extract_root)?;
+    let staging_dir = instance_dir
+        .join("tmp")
+        .join(format!("world_restore_{}", uuid::Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&staging_dir)?;
 
     const MAX_WORLD_ENTRY_BYTES: u64 = 256 * 1024 * 1024;
     const MAX_WORLD_TOTAL_BYTES: u64 = 1024 * 1024 * 1024;
     let mut total_extracted: u64 = 0;
 
-    for i in 0..archive.len() {
-        let entry = archive.by_index(i)?;
-        let Some(enclosed) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
-            continue;
-        };
-        let dest_path = extract_root.join(&enclosed);
-        if entry.is_dir() {
-            std::fs::create_dir_all(&dest_path)?;
-        } else {
-            if let Some(parent) = dest_path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            let mut out = File::create(&dest_path)?;
-            let copied = io::copy(&mut entry.take(MAX_WORLD_ENTRY_BYTES + 1), &mut out)?;
-            if copied > MAX_WORLD_ENTRY_BYTES {
-                drop(out);
-                let _ = std::fs::remove_file(&dest_path);
-                return Err(AppError::from(format!(
-                    "World backup entry '{}' exceeds 256 MB safety limit",
-                    enclosed.display()
-                )));
-            }
-            total_extracted = total_extracted.saturating_add(copied);
-            if total_extracted > MAX_WORLD_TOTAL_BYTES {
-                return Err(AppError::from(
-                    "World backup archive exceeds 1 GB uncompressed safety limit",
-                ));
+    let extract_res: AppResult<()> = (|| {
+        for i in 0..archive.len() {
+            let entry = archive.by_index(i)?;
+            let Some(enclosed) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
+                continue;
+            };
+            let dest_path = staging_dir.join(&enclosed);
+            if entry.is_dir() {
+                std::fs::create_dir_all(&dest_path)?;
+            } else {
+                if let Some(parent) = dest_path.parent() {
+                    std::fs::create_dir_all(parent)?;
+                }
+                let mut out = File::create(&dest_path)?;
+                let copied = io::copy(&mut entry.take(MAX_WORLD_ENTRY_BYTES + 1), &mut out)?;
+                if copied > MAX_WORLD_ENTRY_BYTES {
+                    drop(out);
+                    let _ = std::fs::remove_file(&dest_path);
+                    return Err(AppError::from(format!(
+                        "World backup entry '{}' exceeds 256 MB safety limit",
+                        enclosed.display()
+                    )));
+                }
+                total_extracted = total_extracted.saturating_add(copied);
+                if total_extracted > MAX_WORLD_TOTAL_BYTES {
+                    return Err(AppError::from(
+                        "World backup archive exceeds 1 GB uncompressed safety limit",
+                    ));
+                }
             }
         }
+        Ok(())
+    })();
+
+    if let Err(e) = extract_res {
+        let _ = std::fs::remove_dir_all(&staging_dir);
+        return Err(e);
     }
+
+    let extract_root = if has_root_level_dat {
+        saves.join(&fallback_folder)
+    } else {
+        saves.clone()
+    };
+    std::fs::create_dir_all(&extract_root)?;
+
+    // Move staged top-level entries into saves/ (backup existing target folder until replace completes)
+    for item in std::fs::read_dir(&staging_dir)? {
+        let item = item?;
+        let src = item.path();
+        let target = extract_root.join(item.file_name());
+        if target.exists() {
+            let rollback = saves.join(format!(
+                ".rollback_{}_{}",
+                item.file_name().to_string_lossy(),
+                uuid::Uuid::new_v4().simple()
+            ));
+            if std::fs::rename(&target, &rollback).is_ok() {
+                if let Err(e) = std::fs::rename(&src, &target) {
+                    let _ = std::fs::rename(&rollback, &target);
+                    let _ = std::fs::remove_dir_all(&staging_dir);
+                    return Err(e.into());
+                }
+                let _ = std::fs::remove_dir_all(&rollback);
+                continue;
+            }
+        }
+        std::fs::rename(&src, &target)?;
+    }
+    let _ = std::fs::remove_dir_all(&staging_dir);
 
     Ok(())
 }
@@ -322,9 +376,14 @@ pub fn list_world_backups(
 pub fn restore_world_backup_by_name(instance_dir: &Path, backup_file_name: &str) -> AppResult<()> {
     let trimmed = backup_file_name.trim();
     if trimmed.is_empty()
+        || trimmed == "."
+        || trimmed == ".."
         || trimmed.contains("..")
         || trimmed.contains('/')
         || trimmed.contains('\\')
+        || trimmed.contains(':')
+        || trimmed.chars().any(|c| c.is_control())
+        || !trimmed.to_ascii_lowercase().ends_with(".zip")
     {
         return Err(AppError::from("Invalid backup file name"));
     }

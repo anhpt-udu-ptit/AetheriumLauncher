@@ -451,7 +451,11 @@ fn strip_html_tags(raw: &str) -> String {
 
 fn extract_table_stat(html: &str, section_marker: &str, stat_name: &str) -> Option<String> {
     let sec_start = html.find(section_marker)?;
-    let section = &html[sec_start..html.len().min(sec_start + 8000)];
+    let mut sec_end = html.len().min(sec_start + 8000);
+    while sec_end > sec_start && !html.is_char_boundary(sec_end) {
+        sec_end -= 1;
+    }
+    let section = &html[sec_start..sec_end];
     let needle = format!(">{}</td>", stat_name);
     let label_pos = section.find(&needle)?;
     let after = &section[label_pos + needle.len()..];
@@ -610,6 +614,15 @@ fn format_dashed_uuid(raw: &str) -> Option<String> {
     .to_lowercase())
 }
 
+fn is_safe_mc_username(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    !trimmed.is_empty()
+        && trimmed.len() <= 32
+        && trimmed
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 async fn resolve_player_identity(
     username: &str,
     uuid_opt: Option<&str>,
@@ -617,6 +630,9 @@ async fn resolve_player_identity(
     let clean_name = username.trim().to_string();
     if let Some(u) = uuid_opt.and_then(format_dashed_uuid) {
         return (clean_name, Some(u));
+    }
+    if !is_safe_mc_username(&clean_name) {
+        return (clean_name, None);
     }
 
     let url = format!("https://playerdb.co/api/player/minecraft/{}", clean_name);
@@ -653,7 +669,19 @@ async fn resolve_player_identity(
 }
 
 async fn fetch_wynncraft(username: &str) -> ServerStatCard {
-    let url = format!("https://api.wynncraft.com/v3/player/{}", username);
+    if !is_safe_mc_username(username) {
+        return ServerStatCard {
+            server_id: "wynncraft".to_string(),
+            server_name: "Wynncraft".to_string(),
+            status: "not_found".to_string(),
+            rank: None,
+            rank_color: None,
+            online: None,
+            metrics: Vec::new(),
+            note: None,
+        };
+    }
+    let url = format!("https://api.wynncraft.com/v3/player/{}", username.trim());
     let resp = shared_http_client()
         .get(&url)
         .header("User-Agent", "AetheriumLauncher/0.9.2")

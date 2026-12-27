@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useLauncherStore } from '../../store/useLauncherStore';
 import type { SeasonalEffectIntensity, SeasonalEffectMode } from '../../types';
 
@@ -238,6 +238,20 @@ export const SeasonalAmbientCanvas: React.FC = React.memo(() => {
     };
   }, [resolvedSeason]);
 
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return false;
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
+    setPrefersReducedMotion(mq.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
+
   useEffect(() => {
     if (resolvedSeason === 'off' || isHibernating) return;
     const canvas = canvasRef.current;
@@ -282,7 +296,10 @@ export const SeasonalAmbientCanvas: React.FC = React.memo(() => {
     };
     resize();
 
-    const count = PARTICLE_COUNTS[intensity];
+    const count = Math.max(
+      8,
+      Math.round(PARTICLE_COUNTS[intensity] * (prefersReducedMotion ? 0.5 : 1)),
+    );
     const pool: Particle[] = Array.from({ length: count }, () => {
       const p: Particle = {
         x: 0,
@@ -315,7 +332,8 @@ export const SeasonalAmbientCanvas: React.FC = React.memo(() => {
         rafId = 0;
         return;
       }
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+      const dt = prefersReducedMotion ? rawDt * 0.5 : rawDt;
       lastTime = now;
       elapsed += dt;
 
@@ -415,7 +433,7 @@ export const SeasonalAmbientCanvas: React.FC = React.memo(() => {
       window.removeEventListener('resize', resize);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [resolvedSeason, intensity, isLight, isHibernating]);
+  }, [resolvedSeason, intensity, isLight, isHibernating, prefersReducedMotion]);
 
   if (resolvedSeason === 'off' || isHibernating) {
     return null;
@@ -425,7 +443,7 @@ export const SeasonalAmbientCanvas: React.FC = React.memo(() => {
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-[1]"
+      className="pointer-events-none fixed inset-0 z-[25]"
     />
   );
 });

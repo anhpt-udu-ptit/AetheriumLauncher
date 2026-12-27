@@ -1,0 +1,482 @@
+[
+  {
+    "id": "angel_wings",
+    "nameEn": "Angel Wings",
+    "nameVi": "Cánh Thiên Thần (3D)",
+    "category": "BODYWEAR",
+    "attachment": "body_wings",
+    "primaryColor": "0xFFE6E6E6",
+    "secondaryColor": "0xFF4C4C4C",
+    "animated": true
+  },
+  {
+    "id": "astronaut_wings",
+    "nameEn": "Astronaut Wings",
+    "nameVi": "Cánh Phi Hành Gia",
+    "category": "BODYWEAR",
+    "attachment": "body_wings",
+    "primaryColor": "0xFF8385AD",
+    "secondaryColor": "0xFF2B2C39",
+    "animated": true
+  },
+  {
+    "id": "bluefire_wings",
+    "nameEn": "Bluefire Wings",
+    "nameVi": "Cánh Lửa Xanh",
+    "category": "BODYWEAR",
+    "attachment": "body_wings",
+    "primaryColor": "0xFF55A5AF",
+    "secondaryColor": "0xFF1C373A",
+    "animated": true
+  },
+  {
+    "id": "brown_wings",
+    "nameEn": "Hawk Wings",
+    "nameVi": "Cánh Chim Ưng",
+    "category": "BODYWEAR",
+    "attachment": "body_wings",
+    "primaryColor": "0xFF803E1B",
+    "secondaryColor": "0xFF2A1409",
+    "animated": true
+  },
+  {
+    "id": "butterfly_wings",
+    "nameEn": "Butterfly Wings",
+    "nameVi": "Cánh Bướm (3D)",
+    "category": "BODYWEAR",
+    "attachment": "body_wings",
+    "primaryColor": "0xFF90254A",
+    "secondaryColor": "0xFF300C18",
+    "animated": true
+  },
+  {
+    "id": "demon_wings",
+    "nameEn": "Demon Wings",
+    "nameVi": "Cánh Ác Quỷ",
+    "category": "BODYWEAR",
+    "attachment": "body_wings",
+    "primaryColor": "0xFF8C1212",
+    "secondaryColor": "0xFF2E0606",
+    "animated": true
+  },
+  {
+    "id": "dragon_wings",
+    "nameEn": "Dragon Wings",
+    "nameVi": "Cánh Rồng (3D)",
+    "category": "BODYWEAR",
+    "attachment": "body_wings",
+    "primaryColor": "0xFF383838",
+    "secondaryColor": "0xFF121212",
+    "animated": true
+  },
+  {
+    "id": "eagle_wings",
+    "nameEn": "Eagle Wings",
+    "nameVi": "Cánh Đại Bàng",
+    "category": "BODYWEAR",
+    "attachment": "body_wings",
+    "primaryColor": "0xFF866A46",
+    "secondaryColor": "0xFF2C2317",
+    "animated": true
+  },
+  {
+    "id": "golden_wings",
+    "nameEn": "Golden Wings",
+    "nameVi": "Cánh Hoàng Kim",
+    "category": "BODYWEAR",
+    "attachment": "body_wings",
+    "primaryColor": "0xFFB78D30",
+    "secondaryColor": "0xFF3D2F10",
+    "animated": true
+  },
+  {
+    "id": "ocean_wings",
+    "nameEn": "Ocean Wings",
+    "nameVi": "Cánh Đại Dương",
+    "category": "BODYWEAR",
+    "attachment": "body_wings",
+    "primaryColor": "0xFF12547A",
+    "secondaryColor": "0xFF061C28",
+    "animated": true
+  },
+  {
+    "id": "phoenix_wings",
+    "nameEn": "Phoenix Wings",
+    "nameVi": "Cánh Phượng Hoàng",
+    "category": "BODYWEAR",
+    "attachment": "body_wings",
+    "primaryColor": "0xFF741313",
+    "secondaryColor": "0xFF260606",
+    "animated": true
+  },
+  {
+    "id": "purple_wings",
+    "nameEn": "Void Wings",
+    "nameVi": "Cánh Hư Không",
+    "category": "BODYWEAR",
+    "attachment": "body_wings",
+    "primaryColor": "0xFF6C2C52",
+    "secondaryColor": "0xFF240E1B",
+    "animated": true
+  },
+  {
+    "id": "fairy_wings",
+    "nameEn": "Fairy Wings",
+    "nameVi": "Cánh Tiên (3D)",
+    "category": "BODYWEAR",
+    "attachment": "body_wings",
+    "primaryColor": "0xFF947676",
+    "secondaryColor": "0xFF312727",
+    "animated": true
+  },
+  {
+    "id": "chicken_hat",
+    "nameEn": "Chicken Hat",
+    "nameVi": "Mũ Gà",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFFD5C6B8",
+    "secondaryColor": "0xFF47423D",
+    "animated": false
+  },
+  {
+    "id": "diving_helmet",
+    "nameEn": "Diving Helmet",
+    "nameVi": "Mũ Lặn",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFFDDB323",
+    "secondaryColor": "0xFF493B0B",
+    "animated": false
+  },
+  {
+    "id": "flight_hat",
+    "nameEn": "Flight Hat",
+    "nameVi": "Mũ Phi Công",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFF944921",
+    "secondaryColor": "0xFF31180B",
+    "animated": false
+  },
+  {
+    "id": "military_helmet",
+    "nameEn": "Military Helmet",
+    "nameVi": "Mũ Quân Đội",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFF346A1F",
+    "secondaryColor": "0xFF11230A",
+    "animated": false
+  },
+  {
+    "id": "motorcycle_helmet",
+    "nameEn": "Moto Helmet",
+    "nameVi": "Mũ Bảo Hiểm",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFF38333D",
+    "secondaryColor": "0xFF121114",
+    "animated": false
+  },
+  {
+    "id": "pot_hat",
+    "nameEn": "Pot Hat",
+    "nameVi": "Mũ Nồi",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFF8E9193",
+    "secondaryColor": "0xFF2F3031",
+    "animated": false
+  },
+  {
+    "id": "clown_mask",
+    "nameEn": "Clown Mask",
+    "nameVi": "Mặt Nạ Chú Hề",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFF8D696F",
+    "secondaryColor": "0xFF2F2325",
+    "animated": false
+  },
+  {
+    "id": "crown",
+    "nameEn": "Crown",
+    "nameVi": "Crown",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFFA12C19",
+    "secondaryColor": "0xFF350E08",
+    "animated": false
+  },
+  {
+    "id": "dimmadome",
+    "nameEn": "Dimmadome",
+    "nameVi": "Dimmadome",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFFBDBDB5",
+    "secondaryColor": "0xFF3F3F3C",
+    "animated": false
+  },
+  {
+    "id": "propeller_hat",
+    "nameEn": "Propeller Hat",
+    "nameVi": "Propeller Hat",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFF585173",
+    "secondaryColor": "0xFF1D1B26",
+    "animated": false
+  },
+  {
+    "id": "sstraw_hat",
+    "nameEn": "Sstraw Hat",
+    "nameVi": "Sstraw Hat",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFFA9785B",
+    "secondaryColor": "0xFF38281E",
+    "animated": false
+  },
+  {
+    "id": "tophat",
+    "nameEn": "Tophat",
+    "nameVi": "Tophat",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFF343434",
+    "secondaryColor": "0xFF111111",
+    "animated": false
+  },
+  {
+    "id": "dark_elf",
+    "nameEn": "Dark Elf Hat",
+    "nameVi": "Mũ Yêu Tinh Đêm",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFF356C39",
+    "secondaryColor": "0xFF112413",
+    "animated": false
+  },
+  {
+    "id": "deer",
+    "nameEn": "Deer",
+    "nameVi": "Deer",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFF99543E",
+    "secondaryColor": "0xFF331C14",
+    "animated": false
+  },
+  {
+    "id": "deerhat",
+    "nameEn": "Deerhat",
+    "nameVi": "Deerhat",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFF685D4A",
+    "secondaryColor": "0xFF221F18",
+    "animated": false
+  },
+  {
+    "id": "light_elf",
+    "nameEn": "Light Elf",
+    "nameVi": "Light Elf",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFF488A40",
+    "secondaryColor": "0xFF182E15",
+    "animated": false
+  },
+  {
+    "id": "santa",
+    "nameEn": "Santa",
+    "nameVi": "Santa",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFFCB888D",
+    "secondaryColor": "0xFF432D2F",
+    "animated": false
+  },
+  {
+    "id": "santahat",
+    "nameEn": "Santa Hat",
+    "nameVi": "Mũ Noel",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFFDE6D6B",
+    "secondaryColor": "0xFF4A2423",
+    "animated": false
+  },
+  {
+    "id": "amongusblue",
+    "nameEn": "Amongusblue",
+    "nameVi": "Amongusblue",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFF1361BA",
+    "secondaryColor": "0xFF06203E",
+    "animated": false
+  },
+  {
+    "id": "amongusgreen",
+    "nameEn": "Amongusgreen",
+    "nameVi": "Amongusgreen",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFF5DB81C",
+    "secondaryColor": "0xFF1F3D09",
+    "animated": false
+  },
+  {
+    "id": "amonguspink",
+    "nameEn": "Amonguspink",
+    "nameVi": "Amonguspink",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFFB11AB0",
+    "secondaryColor": "0xFF3B083A",
+    "animated": false
+  },
+  {
+    "id": "frankenstein_mask",
+    "nameEn": "Frankenstein Mask",
+    "nameVi": "Mặt Nạ Quái Vật",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFF76785F",
+    "secondaryColor": "0xFF27281F",
+    "animated": false
+  },
+  {
+    "id": "pumpkin_hat",
+    "nameEn": "Pumpkin Hat",
+    "nameVi": "Pumpkin Hat",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFFF27313",
+    "secondaryColor": "0xFF502606",
+    "animated": false
+  },
+  {
+    "id": "skeleton_mask",
+    "nameEn": "Skeleton Mask",
+    "nameVi": "Skeleton Mask",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFFD1CDC6",
+    "secondaryColor": "0xFF454442",
+    "animated": false
+  },
+  {
+    "id": "witch_hat_black",
+    "nameEn": "Witch Hat Black",
+    "nameVi": "Witch Hat Black",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFF4C463F",
+    "secondaryColor": "0xFF191715",
+    "animated": false
+  },
+  {
+    "id": "tv_cvision",
+    "nameEn": "Retro TV Head",
+    "nameVi": "Đầu TV Cổ Điển",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFFADA178",
+    "secondaryColor": "0xFF393528",
+    "animated": false
+  },
+  {
+    "id": "heart_hat",
+    "nameEn": "Heart Hat",
+    "nameVi": "Mũ Trái Tim",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFFF31313",
+    "secondaryColor": "0xFF510606",
+    "animated": true
+  },
+  {
+    "id": "emoji_cool",
+    "nameEn": "Cool Emoji",
+    "nameVi": "Emoji Ngầu",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFFF5DB7E",
+    "secondaryColor": "0xFF51492A",
+    "animated": false
+  },
+  {
+    "id": "emoji_girly_pop",
+    "nameEn": "Emoji Girly Pop",
+    "nameVi": "Emoji Girly Pop",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFFF9DE7E",
+    "secondaryColor": "0xFF534A2A",
+    "animated": false
+  },
+  {
+    "id": "emoji_happy",
+    "nameEn": "Happy Emoji",
+    "nameVi": "Emoji Vui",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFFF9DE7E",
+    "secondaryColor": "0xFF534A2A",
+    "animated": false
+  },
+  {
+    "id": "emoji_mad",
+    "nameEn": "Emoji Mad",
+    "nameVi": "Emoji Mad",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFFF5DA8E",
+    "secondaryColor": "0xFF51482F",
+    "animated": false
+  },
+  {
+    "id": "farm_hat",
+    "nameEn": "Straw Farm Hat",
+    "nameVi": "Mũ Rơm Nông Trại",
+    "category": "HEADWEAR",
+    "attachment": "head",
+    "primaryColor": "0xFFA27C74",
+    "secondaryColor": "0xFF362926",
+    "animated": false
+  },
+  {
+    "id": "pet_corgi",
+    "nameEn": "Corgi Pocket Pal",
+    "nameVi": "Chú Chó Corgi",
+    "category": "PET",
+    "attachment": "pet",
+    "primaryColor": "0xFFE7B48B",
+    "secondaryColor": "0xFF4D3C2E",
+    "animated": true
+  },
+  {
+    "id": "pet_clank",
+    "nameEn": "Clank Robot Pet",
+    "nameVi": "Robot Clank",
+    "category": "PET",
+    "attachment": "pet",
+    "primaryColor": "0xFF7A796F",
+    "secondaryColor": "0xFF282825",
+    "animated": true
+  },
+  {
+    "id": "pet_kit",
+    "nameEn": "Kit Fox Pet",
+    "nameVi": "Cáo Kit",
+    "category": "PET",
+    "attachment": "pet",
+    "primaryColor": "0xFFAEB640",
+    "secondaryColor": "0xFF3A3C15",
+    "animated": true
+  }
+]

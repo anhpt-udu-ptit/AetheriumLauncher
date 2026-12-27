@@ -20,6 +20,11 @@ param(
 
 $ErrorActionPreference = "Stop"
 
+if ($Help) {
+    Write-Host "Usage: .\scripts\setup-code-signing.ps1 [-CertName <name>] [-Password <pwd>] [-InstallToTrustedRoot] [-SignOnly] [-Help]"
+    exit 0
+}
+
 function Write-Step {
     param([string]$Message)
     Write-Host "`n[Aetherium Signer] >>> $Message" -ForegroundColor Cyan
@@ -40,7 +45,10 @@ if (-not $RootDir) { $RootDir = Get-Location }
 $CertsDir = Join-Path $RootDir "certs"
 $PfxPath = Join-Path $CertsDir "AetheriumLauncher-CodeSign.pfx"
 $CerPath = Join-Path $CertsDir "AetheriumLauncher-CodeSign.cer"
-$ReleaseDir = Join-Path $RootDir "release"
+$ReleaseDir = Join-Path $RootDir "src-tauri\target\release"
+if (-not (Test-Path $ReleaseDir)) {
+    $ReleaseDir = Join-Path $RootDir "release"
+}
 
 Write-Step "Checking certificate environment..."
 if (-not (Test-Path $CertsDir)) {
@@ -54,7 +62,7 @@ if ([string]::IsNullOrWhiteSpace($Password)) {
         $bytes = New-Object byte[] 18
         [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
         $Password = [Convert]::ToBase64String($bytes)
-        Write-Warn "Generated random PFX export password (set -Password or CODE_SIGN_PASSWORD to specify your own)."
+        Write-Warn "Generated random PFX export password (save it now or pass -Password / CODE_SIGN_PASSWORD): $Password"
     } else {
         $prompted = Read-Host -Prompt "Enter password for existing PFX ($PfxPath)" -AsSecureString
         $Password = [System.Net.NetworkCredential]::new("", $prompted).Password
@@ -63,6 +71,9 @@ if ([string]::IsNullOrWhiteSpace($Password)) {
 
 # 1. Generate or verify Code Signing Certificate
 if (-not (Test-Path $PfxPath)) {
+    if ($SignOnly) {
+        throw "SignOnly specified, but PFX certificate not found at $PfxPath"
+    }
     Write-Step "Creating new Self-Signed Code Signing Certificate: '$CertName'..."
     
     $existingCert = Get-ChildItem -Path Cert:\CurrentUser\My -CodeSigningCert -Recurse | Where-Object { $_.Subject -like "*CN=$CertName*" } | Select-Object -First 1
@@ -97,6 +108,9 @@ if ($InstallToTrustedRoot) {
     Write-Step "Installing certificate to CurrentUser\Root (Trusted Root Certification Authorities)..."
     try {
         certutil -addstore -user Root $CerPath
+        if ($LASTEXITCODE -ne 0) {
+            throw "certutil exited with code $LASTEXITCODE"
+        }
         Write-Success "Certificate added to Trusted Root. Windows will trust binaries signed with this certificate without warning!"
     } catch {
         Write-Warn "Failed to auto-import certificate. You can run manually: certutil -addstore -user Root `"$CerPath`""

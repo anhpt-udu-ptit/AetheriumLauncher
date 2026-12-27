@@ -92,7 +92,8 @@ mod imp {
         GlobalSystemMediaTransportControlsSessionPlaybackStatus,
     };
     use windows::Storage::Streams::{DataReader, IRandomAccessStreamReference};
-    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+    use windows::Win32::Foundation::{S_FALSE, S_OK};
+    use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
     use super::{
         compute_live_position_ms, detect_image_mime, normalize_source_app, SystemMediaSession,
@@ -112,10 +113,19 @@ mod imp {
 
     static THUMB_CACHE: OnceLock<Mutex<Option<(String, Option<String>)>>> = OnceLock::new();
 
-    fn init_com() {
-        unsafe {
-            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    struct ComGuard(bool);
+
+    impl Drop for ComGuard {
+        fn drop(&mut self) {
+            if self.0 {
+                unsafe { CoUninitialize() };
+            }
         }
+    }
+
+    fn init_com() -> ComGuard {
+        let hr = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        ComGuard(hr == S_OK || hr == S_FALSE)
     }
 
     fn pick_best_session(
@@ -171,7 +181,7 @@ mod imp {
     }
 
     pub fn get_session() -> AppResult<Option<SystemMediaSession>> {
-        init_com();
+        let _com = init_com();
         let manager = match GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
             .and_then(|op| op.join())
         {
@@ -278,7 +288,7 @@ mod imp {
     }
 
     pub fn control(action: &str) -> AppResult<bool> {
-        init_com();
+        let _com = init_com();
         let manager = match GlobalSystemMediaTransportControlsSessionManager::RequestAsync()
             .and_then(|op| op.join())
         {

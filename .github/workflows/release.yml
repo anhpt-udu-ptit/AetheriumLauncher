@@ -45,25 +45,45 @@ jobs:
       - name: Type check frontend
         run: npx tsc --noEmit
 
+      - name: Run frontend and proxy unit tests
+        run: npx vitest run src/ cf-curseforge-proxy/src/
+
+      - name: Setup Java 25 for Companion Mod tests
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+
+      - name: Run Companion Mod unit tests
+        working-directory: companion-mod
+        run: ./gradlew.bat test --no-daemon
+
       - name: Run Rust unit tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib
 
       - name: Build Tauri Windows release installers
+        env:
+          AETHERIUM_CURSEFORGE_PROXY_URL: ${{ vars.AETHERIUM_CURSEFORGE_PROXY_URL }}
         run: npx tauri build
 
       - name: Prepare unsigned release artifacts
         id: prep
         env:
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
           SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
           SIGNPATH_ORGANIZATION_ID: ${{ secrets.SIGNPATH_ORGANIZATION_ID || vars.SIGNPATH_ORGANIZATION_ID }}
         run: |
-          $tag = "${{ github.event.inputs.tag }}"
+          $tag = $env:INPUT_TAG
           if ([string]::IsNullOrWhiteSpace($tag)) {
-            $tag = "${{ github.ref_name }}"
+            $tag = $env:REF_NAME
           }
           if (-not $tag.StartsWith("v")) {
             $pkg = Get-Content package.json -Raw | ConvertFrom-Json
             $tag = "v$($pkg.version)"
+          }
+          if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$') {
+            throw "Invalid release tag format: '$tag'"
           }
           "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           $hasSignpath = (-not [string]::IsNullOrWhiteSpace($env:SIGNPATH_API_TOKEN)) -and (-not [string]::IsNullOrWhiteSpace($env:SIGNPATH_ORGANIZATION_ID))
@@ -83,10 +103,12 @@ jobs:
           }
 
           $vi = (Get-Item $binSrc).VersionInfo
-          Write-Host "PE Metadata: ProductName='$($vi.ProductName)' ProductVersion='$($vi.ProductVersion)' FileVersion='$($vi.FileVersion)'"
+          Write-Host "PE Metadata (mc-launcher.exe): ProductName='$($vi.ProductName)' ProductVersion='$($vi.ProductVersion)' FileVersion='$($vi.FileVersion)'"
           if ($vi.ProductName -ne "Aetherium Launcher") {
             throw "Unexpected ProductName '$($vi.ProductName)'; expected 'Aetherium Launcher' for SignPath compliance"
           }
+          $exeVi = (Get-Item $exeSrc.FullName).VersionInfo
+          Write-Host "PE Metadata (setup.exe): ProductName='$($exeVi.ProductName)' ProductVersion='$($exeVi.ProductVersion)'"
 
           Copy-Item $binSrc (Join-Path $unsigned "mc-launcher.exe") -Force
           Copy-Item $exeSrc.FullName (Join-Path $unsigned "Aetherium-Launcher-$tag-windows-x64-setup.exe") -Force
@@ -115,8 +137,16 @@ jobs:
           output-artifact-directory: ${{ runner.temp }}/signed-stage
 
       - name: Stage final artifacts and SHA256SUMS
+        id: stage
+        env:
+          RELEASE_TAG: ${{ steps.prep.outputs.tag }}
+          SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
+          SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
         run: |
-          $tag = "${{ steps.prep.outputs.tag }}"
+          $tag = $env:RELEASE_TAG
+          if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$') {
+            throw "Invalid release tag format: '$tag'"
+          }
           $unsigned = Join-Path $env:RUNNER_TEMP "unsigned-stage"
           $signed = Join-Path $env:RUNNER_TEMP "signed-stage"
           $stage = Join-Path $env:RUNNER_TEMP "release-stage"
@@ -144,25 +174,35 @@ jobs:
 
           Copy-Item $exeFile $exeOut -Force
           Copy-Item $msiFile $msiOut -Force
-          $binForZip = Join-Path $stage "mc-launcher.exe"
+          $portableDir = Join-Path $stage "portable-pkg"
+          New-Item -ItemType Directory -Path $portableDir -Force | Out-Null
+          $binForZip = Join-Path $portableDir "mc-launcher.exe"
           Copy-Item $binFile $binForZip -Force
+          if (Test-Path "src-tauri/resources/companion-mods") {
+            $compDest = Join-Path $portableDir "resources/companion-mods"
+            New-Item -ItemType Directory -Path $compDest -Force | Out-Null
+            Copy-Item "src-tauri/resources/companion-mods/*" $compDest -Recurse -Force
+          }
 
           # Fallback PFX signing when SignPath secrets are not configured yet
           if ($srcDir -eq $unsigned -and $env:SIGN_PFX_BASE64 -and $env:SIGN_PFX_PASSWORD) {
             $pfxPath = Join-Path $env:RUNNER_TEMP "codesign.pfx"
-            [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
-            $signtool = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-            if (-not $signtool) {
-              throw "signtool.exe not found on runner"
-            }
-            foreach ($f in @($binForZip, $exeOut, $msiOut)) {
-              & $signtool.FullName sign /f $pfxPath /p $env:SIGN_PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $f
-              if ($LASTEXITCODE -ne 0) {
-                throw "signtool failed for $f (exit $LASTEXITCODE)"
+            try {
+              [IO.File]::WriteAllBytes($pfxPath, [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
+              $signtool = Get-ChildItem -Path "C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe" -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+              if (-not $signtool) {
+                throw "signtool.exe not found on runner"
               }
+              foreach ($f in @($binForZip, $exeOut, $msiOut)) {
+                & $signtool.FullName sign /f $pfxPath /p $env:SIGN_PFX_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 $f
+                if ($LASTEXITCODE -ne 0) {
+                  throw "signtool failed for $f (exit $LASTEXITCODE)"
+                }
+              }
+              $signingMode = "Authenticode PFX"
+            } finally {
+              Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
             }
-            Remove-Item $pfxPath -Force -ErrorAction SilentlyContinue
-            $signingMode = "Authenticode PFX"
           }
 
           if ($signingMode -ne "unsigned") {
@@ -170,14 +210,14 @@ jobs:
             foreach ($f in @($binForZip, $exeOut, $msiOut)) {
               $sig = Get-AuthenticodeSignature -FilePath $f
               Write-Host "  $(Split-Path $f -Leaf): Status=$($sig.Status) Subject=$($sig.SignerCertificate.Subject)"
-              if ($sig.Status -eq 'NotSigned' -or $sig.Status -eq 'HashMismatch') {
+              if ($sig.Status -ne 'Valid') {
                 throw "Signature verification failed for $f (Status=$($sig.Status))"
               }
             }
           }
 
-          Compress-Archive -Path $binForZip -DestinationPath $zipOut -Force
-          Remove-Item $binForZip -Force
+          Compress-Archive -Path (Join-Path $portableDir "*") -DestinationPath $zipOut -Force
+          Remove-Item $portableDir -Recurse -Force
 
           $lines = foreach ($f in @($exeOut, $msiOut, $zipOut)) {
             $h = (Get-FileHash -Path $f -Algorithm SHA256).Hash.ToLower()
@@ -199,15 +239,17 @@ jobs:
           }
           $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append
           Get-ChildItem $stage | Format-Table Name, Length
-        env:
-          SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
-          SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.prep.outputs.tag }}
+          SIGNING_MODE: ${{ steps.stage.outputs.signing_mode }}
         run: |
-          $tag = "${{ steps.prep.outputs.tag }}"
+          $tag = $env:RELEASE_TAG
+          if ($tag -notmatch '^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$') {
+            throw "Invalid release tag format: '$tag'"
+          }
           $stage = Join-Path $env:RUNNER_TEMP "release-stage"
           $files = @(
             (Join-Path $stage "Aetherium-Launcher-$tag-windows-x64-setup.exe"),
@@ -215,13 +257,20 @@ jobs:
             (Join-Path $stage "Aetherium-Launcher-$tag-windows-x64-portable.zip"),
             (Join-Path $stage "SHA256SUMS.txt")
           )
+          $signingLine = if ($env:SIGNING_MODE -eq "SignPath Foundation (OSS)") {
+            "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org)."
+          } elseif ($env:SIGNING_MODE -eq "Authenticode PFX") {
+            "Signed with project Authenticode PFX certificate."
+          } else {
+            "**Note**: This release artifact is currently unsigned. Verify integrity using SHA-256 checksums in ``SHA256SUMS.txt``."
+          }
           $policyFooter = @(
             "",
             "---",
             "",
             "## Code signing policy",
             "",
-            "Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).",
+            $signingLine,
             "",
             "- **Homepage**: https://anhpt-udu-ptit.github.io/AetheriumLauncher/",
             "- **Code signing policy**: https://github.com/anhpt-udu-ptit/AetheriumLauncher/blob/main/CODE_SIGNING_POLICY.md",

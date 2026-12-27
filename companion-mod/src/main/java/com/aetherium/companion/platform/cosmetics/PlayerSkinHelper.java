@@ -86,10 +86,9 @@ public final class PlayerSkinHelper {
         Identifier tex = skin.body().texturePath();
         if (tex == null) return;
 
-        // Crisp square player head + hat overlay + sharp 1px border
+        // Crisp borderless square player head + hat overlay
         g.blit(RenderPipelines.GUI_TEXTURED, tex, x, y, 8, 8, size, size, 8, 8, 64, 64, 0xFFFFFFFF);
         g.blit(RenderPipelines.GUI_TEXTURED, tex, x, y, 40, 8, size, size, 8, 8, 64, 64, 0xFFFFFFFF);
-        AetherUiRenderer.drawSharpBox(g, x - 1, y - 1, size + 2, size + 2, 0, 0x55FFFFFF);
     }
 
     private static boolean ensureCircleAvatar(Minecraft mc, Identifier skinTex) {

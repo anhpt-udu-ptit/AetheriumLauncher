@@ -784,12 +784,19 @@ fn sanitize_mod_filename(raw: &str, fallback: &str) -> AppResult<String> {
 }
 
 fn is_disallowed_download_ip(ip: IpAddr) -> bool {
-    if ip.is_loopback() || ip.is_unspecified() {
+    if ip.is_loopback() || ip.is_unspecified() || ip.is_multicast() {
         return true;
     }
     match ip {
-        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local(),
+        IpAddr::V4(v4) => {
+            let oct = v4.octets();
+            let is_cgnat = oct[0] == 100 && (64..=127).contains(&oct[1]);
+            v4.is_private() || v4.is_link_local() || v4.is_broadcast() || is_cgnat
+        }
         IpAddr::V6(v6) => {
+            if let Some(mapped) = v6.to_ipv4_mapped() {
+                return is_disallowed_download_ip(IpAddr::V4(mapped));
+            }
             let seg0 = v6.segments()[0];
             let is_link_local = (seg0 & 0xffc0) == 0xfe80;
             let is_unique_local = (seg0 & 0xfe00) == 0xfc00;
@@ -887,12 +894,12 @@ pub async fn install_modrinth_item_with_filter(
     .await
     {
         v
-    } else if let Some(ref vid) = item.latest_version_id {
-        fetch_version_by_id(&client, vid).await?
     } else {
         return Err(AppError::from(format!(
-            "Could not resolve a compatible version for '{}'",
-            item.title
+            "No compatible version found for '{}' (Minecraft {} / {:?})",
+            item.title,
+            filter_mc_owned.as_deref().unwrap_or("any"),
+            filter_loader_owned
         )));
     };
 

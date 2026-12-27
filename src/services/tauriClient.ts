@@ -1621,6 +1621,40 @@ export async function importMrpack(
   return inst;
 }
 
+export async function importMrpackAsInstance(
+  fileName: string,
+  mrpackPathOrBase64: string,
+): Promise<InstanceConfig> {
+  if (isTauriRuntime()) {
+    return invoke<InstanceConfig>('import_mrpack_as_instance', {
+      fileName,
+      mrpackPath: mrpackPathOrBase64,
+    });
+  }
+  const state = loadMockState();
+  const name = fileName.replace(/\.(mrpack|zip)$/i, '').trim() || 'Imported Modpack';
+  const created: InstanceConfig = {
+    id: `imported-${Date.now()}`,
+    name,
+    mc_version: '1.21.4',
+    loader: 'Fabric',
+    loader_version: '0.16.10',
+    icon: null,
+    java_path: null,
+    ram_mb: state.settings.default_ram_mb || 4096,
+    jvm_preset: state.settings.default_jvm_preset || 'AikarG1GC',
+    custom_jvm_args: [],
+    resolution_width: 1280,
+    resolution_height: 720,
+    last_played: null,
+    play_time_seconds: 0,
+    created_at: new Date().toISOString(),
+  };
+  state.instances = [created, ...state.instances];
+  saveMockState(state);
+  return created;
+}
+
 export async function listInstanceWorlds(
   instanceId: string,
 ): Promise<WorldInfo[]> {
@@ -1679,9 +1713,12 @@ export async function pingMcServer(address: string): Promise<ServerEntry> {
   };
 }
 
-export async function pingServersBatch(addresses: string[]): Promise<ServerEntry[]> {
+export async function pingServersBatch(
+  addresses: string[],
+  forceRefresh = false,
+): Promise<ServerEntry[]> {
   if (isTauriRuntime()) {
-    return invoke<ServerEntry[]>('ping_servers_batch', { addresses });
+    return invoke<ServerEntry[]>('ping_servers_batch', { addresses, forceRefresh });
   }
   return addresses.map((address, idx) => ({
     name: address,
@@ -2814,6 +2851,7 @@ export async function searchGlobalServers(params?: {
   region?: string;
   gamemode?: string;
   sort?: 'popular' | 'players' | 'name';
+  onlyCrossplay?: boolean;
   page?: number;
   pageSize?: number;
 }): Promise<GlobalServerSearchResponse> {
@@ -2821,6 +2859,7 @@ export async function searchGlobalServers(params?: {
   const region = params?.region ?? 'ALL';
   const gamemode = params?.gamemode ?? 'ALL';
   const sort = params?.sort ?? 'popular';
+  const onlyCrossplay = params?.onlyCrossplay ?? false;
   const page = params?.page ?? 0;
   const pageSize = params?.pageSize ?? 24;
 
@@ -2830,6 +2869,7 @@ export async function searchGlobalServers(params?: {
       region,
       gamemode,
       sort,
+      onlyCrossplay,
       page,
       pageSize,
     });
@@ -2892,6 +2932,7 @@ export async function searchGlobalServers(params?: {
 
   const filtered = all
     .filter((s) => {
+      if (onlyCrossplay && !s.crossplay) return false;
       if (reg && reg !== 'ALL' && s.region !== reg && !s.regions.includes(reg)) return false;
       if (gm && gm !== 'all' && !s.gamemodes.some((g) => g.toLowerCase() === gm)) return false;
       if (q) {
@@ -2980,6 +3021,7 @@ export const tauriClient = {
   checkInstanceUpdates,
   updateInstanceMods,
   importMrpack,
+  importMrpackAsInstance,
   listInstanceWorlds,
   backupInstanceWorld,
   listInstanceScreenshots,

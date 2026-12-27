@@ -79,7 +79,7 @@ public final class AetheriumFontManager {
             "Noto Sans", "Be Vietnam Pro", "Inter", "JetBrains Mono", "Space Grotesk", "Lexend", "Noto Serif"
     };
     private static final String[] BUNDLED_FALLBACKS = {
-            "noto_sans.ttf", "noto_arabic.ttf", "noto_hebrew.ttf", "noto_lao.ttf", "noto_thai.ttf", "noto_devanagari.ttf"
+            "be_vietnam_pro.ttf", "noto_sans.ttf", "noto_arabic.ttf", "noto_hebrew.ttf", "noto_lao.ttf", "noto_thai.ttf", "noto_devanagari.ttf"
     };
     private static final String[] SYMBOL_FONT_DENY = {
             "wingding", "webding", "symbol", "marlett", "holomdl", "segmdl", "segoeicons", "mstmc", "mt extra", "emoji"
@@ -111,6 +111,11 @@ public final class AetheriumFontManager {
     private static volatile boolean applying = false;
     private static volatile String lastAppliedSig = "";
     private static volatile boolean cjkDownloading = false;
+    private static int stitchGeneration = 0;
+
+    static String stitchPath(String scope, int gen) {
+        return scope + "_g" + gen;
+    }
 
     private AetheriumFontManager() {}
 
@@ -120,14 +125,17 @@ public final class AetheriumFontManager {
      */
     private static final class SafeTrueTypeGlyphProvider implements GlyphProvider {
         private final TrueTypeGlyphProvider delegate;
+        private final boolean skipBrokenDStroke;
 
-        SafeTrueTypeGlyphProvider(TrueTypeGlyphProvider delegate) {
+        SafeTrueTypeGlyphProvider(TrueTypeGlyphProvider delegate, boolean skipBrokenDStroke) {
             this.delegate = delegate;
+            this.skipBrokenDStroke = skipBrokenDStroke;
         }
 
         @Override
         public UnbakedGlyph getGlyph(int codePoint) {
             if (codePoint >= 0xE000 && codePoint <= 0xF8FF) return null;
+            if (skipBrokenDStroke && codePoint == 0x0110) return null;
             return delegate.getGlyph(codePoint);
         }
 
@@ -366,9 +374,13 @@ public final class AetheriumFontManager {
                 } catch (Throwable ignored) {}
             }
 
-            FontSet nextHud = buildFontSet(tm, HUD_FONT_ID, hId, sz, vanillaProviders, fallbackChain, fontOpts, cacheById, newOwnedProviders, newOwnedSets);
-            FontSet nextUi = buildFontSet(tm, UI_FONT_ID, uId, sz, vanillaProviders, fallbackChain, fontOpts, cacheById, newOwnedProviders, newOwnedSets);
-            FontSet nextMc = buildFontSet(tm, Identifier.fromNamespaceAndPath(AetheriumCompanionClient.MOD_ID, "mc_override_font"),
+            // Unique generation prefix so old.close() only releases the previous generation's FontTextures.
+            int gen = ++stitchGeneration;
+            FontSet nextHud = buildFontSet(tm, Identifier.fromNamespaceAndPath(AetheriumCompanionClient.MOD_ID, stitchPath("hud_font", gen)),
+                    hId, sz, vanillaProviders, fallbackChain, fontOpts, cacheById, newOwnedProviders, newOwnedSets);
+            FontSet nextUi = buildFontSet(tm, Identifier.fromNamespaceAndPath(AetheriumCompanionClient.MOD_ID, stitchPath("ui_font", gen)),
+                    uId, sz, vanillaProviders, fallbackChain, fontOpts, cacheById, newOwnedProviders, newOwnedSets);
+            FontSet nextMc = buildFontSet(tm, Identifier.fromNamespaceAndPath(AetheriumCompanionClient.MOD_ID, stitchPath("mc_override_font", gen)),
                     mId, sz, vanillaProviders, fallbackChain, fontOpts, cacheById, newOwnedProviders, newOwnedSets);
 
             List<GlyphProvider> oldProviders = new ArrayList<>(OWNED_PROVIDERS);
@@ -492,9 +504,30 @@ public final class AetheriumFontManager {
                     MemoryUtil.memFree(buf);
                     return null;
                 }
-                // oversample=4.0f, shiftX=0.0f, shiftY=0.5f keeps text razor-sharp and optically centered
-                TrueTypeGlyphProvider ttf = new TrueTypeGlyphProvider(buf, face, size, 4.0f, 0.0f, 0.5f, "");
-                return new SafeTrueTypeGlyphProvider(ttf);
+                // Detect fonts whose U+0110 (Đ) places the crossbar ABOVE the cap height of 'D' (e.g. Alef)
+                boolean skipBrokenDStroke = false;
+                try {
+                    FreeType.FT_Set_Pixel_Sizes(face, 64, 64);
+                    long dBearing = -1L;
+                    long dStrokeBearing = -1L;
+                    if (FreeType.FT_Load_Char(face, 0x0044, FreeType.FT_LOAD_NO_BITMAP) == 0 && face.glyph() != null) {
+                        dBearing = face.glyph().metrics().horiBearingY();
+                    }
+                    if (FreeType.FT_Load_Char(face, 0x0110, FreeType.FT_LOAD_NO_BITMAP) == 0 && face.glyph() != null) {
+                        dStrokeBearing = face.glyph().metrics().horiBearingY();
+                    }
+                    if (dBearing > 0L && dStrokeBearing > dBearing + 128L) {
+                        skipBrokenDStroke = true;
+                    }
+                } catch (Throwable ignored) {}
+
+                // High-DPI glyph rasterization (~52..64px) filtered smoothly by GlyphRenderStateMixin (LINEAR)
+                Minecraft mc = Minecraft.getInstance();
+                int gs = (mc != null && mc.getWindow() != null) ? Math.max(1, mc.getWindow().getGuiScale()) : 2;
+                float oversample = Math.min(6.0f, Math.max(4.5f, gs * 2.5f));
+                oversample = Math.min(oversample, 76.0f / Math.max(8.5f, size));
+                TrueTypeGlyphProvider ttf = new TrueTypeGlyphProvider(buf, face, size, oversample, 0.0f, 0.0f, "");
+                return new SafeTrueTypeGlyphProvider(ttf, skipBrokenDStroke);
             }
         } catch (Throwable ignored) {
             if (face != null) {

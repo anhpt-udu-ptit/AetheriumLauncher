@@ -929,10 +929,11 @@ pub async fn prepare_and_launch_instance(
                 _ => {
                     let versions =
                         fetch_loader_versions(&instance.loader, &instance.mc_version).await?;
+                    let latest = versions.first().cloned();
                     versions
                         .into_iter()
                         .find(|v| v.stable)
-                        .or_else(|| None)
+                        .or(latest)
                         .map(|v| v.version)
                         .ok_or_else(|| {
                             AppError::from(format!(
@@ -951,9 +952,11 @@ pub async fn prepare_and_launch_instance(
                     let versions =
                         fetch_forge_neoforge_versions(&instance.loader, &instance.mc_version)
                             .await?;
+                    let latest = versions.first().cloned();
                     versions
                         .into_iter()
                         .find(|v| v.stable)
+                        .or(latest)
                         .map(|v| v.version)
                         .ok_or_else(|| {
                             AppError::from(format!(
@@ -1132,7 +1135,8 @@ pub async fn prepare_and_launch_instance(
 
         if let Some(ref gcp) = gc_log_path {
             if java_major >= 17 {
-                jvm_args.push(format!("-Xlog:gc*:file={}:time,uptime,level,tags", gcp.display()));
+                // Quote file path because Windows drive letters (`C:\...`) contain `:` which splits -Xlog options.
+                jvm_args.push(format!("-Xlog:gc*:file=\"{}\":time,uptime,level,tags", gcp.display()));
             } else {
                 jvm_args.push(format!("-Xloggc:{}", gcp.display()));
                 jvm_args.push("-XX:+PrintGCDetails".to_string());
@@ -1298,10 +1302,21 @@ pub async fn prepare_and_launch_instance(
                     game_args.push("--quickPlayMultiplayer".to_string());
                     game_args.push(target_id);
                 } else {
-                    let (host, port) = target_id
-                        .rsplit_once(':')
-                        .map(|(h, p)| (h.to_string(), p.to_string()))
-                        .unwrap_or((target_id, "25565".to_string()));
+                    let (host, port) = if let Some(rest) = target_id.strip_prefix('[') {
+                        if let Some((h, after)) = rest.split_once(']') {
+                            let p = after.strip_prefix(':').unwrap_or("25565");
+                            (h.to_string(), p.to_string())
+                        } else {
+                            (target_id, "25565".to_string())
+                        }
+                    } else if target_id.matches(':').count() == 1 {
+                        target_id
+                            .rsplit_once(':')
+                            .map(|(h, p)| (h.to_string(), p.to_string()))
+                            .unwrap_or((target_id, "25565".to_string()))
+                    } else {
+                        (target_id, "25565".to_string())
+                    };
                     game_args.push("--server".to_string());
                     game_args.push(host);
                     game_args.push("--port".to_string());
@@ -1339,9 +1354,16 @@ pub async fn prepare_and_launch_instance(
     #[cfg(windows)]
     cmd.creation_flags(CREATE_NO_WINDOW);
 
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| AppError::from(format!("Failed to launch Java process: {}", e)))?;
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            if timer_boost_active {
+                end_high_res_timer();
+            }
+            let _ = restore_power_plan(data_root);
+            return Err(AppError::from(format!("Failed to launch Java process: {}", e)));
+        }
+    };
 
     let pid = child.id().unwrap_or(0);
     let prepare_ms = prepare_start.elapsed().as_millis() as u64;
@@ -1499,6 +1521,9 @@ pub async fn prepare_and_launch_instance(
 
         if let Some(relaunch) = pending_relaunch {
             if let Some(ref handle) = app_cloned {
+                if let Some(app_state) = handle.try_state::<AppState>() {
+                    app_state.active_game_pids.lock().unwrap().remove(&pid);
+                }
                 let _ = handle.emit(
                     "game-log",
                     format!(
@@ -1518,6 +1543,13 @@ pub async fn prepare_and_launch_instance(
                     );
                 }
             }
+            let _ = std::fs::remove_file(
+                inst_dir_cloned
+                    .join(".minecraft")
+                    .join("config")
+                    .join("aetherium")
+                    .join("launcher_bridge.json"),
+            );
             let _ = restore_power_plan(&data_root_cloned);
             if timer_boost_active {
                 end_high_res_timer();
@@ -1529,7 +1561,7 @@ pub async fn prepare_and_launch_instance(
             let opts_rel = runtime_opts_cloned.clone();
             let qp_rel = relaunch.quick_play.clone();
             std::thread::spawn(move || {
-                let _ = tauri::async_runtime::block_on(prepare_and_launch_instance(
+                match tauri::async_runtime::block_on(prepare_and_launch_instance(
                     app_rel.as_ref(),
                     &dr_rel,
                     &inst_rel,
@@ -1537,10 +1569,62 @@ pub async fn prepare_and_launch_instance(
                     qp_rel,
                     concurrency,
                     opts_rel,
-                ));
+                )) {
+                    Ok(new_pid) => {
+                        if let Some(ref handle) = app_rel {
+                            if let Some(app_state) = handle.try_state::<AppState>() {
+                                app_state.active_game_pids.lock().unwrap().insert(new_pid);
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        if let Some(ref handle) = app_rel {
+                            let _ = handle.emit("launcher-hibernate-state", false);
+                            let _ = handle.emit(
+                                "game-log",
+                                format!("[Aetherium Mod/ERR] Fast relaunch failed: {}", err),
+                            );
+                            if let Some(win) = handle.get_webview_window("main") {
+                                let _ = win.show();
+                                let _ = win.unminimize();
+                                let _ = win.set_focus();
+                            }
+                            let _ = handle.emit(
+                                "game-exit",
+                                crate::models::manifest::CrashAnalysisReport {
+                                    error_code: -1,
+                                    category: "RELAUNCH_FAILED".to_string(),
+                                    summary_vi: format!("Khởi chạy lại thất bại: {}", err),
+                                    summary_en: format!("Fast relaunch failed: {}", err),
+                                    causes: vec![err.to_string()],
+                                    recommendations: vec![
+                                        "Kiểm tra lại danh sách mod và nhấn CHƠI lại / Check mods and relaunch manually.".to_string(),
+                                    ],
+                                    offending_mods: Vec::new(),
+                                    raw_excerpt: err.to_string(),
+                                    is_jvm_or_early_crash: false,
+                                },
+                            );
+                        }
+                    }
+                }
             });
             return;
         }
+
+        // Remove exited PID so Windows PID reuse can never cause taskkill to hit another process.
+        if let Some(ref handle) = app_cloned {
+            if let Some(app_state) = handle.try_state::<AppState>() {
+                app_state.active_game_pids.lock().unwrap().remove(&pid);
+            }
+        }
+        let _ = std::fs::remove_file(
+            inst_dir_cloned
+                .join(".minecraft")
+                .join("config")
+                .join("aetherium")
+                .join("launcher_bridge.json"),
+        );
 
         // Restore OS Power Plan & Windows timer resolution
         let _ = restore_power_plan(&data_root_cloned);

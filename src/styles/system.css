@@ -14,8 +14,8 @@
   --ui-bg-hover: #212533;
   --ui-bg-glass: rgba(13, 14, 19, 0.88);
   --ui-text-primary: #F3F5F8;
-  --ui-text-secondary: #9CA3B4;
-  --ui-text-muted: #646C7F;
+  --ui-text-secondary: #A3ABB9;
+  --ui-text-muted: #8B93A7;
   --ui-accent: #38BDF8;
   --ui-accent-hover: #7DD3FC;
   --ui-accent-soft: rgba(56, 189, 248, 0.14);
@@ -49,7 +49,7 @@
   --ui-backdrop-blur: blur(16px) saturate(140%);
   --ui-font-display: 'Space Grotesk', 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
   --ui-font-body: 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Inter', 'Segoe UI', sans-serif;
-  --ui-font-mono: 'JetBrains Mono', monospace;
+  --ui-font-mono: 'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace;
   --ui-display-scale: 1;
   --ui-bg-pattern: radial-gradient(ellipse 80% 50% at 50% -20%, rgba(56, 189, 248, 0.06), transparent 65%);
   --ui-bg-pattern-size: 100% 100%;
@@ -86,7 +86,7 @@
   --ui-play-hover-to: #059669;
   --ui-install-bg: rgba(16, 185, 129, 0.14);
   --ui-install-border: rgba(16, 185, 129, 0.36);
-  --ui-install-text: #059669;
+  --ui-install-text: #047857;
   --ui-danger: #DC2626;
   --ui-warning: #D97706;
   --ui-success: #16A34A;
@@ -107,7 +107,7 @@
   --ui-backdrop-blur: blur(16px) saturate(140%);
   --ui-font-display: 'Space Grotesk', 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Segoe UI', sans-serif;
   --ui-font-body: 'Be Vietnam Pro', 'Plus Jakarta Sans', 'Inter', 'Segoe UI', sans-serif;
-  --ui-font-mono: 'JetBrains Mono', monospace;
+  --ui-font-mono: 'JetBrains Mono', 'Cascadia Mono', 'Consolas', monospace;
   --ui-display-scale: 1;
   --ui-bg-pattern: radial-gradient(ellipse 85% 55% at 50% -18%, rgba(2, 132, 199, 0.12), transparent 65%);
   --ui-bg-pattern-size: 100% 100%;

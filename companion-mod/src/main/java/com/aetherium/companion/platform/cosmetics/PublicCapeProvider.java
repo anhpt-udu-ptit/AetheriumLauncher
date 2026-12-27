@@ -21,12 +21,12 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Non-blocking async lookup for free, permissively licensed / public Minecraft cape APIs:
+ * Non-blocking async lookup for free, permissively licensed / public Minecraft cape APIs (opt-in):
  *  1. MinecraftCapes (LGPL-2.1) — https://api.minecraftcapes.net/profile/<uuidNoDashes>
  *  2. Cosmetica (Apache-2.0) — https://api.cosmetica.cc/get/info?uuid=<uuid>
- *  3. OptiFine (public cape PNG) — http://s.optifine.net/capes/<username>.png
  */
 public final class PublicCapeProvider {
+    private static final int MAX_CACHE_ENTRIES = 128;
     private record CapeResult(Identifier textureId, String sourceName, String cacheKey) {}
 
     private static final CapeResult MISS = new CapeResult(null, null, null);
@@ -83,6 +83,13 @@ public final class PublicCapeProvider {
         return username.trim().toLowerCase(Locale.ROOT);
     }
 
+    private static void cachePut(String key, CapeResult value) {
+        if (CACHE.size() >= MAX_CACHE_ENTRIES && !CACHE.containsKey(key)) {
+            CACHE.clear();
+        }
+        CACHE.put(key, value);
+    }
+
     private static void fetchAsync(Minecraft mc, String key, UUID uuid, String username, CosmeticManager localMgr) {
         if (IN_FLIGHT.putIfAbsent(key, Boolean.TRUE) != null) return;
         POOL.submit(() -> {
@@ -107,17 +114,9 @@ public final class PublicCapeProvider {
                         foundSource = "Cosmetica";
                     }
                 }
-                // 3. OptiFine public cape PNG
-                if (foundBytes == null && username != null && !username.isBlank()) {
-                    byte[] optifine = fetchOptiFine(username);
-                    if (optifine != null) {
-                        foundBytes = optifine;
-                        foundSource = "OptiFine";
-                    }
-                }
 
                 if (foundBytes == null) {
-                    CACHE.put(key, MISS);
+                    cachePut(key, MISS);
                     return;
                 }
                 final byte[] bytes = foundBytes;
@@ -125,16 +124,16 @@ public final class PublicCapeProvider {
                 mc.execute(() -> {
                     Identifier texId = CosmeticTextureRegistry.registerDynamicCapeBytes(key, bytes);
                     if (texId != null) {
-                        CACHE.put(key, new CapeResult(texId, source, key));
+                        cachePut(key, new CapeResult(texId, source, key));
                         if (localMgr != null) {
                             localMgr.registerPublicCape(source, key);
                         }
                     } else {
-                        CACHE.put(key, MISS);
+                        cachePut(key, MISS);
                     }
                 });
             } catch (Throwable ignored) {
-                CACHE.put(key, MISS);
+                cachePut(key, MISS);
             } finally {
                 IN_FLIGHT.remove(key);
             }
@@ -176,23 +175,6 @@ public final class PublicCapeProvider {
             int comma = raw.indexOf(',');
             if (comma >= 0) raw = raw.substring(comma + 1);
             return Base64.getDecoder().decode(raw);
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    private static byte[] fetchOptiFine(String username) {
-        try {
-            HttpRequest req = HttpRequest.newBuilder(URI.create("http://s.optifine.net/capes/" + username.trim() + ".png"))
-                    .timeout(Duration.ofSeconds(3))
-                    .header("User-Agent", "AetheriumCompanion/1.0")
-                    .GET().build();
-            HttpResponse<byte[]> resp = HTTP.send(req, HttpResponse.BodyHandlers.ofByteArray());
-            if (resp.statusCode() != 200) return null;
-            String ct = resp.headers().firstValue("Content-Type").orElse("");
-            if (!ct.toLowerCase(Locale.ROOT).startsWith("image/")) return null;
-            byte[] body = resp.body();
-            return (body != null && body.length > 64) ? body : null;
         } catch (Throwable ignored) {
             return null;
         }

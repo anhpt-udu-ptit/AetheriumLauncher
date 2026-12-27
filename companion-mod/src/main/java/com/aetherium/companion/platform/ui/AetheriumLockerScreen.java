@@ -55,10 +55,11 @@ public final class AetheriumLockerScreen extends Screen {
     private double lastRotY = 0.0;
     private long lastFrameNs = 0L;
     private final AvatarRenderState previewState = new AvatarRenderState();
-    private final AvatarRenderState[] cardStates = new AvatarRenderState[16];
+    private final AvatarRenderState[] cardStates = new AvatarRenderState[24];
 
     private String statusToast = "";
     private long toastExpireMs = 0L;
+    private long lastCapePollMs = 0L;
 
     private int winX, winY, winW, winH;
     private int sideW = 142;
@@ -85,12 +86,13 @@ public final class AetheriumLockerScreen extends Screen {
         toastExpireMs = System.currentTimeMillis() + 2500L;
     }
 
-    @Override
-    protected void init() {
-        winW = Math.min(this.width - 20, 820);
-        winH = Math.min(this.height - 20, 472);
-        winX = (this.width - winW) / 2;
-        winY = (this.height - winH) / 2;
+    private void updateLayout(float uiScale) {
+        int vw = AetherUiRenderer.scaledWidth(this.width, uiScale);
+        int vh = AetherUiRenderer.scaledHeight(this.height, uiScale);
+        winW = Math.min(vw - 20, 820);
+        winH = Math.min(vh - 20, 472);
+        winX = (vw - winW) / 2;
+        winY = (vh - winH) / 2;
         sideW = Math.min(146, winW / 5);
         rightW = Math.min(226, winW * 28 / 100);
         gridX = winX + sideW + 10;
@@ -101,8 +103,14 @@ public final class AetheriumLockerScreen extends Screen {
         viewY = winY + 58;
         viewW = rightW - 6;
         viewH = winH - 126;
+    }
+
+    @Override
+    protected void init() {
         AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
+        updateLayout(client != null ? client.profiles().state().uiScale : 1.0f);
         if (client != null) {
+            client.cosmetics().pollCustomCapesIfChanged();
             PublicCapeProvider.requestLocalPlayerCape(minecraft, client.cosmetics());
         }
     }
@@ -146,32 +154,45 @@ public final class AetheriumLockerScreen extends Screen {
         if (client == null) return;
         AetherTheme theme = client.activeTheme();
         boolean vi = isVi(client);
+        float uiScale = client.profiles().state().uiScale;
+        updateLayout(uiScale);
+        int smx = (int) Math.round(AetherUiRenderer.unscaleX(mouseX, this.width, uiScale));
+        int smy = (int) Math.round(AetherUiRenderer.unscaleY(mouseY, this.height, uiScale));
         CosmeticManager mgr = client.cosmetics();
+        long nowMs = System.currentTimeMillis();
+        if (nowMs - lastCapePollMs >= 500L) {
+            lastCapePollMs = nowMs;
+            if (mgr.pollCustomCapesIfChanged()) {
+                showToast(vi ? "Đã cập nhật cape mới!" : "Capes reloaded!");
+            }
+        }
         CosmeticLoadout loadout = mgr.loadout();
 
         long nowNs = System.nanoTime();
         float dtSec = lastFrameNs == 0L ? 0.016f : Math.min(0.05f, (nowNs - lastFrameNs) / 1_000_000_000f);
         lastFrameNs = nowNs;
-        boolean previewHovered = AetherUiRenderer.hit(mouseX, mouseY, viewX, viewY, viewW, viewH);
+        boolean previewHovered = AetherUiRenderer.hit(smx, smy, viewX, viewY, viewW, viewH);
         if (!rotatingPreview && !previewHovered) {
             previewYawDeg = (previewYawDeg + dtSec * 20.0f) % 360f;
         }
 
+        AetherUiRenderer.beginUiScale(g, this.width, this.height, uiScale);
+
         // Main shell
         AetherUiRenderer.drawCard(g, theme, winX, winY, winW, winH, false);
 
-        drawLeftSidebar(g, mgr, loadout, theme, vi, mouseX, mouseY);
-        drawCenterHeader(g, mgr, loadout, theme, vi, mouseX, mouseY);
+        drawLeftSidebar(g, mgr, loadout, theme, vi, smx, smy);
+        drawCenterHeader(g, mgr, loadout, theme, vi, smx, smy);
 
-        g.enableScissor(gridX - 2, gridY - 2, gridX + gridW + 2, gridY + gridH + 2);
+        AetherUiRenderer.enableScaledScissor(g, this.width, this.height, uiScale, gridX - 2, gridY - 2, gridX + gridW + 2, gridY + gridH + 2);
         if (activeTab == NavTab.OUTFITS) {
-            drawOutfitsList(g, mgr, loadout, theme, vi, mouseX, mouseY);
+            drawOutfitsList(g, mgr, loadout, theme, vi, smx, smy);
         } else {
-            drawCosmeticGrid(g, mgr, loadout, theme, vi, mouseX, mouseY);
+            drawCosmeticGrid(g, mgr, loadout, theme, vi, smx, smy, uiScale);
         }
         g.disableScissor();
 
-        drawRightLoadoutPreview(g, mgr, loadout, theme, vi, mouseX, mouseY);
+        drawRightLoadoutPreview(g, mgr, loadout, theme, vi, smx, smy, uiScale);
 
         if (!statusToast.isEmpty() && System.currentTimeMillis() < toastExpireMs) {
             int tw = font.width(statusToast) + 20;
@@ -180,6 +201,8 @@ public final class AetheriumLockerScreen extends Screen {
             AetherUiRenderer.drawRoundedBox(g, tx, ty, tw, 20, 10, 0xEC11131A, theme.accent);
             g.text(font, statusToast, tx + 10, ty + 6, theme.accent, false);
         }
+
+        AetherUiRenderer.endUiScale(g, uiScale);
     }
 
     private void drawLeftSidebar(GuiGraphicsExtractor g, CosmeticManager mgr, CosmeticLoadout loadout, AetherTheme theme, boolean vi, int mx, int my) {
@@ -262,7 +285,7 @@ public final class AetheriumLockerScreen extends Screen {
         return out;
     }
 
-    private void drawCosmeticGrid(GuiGraphicsExtractor g, CosmeticManager mgr, CosmeticLoadout loadout, AetherTheme theme, boolean vi, int mx, int my) {
+    private void drawCosmeticGrid(GuiGraphicsExtractor g, CosmeticManager mgr, CosmeticLoadout loadout, AetherTheme theme, boolean vi, int mx, int my, float uiScale) {
         AetheriumCosmeticLayer.clearCardPreviews();
         CosmeticTextureRegistry.ensureMannequinSkin();
         CosmeticTextureRegistry.ensureEmptySkin();
@@ -293,7 +316,7 @@ public final class AetheriumLockerScreen extends Screen {
             AetherUiRenderer.drawGlow(g, x + cardW / 2 - 28, y + previewH / 2 - 28, 56, 56,
                     AetherTheme.withAlpha(item.primaryColor(), eq ? 0x2A : 0x18));
             if (slotIdx < cardStates.length) {
-                renderCard3DPreview(g, item, slotIdx, x + 2, y + 2, cardW - 4, previewH, hov);
+                renderCard3DPreview(g, item, slotIdx, x + 2, y + 2, cardW - 4, previewH, hov, uiScale);
                 slotIdx++;
             }
 
@@ -307,7 +330,7 @@ public final class AetheriumLockerScreen extends Screen {
         }
     }
 
-    private void renderCard3DPreview(GuiGraphicsExtractor g, CosmeticItem item, int slotIdx, int x, int y, int w, int h, boolean hovered) {
+    private void renderCard3DPreview(GuiGraphicsExtractor g, CosmeticItem item, int slotIdx, int x, int y, int w, int h, boolean hovered, float uiScale) {
         try {
             int y0 = Math.max(gridY, y);
             int y1 = Math.min(gridY + gridH, y + h);
@@ -390,7 +413,11 @@ public final class AetheriumLockerScreen extends Screen {
                     .rotateX((float) Math.toRadians(pitch))
                     .rotateZ((float) Math.PI)
                     .rotateY((float) Math.toRadians(yaw));
-            g.entity(st, entScale, offset, rot, null, x, y0, x + w, y1);
+            int sx0 = Math.round(x * uiScale);
+            int sy0 = Math.round(y0 * uiScale);
+            int sx1 = Math.round((x + w) * uiScale);
+            int sy1 = Math.round(y1 * uiScale);
+            g.entity(st, entScale * uiScale, offset, rot, null, sx0, sy0, sx1, sy1);
         } catch (Throwable ignored) {}
     }
 
@@ -426,7 +453,7 @@ public final class AetheriumLockerScreen extends Screen {
         g.text(font, add, gridX + (gridW - font.width(add)) / 2, y + 11, theme.accent, false);
     }
 
-    private void drawRightLoadoutPreview(GuiGraphicsExtractor g, CosmeticManager mgr, CosmeticLoadout loadout, AetherTheme theme, boolean vi, int mx, int my) {
+    private void drawRightLoadoutPreview(GuiGraphicsExtractor g, CosmeticManager mgr, CosmeticLoadout loadout, AetherTheme theme, boolean vi, int mx, int my, float uiScale) {
         g.fill(viewX - 5, winY + 10, viewX - 4, winY + winH - 10, theme.border);
 
         PlayerSkinHelper.drawPlayerHead(g, minecraft, viewX + 4, winY + 12, 16);
@@ -447,7 +474,7 @@ public final class AetheriumLockerScreen extends Screen {
         AetherUiRenderer.drawGlow(g, viewX + viewW / 2 - 58, viewY + viewH / 2 - 64, 116, 128,
                 AetherTheme.withAlpha(theme.accent, 0x1E));
 
-        render3DPlayerPreview(g, mgr, loadout);
+        render3DPlayerPreview(g, mgr, loadout, uiScale);
 
         // Quick 180° flip button (inspect cape & wings!) with crisp SDF icon
         int fx = viewX + viewW - 24;
@@ -469,7 +496,7 @@ public final class AetheriumLockerScreen extends Screen {
         g.text(font, hint, viewX + (viewW - font.width(hint)) / 2, sy + 14, theme.textMuted, false);
     }
 
-    private void render3DPlayerPreview(GuiGraphicsExtractor g, CosmeticManager mgr, CosmeticLoadout loadout) {
+    private void render3DPlayerPreview(GuiGraphicsExtractor g, CosmeticManager mgr, CosmeticLoadout loadout, float uiScale) {
         try {
             PlayerSkin base = PlayerSkinHelper.getLocalSkin(minecraft);
             CosmeticItem cloak = loadout.cosmeticsEnabled ? mgr.findById(loadout.getEquipped(CosmeticCategory.CLOAK)) : null;
@@ -501,9 +528,13 @@ public final class AetheriumLockerScreen extends Screen {
                     .rotateX((float) Math.toRadians(previewPitchDeg))
                     .rotateZ((float) Math.PI)
                     .rotateY((float) Math.toRadians(previewYawDeg));
-            float entScale = Math.max(48f, Math.min(82f, viewH * 0.34f));
-            g.entity(previewState, entScale, new Vector3f(0f, 0.92f, 0f), rot, null,
-                    viewX + 2, viewY + 2, viewX + viewW - 2, viewY + viewH - 2);
+            // Screen-space entity bounds multiplied by uiScale so model stays dead-center inside scaled viewport
+            float entScale = Math.max(48f, Math.min(82f, viewH * 0.34f)) * uiScale;
+            int sx0 = Math.round((viewX + 2) * uiScale);
+            int sy0 = Math.round((viewY + 2) * uiScale);
+            int sx1 = Math.round((viewX + viewW - 2) * uiScale);
+            int sy1 = Math.round((viewY + viewH - 2) * uiScale);
+            g.entity(previewState, entScale, new Vector3f(0f, 0.95f, 0f), rot, null, sx0, sy0, sx1, sy1);
         } catch (Throwable ignored) {}
     }
 
@@ -532,9 +563,12 @@ public final class AetheriumLockerScreen extends Screen {
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean isDouble) {
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
-        double mx = event.x(), my = event.y();
         AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
         if (client == null) return false;
+        float uiScale = client.profiles().state().uiScale;
+        updateLayout(uiScale);
+        double mx = AetherUiRenderer.unscaleX(event.x(), this.width, uiScale);
+        double my = AetherUiRenderer.unscaleY(event.y(), this.height, uiScale);
         boolean vi = isVi(client);
         CosmeticManager mgr = client.cosmetics();
         CosmeticLoadout loadout = mgr.loadout();
@@ -679,10 +713,14 @@ public final class AetheriumLockerScreen extends Screen {
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
         if (rotatingPreview) {
-            previewYawDeg = (previewYawDeg + (float) (event.x() - lastRotX) * 1.15f) % 360f;
-            previewPitchDeg = Math.max(-55f, Math.min(55f, previewPitchDeg + (float) (event.y() - lastRotY) * 0.85f));
-            lastRotX = event.x();
-            lastRotY = event.y();
+            AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
+            float uiScale = client != null ? client.profiles().state().uiScale : 1.0f;
+            double mx = AetherUiRenderer.unscaleX(event.x(), this.width, uiScale);
+            double my = AetherUiRenderer.unscaleY(event.y(), this.height, uiScale);
+            previewYawDeg = (previewYawDeg + (float) (mx - lastRotX) * 1.15f) % 360f;
+            previewPitchDeg = Math.max(-55f, Math.min(55f, previewPitchDeg + (float) (my - lastRotY) * 0.85f));
+            lastRotX = mx;
+            lastRotY = my;
             return true;
         }
         return super.mouseDragged(event, dx, dy);

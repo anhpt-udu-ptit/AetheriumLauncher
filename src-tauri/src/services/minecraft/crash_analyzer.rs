@@ -122,12 +122,25 @@ pub fn analyze_crash_log(
         };
     }
 
+    if exit_code == 0 {
+        return CrashAnalysisReport {
+            error_code: 0,
+            category: "NORMAL_EXIT".to_string(),
+            summary_vi: "Minecraft đã đóng bình thường (mã thoát 0).".to_string(),
+            summary_en: "Minecraft exited normally (exit code 0).".to_string(),
+            causes: vec![],
+            recommendations: vec![],
+            offending_mods,
+            raw_excerpt,
+            is_jvm_or_early_crash: false,
+        };
+    }
+
     // 3. Mixin Apply / Transformer Conflict
     if lower.contains("mixinapplyerror")
         || lower.contains("mixintransformererror")
         || lower.contains("mixinprepareerror")
         || lower.contains("critical injection failure")
-        || lower.contains("org.spongepowered.asm.mixin")
     {
         return CrashAnalysisReport {
             error_code: exit_code,
@@ -243,7 +256,6 @@ pub fn analyze_crash_log(
         || lower.contains("nvoglv64.dll")
         || lower.contains("atio6axx.dll")
         || lower.contains("ig75icd64.dll")
-        || lower.contains("org.lwjgl")
     {
         return CrashAnalysisReport {
             error_code: exit_code,
@@ -264,19 +276,7 @@ pub fn analyze_crash_log(
         };
     }
 
-    if exit_code == 0 {
-        return CrashAnalysisReport {
-            error_code: 0,
-            category: "NORMAL_EXIT".to_string(),
-            summary_vi: "Minecraft đã đóng bình thường (mã thoát 0).".to_string(),
-            summary_en: "Minecraft exited normally (exit code 0).".to_string(),
-            causes: vec![],
-            recommendations: vec![],
-            offending_mods,
-            raw_excerpt,
-            is_jvm_or_early_crash: false,
-        };
-    }
+    // 5. LWJGL / OpenGL / GPU driver crash already checked above.
 
     CrashAnalysisReport {
         error_code: exit_code,
@@ -331,11 +331,11 @@ fn read_fallback_logs(instance_dir: &Path) -> Vec<String> {
 }
 
 fn detect_required_java_from_class_version(text: &str) -> Option<u32> {
-    // Look for patterns like "class file version 65.0"
+    // Search on lowercased text directly so Unicode case-folding cannot invalidate byte offsets on `text`.
     let marker = "class file version ";
     let lower = text.to_lowercase();
     if let Some(idx) = lower.find(marker) {
-        let rest = &text[idx + marker.len()..];
+        let rest = &lower[idx + marker.len()..];
         let num_str: String = rest
             .chars()
             .take_while(|c| c.is_ascii_digit())
@@ -364,11 +364,11 @@ fn extract_offending_mods(lines: &[String]) -> Vec<String> {
             }
         }
 
-        // Extract "from mod <modid>" or "for mod <modid>"
+        // Extract "from mod <modid>" or "for mod <modid>" safely from `lower`.
         for pattern in ["from mod ", "for mod ", "mod id: '", "mod '"] {
             if let Some(idx) = lower.find(pattern) {
                 let start = idx + pattern.len();
-                let candidate: String = line[start..]
+                let candidate: String = lower[start..]
                     .chars()
                     .take_while(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
                     .collect();

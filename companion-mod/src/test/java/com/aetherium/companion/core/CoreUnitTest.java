@@ -162,7 +162,7 @@ class CoreUnitTest {
 
         var loadout = com.aetherium.companion.core.cosmetics.CosmeticLoadout.createDefault();
         assertTrue(loadout.hasAnyEquipped());
-        assertTrue(loadout.syncPublicCapes);
+        assertFalse(loadout.syncPublicCapes);
         loadout.toggleEquip(com.aetherium.companion.core.cosmetics.CosmeticCategory.BODYWEAR, "wings_crystal_emerald");
         assertEquals("wings_crystal_emerald", loadout.getEquipped(com.aetherium.companion.core.cosmetics.CosmeticCategory.BODYWEAR));
         loadout.saveCurrentToOutfit("PvP Fit");
@@ -314,6 +314,130 @@ class CoreUnitTest {
                         "Direct import/reference to platform.mixin in non-Mixin class: " + file.getFileName()
                 );
             }
+        }
+    }
+
+    @Test
+    void testFontStitcherUsesUniqueGenerationPrefixes() throws Exception {
+        Path fontManager = Path.of("src/main/java/com/aetherium/companion/platform/render/AetheriumFontManager.java");
+        String src = java.nio.file.Files.readString(fontManager);
+        assertTrue(src.contains("int gen = ++stitchGeneration;"),
+                "AetheriumFontManager must increment stitchGeneration on each reload");
+        assertFalse(src.contains("buildFontSet(tm, HUD_FONT_ID,"),
+                "HUD FontSet stitch prefix must not reuse fixed HUD_FONT_ID");
+        assertFalse(src.contains("buildFontSet(tm, UI_FONT_ID,"),
+                "UI FontSet stitch prefix must not reuse fixed UI_FONT_ID");
+        assertTrue(src.contains("stitchPath(\"hud_font\", gen)")
+                && src.contains("stitchPath(\"ui_font\", gen)")
+                && src.contains("stitchPath(\"mc_override_font\", gen)"),
+                "All three FontSet scopes must use generation-scoped stitch prefixes");
+    }
+
+    @Test
+    void testFontTextureMixinRegisteredAndUsesLinear() throws Exception {
+        String mixinJson = java.nio.file.Files.readString(Path.of("src/main/resources/aetherium_companion.mixins.json"));
+        assertTrue(mixinJson.contains("\"FontTextureMixin\""), "FontTextureMixin must be registered in mixins.json");
+        String src = java.nio.file.Files.readString(Path.of("src/main/java/com/aetherium/companion/platform/mixin/FontTextureMixin.java"));
+        assertTrue(src.contains("FilterMode.LINEAR"), "FontTextureMixin must enable FilterMode.LINEAR");
+        assertTrue(src.contains("aetherium_companion:"), "FontTextureMixin must only affect aetherium_companion font atlases");
+    }
+
+    @Test
+    void testGlyphRenderStateMixinRegisteredAndUsesLinear() throws Exception {
+        String mixinJson = java.nio.file.Files.readString(Path.of("src/main/resources/aetherium_companion.mixins.json"));
+        assertTrue(mixinJson.contains("\"GlyphRenderStateMixin\""), "GlyphRenderStateMixin must be registered in mixins.json");
+        String src = java.nio.file.Files.readString(Path.of("src/main/java/com/aetherium/companion/platform/mixin/GlyphRenderStateMixin.java"));
+        assertTrue(src.contains("method = \"textureSetup\""), "GlyphRenderStateMixin must hook textureSetup");
+        assertTrue(src.contains("FilterMode.LINEAR"), "GlyphRenderStateMixin must override NEAREST with FilterMode.LINEAR");
+        assertTrue(src.contains("aetherium_companion:"), "GlyphRenderStateMixin must only affect aetherium_companion font atlases");
+    }
+
+    @Test
+    void testDashboardFontSearchAndSourceFilterWired() throws Exception {
+        String src = java.nio.file.Files.readString(Path.of("src/main/java/com/aetherium/companion/platform/ui/AetheriumDashboardScreen.java"));
+        assertTrue(src.contains("private String fontSourceFilter = \"all\";"), "fontSourceFilter state missing");
+        int start = src.indexOf("private boolean clickSettingsFonts");
+        assertTrue(start > 0, "clickSettingsFonts missing");
+        int end = src.indexOf("private void applyFontToScope", start);
+        String body = src.substring(start, end);
+        assertTrue(body.contains("fontSearchFocused = true;\n            searchFocused = false;\n            return true;")
+                || body.contains("fontSearchFocused = true;\r\n            searchFocused = false;\r\n            return true;"),
+                "Clicking font search box must consume click and return true");
+        assertTrue(body.contains("fontSourceFilter = srcIds[i];"), "Source filter pills must update fontSourceFilter");
+    }
+
+    @Test
+    void testUiScaleScissorDoesNotDoubleScale() throws Exception {
+        String src = java.nio.file.Files.readString(Path.of("src/main/java/com/aetherium/companion/platform/render/AetherUiRenderer.java"));
+        int start = src.indexOf("public static void enableScaledScissor");
+        assertTrue(start > 0, "enableScaledScissor method missing");
+        int end = src.indexOf('}', start);
+        String body = src.substring(start, end);
+        assertFalse(body.contains("* s"), "enableScaledScissor must not re-multiply by uiScale");
+        assertTrue(body.contains("g.enableScissor(x1, y1, x2, y2);"), "enableScaledScissor must delegate directly");
+    }
+
+    @Test
+    void testCustomCapeHotReloadDetectsAddModifyDelete() throws Exception {
+        Path tmp = java.nio.file.Files.createTempDirectory("aetherium-cape-test");
+        com.aetherium.companion.core.cosmetics.CosmeticManager mgr =
+                new com.aetherium.companion.core.cosmetics.CosmeticManager(tmp);
+        List<String> changed = new java.util.ArrayList<>();
+        mgr.setOnCustomCapeChanged(changed::add);
+        mgr.load();
+        try {
+            assertFalse(mgr.pollCustomCapesIfChanged(), "No changes expected initially");
+
+            Path capeFile = mgr.capesDir().resolve("live_test.png");
+            java.nio.file.Files.write(capeFile, new byte[]{1, 2, 3, 4});
+            assertTrue(mgr.pollCustomCapesIfChanged(), "Adding a cape must trigger hot-reload");
+            assertNotNull(mgr.findById("custom_cape_live_test"), "Added cape must appear in allItems");
+            assertTrue(changed.contains("custom_cape_live_test"), "Callback must receive added cape ID");
+
+            changed.clear();
+            java.nio.file.Files.write(capeFile, new byte[]{1, 2, 3, 4, 5, 6, 7, 8});
+            assertTrue(mgr.pollCustomCapesIfChanged(), "Modifying a cape must trigger hot-reload");
+            assertTrue(changed.contains("custom_cape_live_test"), "Callback must receive modified cape ID");
+
+            changed.clear();
+            java.nio.file.Files.delete(capeFile);
+            assertTrue(mgr.pollCustomCapesIfChanged(), "Deleting a cape must trigger hot-reload");
+            assertNull(mgr.findById("custom_cape_live_test"), "Deleted cape must be removed from allItems");
+            assertTrue(changed.contains("custom_cape_live_test"), "Callback must receive deleted cape ID");
+        } finally {
+            mgr.stopCapeWatcher();
+            try (var s = java.nio.file.Files.walk(tmp)) {
+                s.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                    try { java.nio.file.Files.deleteIfExists(p); } catch (Exception ignored) {}
+                });
+            }
+        }
+    }
+
+    @Test
+    void testVietnameseDFallbackAndLockerPreviewScaling() throws Exception {
+        String fontSrc = java.nio.file.Files.readString(Path.of("src/main/java/com/aetherium/companion/platform/render/AetheriumFontManager.java"));
+        assertTrue(fontSrc.contains("\"be_vietnam_pro.ttf\", \"noto_sans.ttf\""),
+                "be_vietnam_pro.ttf must be first in BUNDLED_FALLBACKS for clean Vietnamese Đ/diacritics");
+        assertTrue(fontSrc.contains("skipBrokenDStroke"),
+                "AetheriumFontManager must detect and skip broken U+0110 glyphs whose bar floats above D");
+        String lockerSrc = java.nio.file.Files.readString(Path.of("src/main/java/com/aetherium/companion/platform/ui/AetheriumLockerScreen.java"));
+        assertTrue(lockerSrc.contains("Math.round((viewX + 2) * uiScale)"),
+                "Locker 3D player preview bounds must be scaled by uiScale so model stays centered");
+    }
+
+    @Test
+    void testCompiled3DCosmeticModelsValid() {
+        var catalog = com.aetherium.companion.core.cosmetics.CosmeticModelData.loadCatalog();
+        assertTrue(catalog.size() >= 30, "Expected >=30 compiled 3D cosmetic models, found " + catalog.size());
+        Path base = Path.of("src/main/resources/assets/aetherium_companion/cosmetics");
+        assertTrue(java.nio.file.Files.isRegularFile(base.resolve("LICENSES.md")), "LICENSES.md must be bundled for attribution");
+        for (var entry : catalog) {
+            var model = com.aetherium.companion.core.cosmetics.CosmeticModelData.loadFromResource(entry.id);
+            assertNotNull(model, "Missing model JSON for " + entry.id);
+            assertFalse(model.cubes.isEmpty(), "Model has no cubes: " + entry.id);
+            assertTrue(java.nio.file.Files.isRegularFile(base.resolve("textures").resolve(entry.id + ".png")),
+                    "Missing packed atlas PNG for " + entry.id);
         }
     }
 }

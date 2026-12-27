@@ -16,6 +16,8 @@ pub struct UpdateAssetInfo {
     pub download_url: String,
     pub size: u64,
     pub kind: String, // "msi" | "exe" | "zip" | "other"
+    #[serde(default)]
+    pub sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -157,8 +159,16 @@ pub fn validate_github_repo(repo: &str) -> AppResult<String> {
     Ok(repo_clean.to_string())
 }
 
-/// Validate updater download URL: HTTPS only and restricted to official GitHub release hosts.
+/// Validate updater download URL: HTTPS only, restricted to official GitHub release hosts,
+/// and locked to `expected_repo` when pointing to `github.com`.
 pub fn validate_update_download_url(raw_url: &str) -> AppResult<reqwest::Url> {
+    validate_update_download_url_for_repo(raw_url, None)
+}
+
+pub fn validate_update_download_url_for_repo(
+    raw_url: &str,
+    expected_repo: Option<&str>,
+) -> AppResult<reqwest::Url> {
     let parsed = reqwest::Url::parse(raw_url.trim())
         .map_err(|e| AppError::from(format!("Invalid update download URL: {}", e)))?;
     if parsed.scheme() != "https" {
@@ -178,7 +188,51 @@ pub fn validate_update_download_url(raw_url: &str) -> AppResult<reqwest::Url> {
             host
         )));
     }
+    if host == "github.com" {
+        if let Some(repo) = expected_repo.map(str::trim).filter(|s| !s.is_empty()) {
+            let expected_prefix = format!("/{}/releases/download/", repo.to_ascii_lowercase());
+            if !parsed.path().to_ascii_lowercase().starts_with(&expected_prefix) {
+                return Err(AppError::from(format!(
+                    "Update download URL does not match expected repository '{}'",
+                    repo
+                )));
+            }
+        }
+    }
     Ok(parsed)
+}
+
+pub fn parse_sha256_sums(raw: &str) -> std::collections::HashMap<String, String> {
+    let mut map = std::collections::HashMap::new();
+    for line in raw.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let mut parts = trimmed.split_whitespace();
+        let (Some(hash), Some(name)) = (parts.next(), parts.next()) else {
+            continue;
+        };
+        if hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit()) {
+            let clean_name = name.trim_start_matches('*');
+            map.insert(clean_name.to_ascii_lowercase(), hash.to_ascii_lowercase());
+        }
+    }
+    map
+}
+
+fn verify_file_sha256_hex(path: &Path, expected_hex: &str) -> AppResult<()> {
+    use sha2::{Digest, Sha256};
+    let bytes = std::fs::read(path)?;
+    let actual = hex::encode(Sha256::digest(&bytes));
+    if !actual.eq_ignore_ascii_case(expected_hex.trim()) {
+        return Err(AppError::from(format!(
+            "SHA-256 verification failed for update installer (expected {}, got {})",
+            expected_hex.trim(),
+            actual
+        )));
+    }
+    Ok(())
 }
 
 /// Sanitize downloaded installer file name to prevent path traversal and ensure `.msi`/`.exe`.
@@ -288,14 +342,39 @@ pub async fn check_github_release_update(
     let latest_version = release.tag_name.trim().trim_start_matches('v').to_string();
     let is_newer = compare_semver(current_version, &latest_version) == Ordering::Greater;
 
+    let sha256_url = release
+        .assets
+        .iter()
+        .find(|a| a.name.eq_ignore_ascii_case("SHA256SUMS.txt"))
+        .map(|a| a.browser_download_url.clone());
+
+    let mut checksums = std::collections::HashMap::new();
+    if let Some(sums_url) = sha256_url {
+        if let Ok(valid_sums_url) = validate_update_download_url_for_repo(&sums_url, Some(&target_repo)) {
+            if let Ok(resp) = client.get(valid_sums_url).send().await {
+                if resp.status().is_success() {
+                    if let Ok(text) = resp.text().await {
+                        if text.len() <= 256 * 1024 {
+                            checksums = parse_sha256_sums(&text);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     let assets: Vec<UpdateAssetInfo> = release
         .assets
         .into_iter()
-        .map(|a| UpdateAssetInfo {
-            kind: classify_asset_kind(&a.name),
-            name: a.name,
-            download_url: a.browser_download_url,
-            size: a.size,
+        .map(|a| {
+            let sha256 = checksums.get(&a.name.to_ascii_lowercase()).cloned();
+            UpdateAssetInfo {
+                kind: classify_asset_kind(&a.name),
+                name: a.name,
+                download_url: a.browser_download_url,
+                size: a.size,
+                sha256,
+            }
         })
         .collect();
 
@@ -328,15 +407,18 @@ pub async fn check_github_release_update(
     })
 }
 
-/// Download installer file and launch update script, then exit current app.
+/// Download installer file, verify against expected release checksum when available,
+/// and launch update script, then exit current app.
 pub async fn download_and_apply_update(
     app: &tauri::AppHandle,
     download_url: &str,
     file_name: &str,
     kind: &str,
     relaunch: bool,
+    expected_repo: Option<&str>,
+    expected_sha256: Option<&str>,
 ) -> AppResult<String> {
-    let validated_url = validate_update_download_url(download_url)?;
+    let validated_url = validate_update_download_url_for_repo(download_url, expected_repo)?;
     let safe_file_name = sanitize_installer_filename(file_name, kind)?;
 
     let client = reqwest::Client::builder()
@@ -360,7 +442,11 @@ pub async fn download_and_apply_update(
     }
 
     let total_bytes = res.content_length().unwrap_or(0);
-    let temp_dir = std::env::temp_dir().join("aetherium-launcher-updater");
+    // Unique per-run directory reduces TOCTOU tampering risk inside shared %TEMP%.
+    let temp_dir = std::env::temp_dir().join(format!(
+        "aetherium-launcher-updater-{}",
+        uuid::Uuid::new_v4().simple()
+    ));
     tokio::fs::create_dir_all(&temp_dir).await?;
 
     let installer_path = temp_dir.join(&safe_file_name);
@@ -436,6 +522,40 @@ pub async fn download_and_apply_update(
                 e
             ))
         })?;
+
+    if let Some(expected_hash) = expected_sha256.map(str::trim).filter(|s| !s.is_empty()) {
+        if let Err(err) = verify_file_sha256_hex(&installer_path, expected_hash) {
+            let _ = tokio::fs::remove_file(&installer_path).await;
+            let _ = app.emit(
+                "download-progress",
+                DownloadTaskProgress {
+                    task_id: "launcher-update".to_string(),
+                    title: format!("Lỗi kiểm tra SHA-256: {}", safe_file_name),
+                    completed_files: 0,
+                    total_files: 1,
+                    bytes_downloaded: downloaded_bytes,
+                    total_bytes: total_bytes.max(downloaded_bytes),
+                    speed_bps: 0,
+                    status: "error".to_string(),
+                },
+            );
+            return Err(err);
+        }
+    }
+
+    let _ = app.emit(
+        "download-progress",
+        DownloadTaskProgress {
+            task_id: "launcher-update".to_string(),
+            title: format!("Đã tải xong bản cập nhật: {}", safe_file_name),
+            completed_files: 1,
+            total_files: 1,
+            bytes_downloaded: downloaded_bytes,
+            total_bytes: total_bytes.max(downloaded_bytes),
+            speed_bps: 0,
+            status: "completed".to_string(),
+        },
+    );
 
     // Notify ready to install
     let ready_progress = UpdaterProgressPayload {
@@ -808,6 +928,31 @@ mod tests {
         assert!(validate_update_download_url("https://objects.githubusercontent.com/file.exe").is_ok());
         assert!(validate_update_download_url("http://github.com/org/repo/app.msi").is_err());
         assert!(validate_update_download_url("https://evil.example.com/payload.exe").is_err());
+        assert!(validate_update_download_url_for_repo(
+            "https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/download/v1.0.0/app.msi",
+            Some("anhpt-udu-ptit/AetheriumLauncher")
+        )
+        .is_ok());
+        assert!(validate_update_download_url_for_repo(
+            "https://github.com/evil/other/releases/download/v1.0.0/app.msi",
+            Some("anhpt-udu-ptit/AetheriumLauncher")
+        )
+        .is_err());
+
+        let sums = parse_sha256_sums(
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  Aetherium-Launcher-v1.0.0-windows-x64.msi\n\
+             invalid line\n\
+             fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210 *setup.exe",
+        );
+        assert_eq!(sums.len(), 2);
+        assert_eq!(
+            sums.get("aetherium-launcher-v1.0.0-windows-x64.msi").map(String::as_str),
+            Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef")
+        );
+        assert_eq!(
+            sums.get("setup.exe").map(String::as_str),
+            Some("fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210")
+        );
 
         assert!(sanitize_installer_filename("Aetherium_1.0.msi", "msi").is_ok());
         assert!(sanitize_installer_filename("..\\..\\startup\\evil.exe", "exe").is_err());

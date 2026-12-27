@@ -479,15 +479,12 @@ export const InstancesPage: React.FC = () => {
   const [checkingModUpdates, setCheckingModUpdates] = useState(false);
   const [copiedFolder, setCopiedFolder] = useState(false);
 
-  // Edit Instance Modal
-  const [editOpen, setEditOpen] = useState(false);
+  // Inline Instance Editor state (dead modal removed)
   const [editName, setEditName] = useState('');
   const [editRamMb, setEditRamMb] = useState(4096);
   const [editJvmPreset, setEditJvmPreset] = useState<JvmPreset>('AikarG1GC');
   const [editLoader, setEditLoader] = useState<ModLoaderType>('Vanilla');
   const [editLoaderVersion, setEditLoaderVersion] = useState('');
-  const [editLoaderVersions, setEditLoaderVersions] = useState<LoaderVersionEntry[]>([]);
-  const [loadingEditLoaders, setLoadingEditLoaders] = useState(false);
 
   // Options.txt Editor state
   const [mcOptions, setMcOptions] = useState<MinecraftOptionsSummary | null>(null);
@@ -547,17 +544,16 @@ export const InstancesPage: React.FC = () => {
   }, [instances, filterQuery, loaderFilter, sortBy]);
 
   useEffect(() => {
-    if (!createOpen && !editOpen && !previewShot) return;
+    if (!createOpen && !previewShot) return;
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setCreateOpen(false);
-        setEditOpen(false);
         setPreviewShot(null);
       }
     };
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
-  }, [createOpen, editOpen, previewShot]);
+  }, [createOpen, previewShot]);
 
   // Load MC versions when modal opens
   useEffect(() => {
@@ -598,32 +594,6 @@ export const InstancesPage: React.FC = () => {
         setNewLoaderVersion('');
       });
   }, [createOpen, newLoader, newMcVersion]);
-
-  // Load Loader versions for Edit Instance modal
-  useEffect(() => {
-    if (!editOpen || !selectedInstance || editLoader === 'Vanilla') {
-      setEditLoaderVersions([]);
-      setLoadingEditLoaders(false);
-      if (editLoader === 'Vanilla') setEditLoaderVersion('');
-      return;
-    }
-    let active = true;
-    setLoadingEditLoaders(true);
-    tauriClient
-      .listLoaderVersions(editLoader, selectedInstance.mc_version)
-      .then((list) => {
-        if (active) setEditLoaderVersions(list);
-      })
-      .catch(() => {
-        if (active) setEditLoaderVersions([]);
-      })
-      .finally(() => {
-        if (active) setLoadingEditLoaders(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [editOpen, editLoader, selectedInstance?.mc_version]);
 
   const loadInspectorData = useCallback(async () => {
     if (!selectedInstance) return;
@@ -2072,7 +2042,8 @@ export const InstancesPage: React.FC = () => {
                 : null;
             return (
             <>
-              {/* FULL INSTANCE DETAIL WORKSPACE (shown only when Gear ⚙️ is opened) */}
+              {/* FULL INSTANCE DETAIL WORKSPACE (shown only when Gear is opened and instance exists) */}
+              {selectedInstance && (
               <div
                 className={
                   instanceSettingsOpen
@@ -3900,6 +3871,7 @@ export const InstancesPage: React.FC = () => {
               )}
               </div>
               </div>
+              )}
 
               {/* RIGHT DOCKED SUMMARY INSPECTOR (clean Lunar-style panel in both Grid & Detail views) */}
               <div
@@ -4246,147 +4218,6 @@ export const InstancesPage: React.FC = () => {
           )}
         </aside>
       </div>
-
-      {/* Edit Instance Modal */}
-      {editOpen && selectedInstance && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ background: 'rgba(0, 0, 0, 0.65)', backdropFilter: 'blur(6px)' }}
-        >
-          <UiverseCard elevated padding="lg" className="w-full max-w-md flex flex-col gap-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-sm font-bold">
-                {language === 'vi' ? 'Chỉnh sửa Instance' : 'Edit Instance'}
-              </h2>
-              <button type="button" onClick={() => setEditOpen(false)} className="p-1 opacity-70 hover:opacity-100">
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-            <label className="flex flex-col gap-1 text-xs">
-              <span className="font-semibold">{translate(language, 'instances.instanceName')}</span>
-              <input
-                className="ui-input text-xs"
-                value={editName}
-                onChange={(e) => setEditName(e.target.value)}
-              />
-            </label>
-            <div className="flex flex-col gap-2 text-xs">
-              <span className="font-semibold">
-                {translate(language, 'instances.modLoader')} ({selectedInstance.mc_version})
-              </span>
-              <div className="flex flex-wrap gap-1.5">
-                {LOADERS.map((ldr) => (
-                  <TactileButton
-                    key={ldr}
-                    variant={editLoader === ldr ? 'primary' : 'secondary'}
-                    size="sm"
-                    onClick={() => {
-                      if (ldr !== editLoader) {
-                        setEditLoader(ldr);
-                        setEditLoaderVersion('');
-                      }
-                    }}
-                  >
-                    {ldr}
-                  </TactileButton>
-                ))}
-              </div>
-            </div>
-            {editLoader !== 'Vanilla' && (
-              <div className="flex flex-col gap-1 text-xs">
-                <span className="font-semibold">
-                  {translate(language, 'instances.loaderVersion')}
-                </span>
-                <UiverseSelect
-                  ariaLabel="Edit Loader Version"
-                  value={editLoaderVersion}
-                  onChange={setEditLoaderVersion}
-                  options={[
-                    {
-                      value: '',
-                      label: loadingEditLoaders
-                        ? language === 'vi'
-                          ? 'Đang tải danh sách phiên bản...'
-                          : 'Loading versions...'
-                        : language === 'vi'
-                          ? 'Tự động (Bản mới nhất)'
-                          : 'Auto (Latest Compatible)',
-                    },
-                    ...(editLoaderVersion &&
-                    !editLoaderVersions.some((lv) => lv.version === editLoaderVersion)
-                      ? [
-                          {
-                            value: editLoaderVersion,
-                            label: `${editLoaderVersion} (${language === 'vi' ? 'Hiện tại' : 'Current'})`,
-                          },
-                        ]
-                      : []),
-                    ...editLoaderVersions.map((lv) => ({
-                      value: lv.version,
-                      label: `${lv.version} ${lv.stable ? '(Stable)' : '(Beta)'}`,
-                    })),
-                  ]}
-                  className="w-full"
-                />
-              </div>
-            )}
-            <label className="flex flex-col gap-1 text-xs">
-              <div className="flex justify-between font-semibold">
-                <span>{translate(language, 'instances.ramMb')}</span>
-                <span className="font-mono-tech">{editRamMb} MB</span>
-              </div>
-              <input
-                type="range"
-                min={1024}
-                max={16384}
-                step={512}
-                value={editRamMb}
-                onChange={(e) => setEditRamMb(Number(e.target.value))}
-                className="ui-slider"
-              />
-            </label>
-            <div className="flex flex-col gap-1 text-xs">
-              <span className="font-semibold">{translate(language, 'instances.jvmPreset')}</span>
-              <UiverseSelect
-                ariaLabel="JVM Preset"
-                value={editJvmPreset}
-                onChange={(val) => setEditJvmPreset(val as JvmPreset)}
-                options={JVM_PRESETS.map((p) => ({ value: p, label: p }))}
-                className="w-full"
-              />
-            </div>
-            <div className="flex justify-end gap-2 pt-2 border-t border-[var(--ui-border-color)]">
-              <TactileButton variant="ghost" size="sm" onClick={() => setEditOpen(false)}>
-                {language === 'vi' ? 'Hủy' : 'Cancel'}
-              </TactileButton>
-              <TactileButton
-                variant="primary"
-                size="sm"
-                onClick={async () => {
-                  try {
-                    await updateInstance({
-                      instanceId: selectedInstance.id,
-                      name: editName,
-                      ramMb: editRamMb,
-                      jvmPreset: editJvmPreset,
-                      loader: editLoader,
-                      loaderVersion: editLoader === 'Vanilla' ? '' : editLoaderVersion,
-                    });
-                    setEditOpen(false);
-                  } catch (err) {
-                    setActionMsg({
-                      type: 'err',
-                      text: err instanceof Error ? err.message : String(err),
-                    });
-                  }
-                }}
-              >
-                {language === 'vi' ? 'Lưu thay đổi' : 'Save Changes'}
-              </TactileButton>
-            </div>
-          </UiverseCard>
-        </div>
-      )}
 
       {/* Create Instance Modal */}
       {createOpen && (

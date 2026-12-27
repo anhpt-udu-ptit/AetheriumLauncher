@@ -1031,7 +1031,11 @@ export const AccountsSkinPage: React.FC = () => {
             color: 'var(--ui-text-primary)',
           }}
         >
-          <PlayerHeadAvatar username={activeAccount?.username} size={20} />
+          <PlayerHeadAvatar
+            username={activeAccount?.username}
+            skinUrl={activeAccount?.skin_url}
+            size={20}
+          />
           <span className="truncate max-w-[180px]">
             {activeAccount
               ? activeAccount.username
@@ -1095,7 +1099,11 @@ export const AccountsSkinPage: React.FC = () => {
                       }}
                       className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
                     >
-                      <PlayerHeadAvatar username={acc.username} size={28} />
+                      <PlayerHeadAvatar
+                        username={acc.username}
+                        skinUrl={acc.skin_url}
+                        size={28}
+                      />
                       <div className="min-w-0">
                         <div className="text-xs font-bold truncate" style={{ color: 'var(--ui-text-primary)' }}>
                           {acc.username}

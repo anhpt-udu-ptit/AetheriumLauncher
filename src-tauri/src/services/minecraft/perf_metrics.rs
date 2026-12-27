@@ -150,7 +150,7 @@ pub fn parse_gc_log_stats(gc_log_path: &Path) -> (u32, Option<f64>) {
     let mut max_ms: Option<f64> = None;
 
     for line in content.lines() {
-        if !line.contains("Pause") && !line.contains("ms") {
+        if !line.contains("Pause") || !line.contains("ms") {
             continue;
         }
         // Look for tokens ending in "ms" such as "12.345ms"

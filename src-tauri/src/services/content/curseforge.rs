@@ -2,7 +2,6 @@ use std::collections::{BTreeSet, HashSet};
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use tauri::Emitter;
@@ -242,27 +241,42 @@ struct CfModpackManifestFile {
     required: Option<bool>,
 }
 
-const EMBEDDED_CF_KEY_MASK: [u8; 8] = [0x5A, 0x3C, 0x71, 0x2E, 0x9F, 0x47, 0x1D, 0x83];
-const EMBEDDED_CF_KEY_OBF: [u8; 60] = [
-    0x7E, 0x0E, 0x10, 0x0A, 0xAE, 0x77, 0x39, 0xC9, 0x6E, 0x68, 0x1C, 0x6A,
-    0xAE, 0x77, 0x65, 0xAD, 0x31, 0x76, 0x47, 0x67, 0xF3, 0x35, 0x76, 0xB2,
-    0x10, 0x58, 0x3D, 0x46, 0xEA, 0x23, 0x28, 0xE2, 0x13, 0x55, 0x3C, 0x54,
-    0xFA, 0x05, 0x6B, 0xCD, 0x62, 0x09, 0x3F, 0x62, 0xF8, 0x70, 0x4E, 0xC7,
-    0x75, 0x7A, 0x05, 0x57, 0xD4, 0x13, 0x56, 0xF3, 0x03, 0x76, 0x03, 0x69,
-];
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum CfEndpoint {
+    Direct { base_url: String, api_key: String },
+    Proxy { base_url: String },
+}
 
-fn embedded_default_api_key() -> &'static str {
-    static DECODED: OnceLock<String> = OnceLock::new();
-    DECODED
-        .get_or_init(|| {
-            let bytes: Vec<u8> = EMBEDDED_CF_KEY_OBF
-                .iter()
-                .enumerate()
-                .map(|(i, b)| b ^ EMBEDDED_CF_KEY_MASK[i % EMBEDDED_CF_KEY_MASK.len()])
-                .collect();
-            String::from_utf8(bytes).unwrap_or_default()
-        })
-        .as_str()
+impl CfEndpoint {
+    fn base_url(&self) -> &str {
+        match self {
+            CfEndpoint::Direct { base_url, .. } | CfEndpoint::Proxy { base_url } => base_url,
+        }
+    }
+}
+
+fn apply_cf_auth(req: reqwest::RequestBuilder, endpoint: &CfEndpoint) -> reqwest::RequestBuilder {
+    match endpoint {
+        CfEndpoint::Direct { api_key, .. } => req.header("x-api-key", api_key),
+        CfEndpoint::Proxy { .. } => req,
+    }
+}
+
+fn normalize_proxy_base_url(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return None;
+    }
+    let parsed = reqwest::Url::parse(trimmed).ok()?;
+    if parsed.scheme() != "https" {
+        return None;
+    }
+    let with_v1 = if trimmed.ends_with("/v1") {
+        trimmed.to_string()
+    } else {
+        format!("{}/v1", trimmed)
+    };
+    Some(with_v1)
 }
 
 fn builtin_api_key() -> Option<&'static str> {
@@ -270,18 +284,14 @@ fn builtin_api_key() -> Option<&'static str> {
         .or(option_env!("CURSEFORGE_API_KEY"))
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .or_else(|| {
-            let k = embedded_default_api_key().trim();
-            if k.is_empty() {
-                None
-            } else {
-                Some(k)
-            }
-        })
+}
+
+fn builtin_proxy_base_url() -> Option<String> {
+    option_env!("AETHERIUM_CURSEFORGE_PROXY_URL").and_then(normalize_proxy_base_url)
 }
 
 pub fn has_builtin_api_key() -> bool {
-    builtin_api_key().is_some()
+    builtin_api_key().is_some() || builtin_proxy_base_url().is_some()
 }
 
 fn resolve_api_key<'a>(api_key: Option<&'a str>, builtin: Option<&'a str>) -> AppResult<&'a str> {
@@ -291,11 +301,45 @@ fn resolve_api_key<'a>(api_key: Option<&'a str>, builtin: Option<&'a str>) -> Ap
         .or_else(|| builtin.map(str::trim).filter(|s| !s.is_empty()))
         .ok_or_else(|| {
             AppError::from(
-                "CurseForge API Key chưa được cấu hình. Vui lòng nhập x-api-key trong Cài đặt hoặc chuyển sang Modrinth (không cần API Key). / CurseForge API Key is not configured; enter it in Settings or use Modrinth.",
+                "CurseForge API Key chưa được cấu hình. Vui lòng nhập x-api-key trong Cài đặt, cấu hình Cloudflare Worker Proxy (AETHERIUM_CURSEFORGE_PROXY_URL), hoặc chuyển sang Modrinth (không cần API Key). / CurseForge API Key is not configured; enter it in Settings, configure a proxy, or use Modrinth.",
             )
         })
 }
 
+fn resolve_cf_endpoint_with(
+    api_key: Option<&str>,
+    builtin_key: Option<&str>,
+    proxy_url: Option<&str>,
+) -> AppResult<CfEndpoint> {
+    if let Some(k) = api_key.map(str::trim).filter(|s| !s.is_empty()) {
+        return Ok(CfEndpoint::Direct {
+            base_url: CURSEFORGE_API_BASE.to_string(),
+            api_key: k.to_string(),
+        });
+    }
+    if let Some(k) = builtin_key.map(str::trim).filter(|s| !s.is_empty()) {
+        return Ok(CfEndpoint::Direct {
+            base_url: CURSEFORGE_API_BASE.to_string(),
+            api_key: k.to_string(),
+        });
+    }
+    if let Some(base_url) = proxy_url.and_then(normalize_proxy_base_url) {
+        return Ok(CfEndpoint::Proxy { base_url });
+    }
+    Err(AppError::from(
+        "CurseForge API Key chưa được cấu hình. Vui lòng nhập x-api-key trong Cài đặt, cấu hình Cloudflare Worker Proxy (AETHERIUM_CURSEFORGE_PROXY_URL), hoặc chuyển sang Modrinth (không cần API Key). / CurseForge API Key is not configured; enter it in Settings, configure a proxy, or use Modrinth.",
+    ))
+}
+
+fn resolve_cf_endpoint(api_key: Option<&str>) -> AppResult<CfEndpoint> {
+    resolve_cf_endpoint_with(
+        api_key,
+        builtin_api_key(),
+        option_env!("AETHERIUM_CURSEFORGE_PROXY_URL"),
+    )
+}
+
+#[allow(dead_code)]
 pub(crate) fn require_api_key(api_key: Option<&str>) -> AppResult<&str> {
     resolve_api_key(api_key, builtin_api_key())
 }
@@ -625,17 +669,18 @@ pub async fn list_curseforge_categories(
         return Ok(cached);
     }
 
-    let key = require_api_key(api_key)?;
+    let endpoint = resolve_cf_endpoint(api_key)?;
     let client = api_client();
     let class_str = class_id.to_string();
     let res = tokio::time::timeout(
         std::time::Duration::from_secs(15),
-        client
-            .get(format!("{}/categories", CURSEFORGE_API_BASE))
-            .header("x-api-key", key)
-            .header("Accept", "application/json")
-            .query(&[("gameId", MINECRAFT_GAME_ID), ("classId", class_str.as_str())])
-            .send(),
+        apply_cf_auth(
+            client.get(format!("{}/categories", endpoint.base_url())),
+            &endpoint,
+        )
+        .header("Accept", "application/json")
+        .query(&[("gameId", MINECRAFT_GAME_ID), ("classId", class_str.as_str())])
+        .send(),
     )
     .await;
 
@@ -691,7 +736,7 @@ pub async fn search_curseforge(
     api_key: Option<&str>,
     params: &CurseForgeSearchParams,
 ) -> AppResult<Vec<ContentItem>> {
-    let key = require_api_key(api_key)?;
+    let endpoint = resolve_cf_endpoint(api_key)?;
     let client = api_client();
     let class_id = class_id_for_type(&params.project_type).to_string();
     let page_size = params.limit.clamp(1, 50).to_string();
@@ -741,12 +786,13 @@ pub async fn search_curseforge(
 
     let resp = tokio::time::timeout(
         std::time::Duration::from_secs(20),
-        client
-            .get(format!("{}/mods/search", CURSEFORGE_API_BASE))
-            .header("x-api-key", key)
-            .header("Accept", "application/json")
-            .query(&query_params)
-            .send(),
+        apply_cf_auth(
+            client.get(format!("{}/mods/search", endpoint.base_url())),
+            &endpoint,
+        )
+        .header("Accept", "application/json")
+        .query(&query_params)
+        .send(),
     )
     .await
     .map_err(|_| AppError::from("CurseForge search request timed out"))??;
@@ -806,27 +852,23 @@ pub async fn get_curseforge_project_details(
     api_key: Option<&str>,
     mod_id: &str,
 ) -> AppResult<ContentProjectDetails> {
-    let key = require_api_key(api_key)?;
+    let endpoint = resolve_cf_endpoint(api_key)?;
     let safe_id = validate_curseforge_numeric_id(mod_id)?;
     let client = api_client();
 
-    let mod_url = format!("{}/mods/{}", CURSEFORGE_API_BASE, safe_id);
-    let desc_url = format!("{}/mods/{}/description", CURSEFORGE_API_BASE, safe_id);
+    let mod_url = format!("{}/mods/{}", endpoint.base_url(), safe_id);
+    let desc_url = format!("{}/mods/{}/description", endpoint.base_url(), safe_id);
 
     let (mod_res, desc_res) = tokio::join!(
         tokio::time::timeout(
             std::time::Duration::from_secs(20),
-            client
-                .get(&mod_url)
-                .header("x-api-key", key)
+            apply_cf_auth(client.get(&mod_url), &endpoint)
                 .header("Accept", "application/json")
                 .send()
         ),
         tokio::time::timeout(
             std::time::Duration::from_secs(20),
-            client
-                .get(&desc_url)
-                .header("x-api-key", key)
+            apply_cf_auth(client.get(&desc_url), &endpoint)
                 .header("Accept", "application/json")
                 .send()
         )
@@ -982,18 +1024,19 @@ pub async fn list_curseforge_project_versions(
     api_key: Option<&str>,
     mod_id: &str,
 ) -> AppResult<Vec<ContentProjectVersion>> {
-    let key = require_api_key(api_key)?;
+    let endpoint = resolve_cf_endpoint(api_key)?;
     let safe_id = validate_curseforge_numeric_id(mod_id)?;
     let client = api_client();
 
     let resp = tokio::time::timeout(
         std::time::Duration::from_secs(25),
-        client
-            .get(format!("{}/mods/{}/files", CURSEFORGE_API_BASE, safe_id))
-            .header("x-api-key", key)
-            .header("Accept", "application/json")
-            .query(&[("pageSize", "50")])
-            .send(),
+        apply_cf_auth(
+            client.get(format!("{}/mods/{}/files", endpoint.base_url(), safe_id)),
+            &endpoint,
+        )
+        .header("Accept", "application/json")
+        .query(&[("pageSize", "50")])
+        .send(),
     )
     .await
     .map_err(|_| AppError::from("CurseForge versions request timed out"))??;
@@ -1025,16 +1068,14 @@ pub async fn list_curseforge_project_versions(
 
 async fn fetch_cf_file_by_id(
     client: &reqwest::Client,
-    key: &str,
+    endpoint: &CfEndpoint,
     mod_id: u64,
     file_id: u64,
 ) -> AppResult<CfFile> {
-    let url = format!("{}/mods/{}/files/{}", CURSEFORGE_API_BASE, mod_id, file_id);
+    let url = format!("{}/mods/{}/files/{}", endpoint.base_url(), mod_id, file_id);
     let resp = tokio::time::timeout(
         std::time::Duration::from_secs(20),
-        client
-            .get(&url)
-            .header("x-api-key", key)
+        apply_cf_auth(client.get(&url), endpoint)
             .header("Accept", "application/json")
             .send(),
     )
@@ -1056,12 +1097,12 @@ async fn fetch_cf_file_by_id(
 
 async fn query_cf_files(
     client: &reqwest::Client,
-    key: &str,
+    endpoint: &CfEndpoint,
     mod_id: u64,
     game_version: Option<&str>,
     loader_type_id: Option<u32>,
 ) -> AppResult<Vec<CfFile>> {
-    let url = format!("{}/mods/{}/files", CURSEFORGE_API_BASE, mod_id);
+    let url = format!("{}/mods/{}/files", endpoint.base_url(), mod_id);
     let mut params: Vec<(&str, String)> = vec![("pageSize", "50".to_string())];
     if let Some(gv) = game_version.map(str::trim).filter(|s| !s.is_empty()) {
         params.push(("gameVersion", gv.to_string()));
@@ -1072,9 +1113,7 @@ async fn query_cf_files(
 
     let resp = tokio::time::timeout(
         std::time::Duration::from_secs(20),
-        client
-            .get(&url)
-            .header("x-api-key", key)
+        apply_cf_auth(client.get(&url), endpoint)
             .header("Accept", "application/json")
             .query(&params)
             .send(),
@@ -1098,7 +1137,7 @@ async fn query_cf_files(
 
 async fn fetch_compatible_cf_file(
     client: &reqwest::Client,
-    key: &str,
+    key: &CfEndpoint,
     mod_id: u64,
     mc_version: &str,
     loader: Option<&ModLoaderType>,
@@ -1293,7 +1332,7 @@ fn pick_best_cf_file(files: Vec<CfFile>) -> Option<CfFile> {
 
 async fn fetch_cf_mods_batch(
     client: &reqwest::Client,
-    key: &str,
+    endpoint: &CfEndpoint,
     mod_ids: &[u64],
 ) -> AppResult<Vec<CfMod>> {
     let mut results = Vec::new();
@@ -1301,12 +1340,13 @@ async fn fetch_cf_mods_batch(
         let body = serde_json::json!({ "modIds": chunk });
         let resp = tokio::time::timeout(
             std::time::Duration::from_secs(25),
-            client
-                .post(format!("{}/mods", CURSEFORGE_API_BASE))
-                .header("x-api-key", key)
-                .header("Accept", "application/json")
-                .json(&body)
-                .send(),
+            apply_cf_auth(
+                client.post(format!("{}/mods", endpoint.base_url())),
+                endpoint,
+            )
+            .header("Accept", "application/json")
+            .json(&body)
+            .send(),
         )
         .await
         .map_err(|_| AppError::from("CurseForge batch mods request timed out"))??;
@@ -1329,7 +1369,7 @@ async fn fetch_cf_mods_batch(
 
 async fn fetch_cf_files_batch(
     client: &reqwest::Client,
-    key: &str,
+    endpoint: &CfEndpoint,
     file_ids: &[u64],
 ) -> AppResult<Vec<CfFile>> {
     let mut results = Vec::new();
@@ -1337,12 +1377,13 @@ async fn fetch_cf_files_batch(
         let body = serde_json::json!({ "fileIds": chunk });
         let resp = tokio::time::timeout(
             std::time::Duration::from_secs(25),
-            client
-                .post(format!("{}/mods/files", CURSEFORGE_API_BASE))
-                .header("x-api-key", key)
-                .header("Accept", "application/json")
-                .json(&body)
-                .send(),
+            apply_cf_auth(
+                client.post(format!("{}/mods/files", endpoint.base_url())),
+                endpoint,
+            )
+            .header("Accept", "application/json")
+            .json(&body)
+            .send(),
         )
         .await
         .map_err(|_| AppError::from("CurseForge batch file lookup timed out"))??;
@@ -1427,7 +1468,7 @@ fn apply_cf_modpack_loader(instance: &mut InstanceConfig, manifest: &CfModpackMa
 async fn install_curseforge_modpack_archive(
     app: Option<&tauri::AppHandle>,
     client: &reqwest::Client,
-    key: &str,
+    key: &CfEndpoint,
     data_root: &Path,
     instance: &mut InstanceConfig,
     item: &ContentItem,
@@ -1529,7 +1570,7 @@ async fn install_curseforge_modpack_archive(
         let mut total_extracted: u64 = 0;
         for i in 0..archive.len() {
             let mut entry = archive.by_index(i)?;
-            let raw_name = entry.name().replace('\\', "/");
+            let raw_name = entry.name()?.replace('\\', "/");
             let Some(rel_raw) = strip_cf_overrides_prefix(&raw_name, &overrides_prefix) else {
                 continue;
             };
@@ -1737,7 +1778,7 @@ pub async fn install_curseforge_item_with_filter(
     let filter_mc_owned = filter_mc.map(str::to_string);
     let filter_loader_owned = filter_loader.cloned();
     Box::pin(async move {
-        let key = require_api_key(api_key)?;
+        let key = resolve_cf_endpoint(api_key)?;
         let mod_id = validate_curseforge_numeric_id(&item.id)?;
         let client = api_client();
         let project_type_lower = item.project_type.trim().to_ascii_lowercase();
@@ -1750,11 +1791,11 @@ pub async fn install_curseforge_item_with_filter(
             .and_then(|v| validate_curseforge_numeric_id(v).ok());
 
         let primary_file = if let Some(fid) = explicit_fid {
-            fetch_cf_file_by_id(&client, key, mod_id, fid).await?
+            fetch_cf_file_by_id(&client, &key, mod_id, fid).await?
         } else {
             fetch_compatible_cf_file(
                 &client,
-                key,
+                &key,
                 mod_id,
                 filter_mc_owned.as_deref().unwrap_or(""),
                 filter_loader_owned.as_ref(),
@@ -1776,7 +1817,7 @@ pub async fn install_curseforge_item_with_filter(
             return install_curseforge_modpack_archive(
                 app,
                 &client,
-                key,
+                &key,
                 data_root,
                 instance,
                 item,
@@ -1814,7 +1855,7 @@ pub async fn install_curseforge_item_with_filter(
                     }
                     match fetch_compatible_cf_file(
                         &client,
-                        key,
+                        &key,
                         dep.mod_id,
                         &instance.mc_version,
                         Some(&instance.loader),
@@ -1889,14 +1930,35 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_embedded_builtin_api_key_decodes_cleanly() {
-        use sha2::{Digest, Sha256};
-        assert!(has_builtin_api_key());
-        let key = embedded_default_api_key();
-        assert_eq!(key.len(), 60);
-        assert!(key.starts_with("$2a$10$"));
-        let digest = hex::encode(Sha256::digest(key.as_bytes()));
-        assert!(digest.starts_with("a83ae4c8f16d02f5"));
+    fn test_resolve_cf_endpoint_priority_and_proxy_normalization() {
+        assert_eq!(
+            resolve_cf_endpoint_with(
+                Some("user-key"),
+                Some("builtin-key"),
+                Some("https://proxy.example"),
+            )
+            .unwrap(),
+            CfEndpoint::Direct {
+                base_url: CURSEFORGE_API_BASE.to_string(),
+                api_key: "user-key".to_string(),
+            }
+        );
+        assert_eq!(
+            resolve_cf_endpoint_with(None, Some("builtin-key"), Some("https://proxy.example"))
+                .unwrap(),
+            CfEndpoint::Direct {
+                base_url: CURSEFORGE_API_BASE.to_string(),
+                api_key: "builtin-key".to_string(),
+            }
+        );
+        assert_eq!(
+            resolve_cf_endpoint_with(None, None, Some("https://cf-proxy.workers.dev/")).unwrap(),
+            CfEndpoint::Proxy {
+                base_url: "https://cf-proxy.workers.dev/v1".to_string(),
+            }
+        );
+        assert!(resolve_cf_endpoint_with(None, None, Some("http://insecure.example")).is_err());
+        assert!(resolve_cf_endpoint_with(None, None, None).is_err());
     }
 
     #[test]

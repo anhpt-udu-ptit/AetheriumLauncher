@@ -31,7 +31,7 @@
       <section class="hero" style="border-top: none">
         <div class="container">
           <div class="badges">
-            <span class="badge accent">v0.9.10</span>
+            <span class="badge accent">v1.0.0</span>
             <span class="badge">MIT License</span>
             <span class="badge">Windows x64</span>
             <span class="badge">Open Source</span>
@@ -74,10 +74,11 @@
           </p>
           <div class="grid">
             <article class="card">
-              <h3>Obsidian Dark &amp; Pearl Light UI</h3>
+              <h3>Obsidian Dark, Custom Hero &amp; Media UI</h3>
               <p>
-                Viewport-fit layout with 35 custom adaptive icons, smooth 4-season ambient effects
-                that pause automatically in-game, and built-in Windows Media Controls.
+                Viewport-fit layout with 35 custom adaptive icons, custom image/video Hero
+                backgrounds, blurred now-playing album art backdrop, auto 4-season ambient effects,
+                and built-in Windows Media Controls.
               </p>
             </article>
             <article class="card">
@@ -125,10 +126,20 @@
               </p>
             </article>
             <article class="card">
-              <h3>Global Server Directory &amp; Stats</h3>
+              <h3>Global Server Directory (1,500+) &amp; Stats</h3>
               <p>
-                Real-time ping and MOTD preview, Quick Play IP launching, and keyless player stats
-                for popular servers including Hypixel, Wynncraft, Minehut, and 2b2t.
+                Curated popularity ranking for iconic servers (Hypixel, DonutSMP, Wynncraft,
+                CubeCraft, PikaNetwork, 2b2t, HeroMC), chunked live ping with 90s caching, smooth
+                region/gamemode/Crossplay/Online filters, and keyless player stats.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Hardened v1.0.0 Security</h3>
+              <p>
+                Cloudflare Worker proxy for CurseForge (no embedded API keys), Windows DPAPI token
+                encryption, atomic config writes, strict <code>data_root</code> &amp; Zip Bomb/Slip
+                guards (<code>zip 9.x</code>), and 0 known vulnerabilities across <code>npm audit</code>
+                and <code>cargo audit</code>.
               </p>
             </article>
           </div>
@@ -143,6 +154,7 @@
             depending on the Minecraft version you play.
           </p>
 
+          <div class="table-wrap">
           <table>
             <thead>
               <tr>
@@ -153,37 +165,38 @@
             </thead>
             <tbody>
               <tr>
-                <td><code>Aetherium-Launcher-v0.9.10-windows-x64-setup.exe</code></td>
+                <td><code>Aetherium-Launcher-v1.0.0-windows-x64-setup.exe</code></td>
                 <td>NSIS Installer</td>
                 <td>Standard Windows setup with automatic shortcuts and uninstaller.</td>
               </tr>
               <tr>
-                <td><code>Aetherium-Launcher-v0.9.10-windows-x64.msi</code></td>
+                <td><code>Aetherium-Launcher-v1.0.0-windows-x64.msi</code></td>
                 <td>Windows Installer</td>
                 <td>MSI package suitable for managed environments and Windows Apps.</td>
               </tr>
               <tr>
-                <td><code>Aetherium-Launcher-v0.9.10-windows-x64-portable.zip</code></td>
+                <td><code>Aetherium-Launcher-v1.0.0-windows-x64-portable.zip</code></td>
                 <td>Portable ZIP</td>
                 <td>Extract and run directly without installing.</td>
               </tr>
             </tbody>
           </table>
+          </div>
 
           <p>
             Download the latest release from
             <a href="https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/latest">GitHub Releases</a>
             and verify integrity against <code>SHA256SUMS.txt</code>:
           </p>
-          <pre><code>Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v0.9.10-windows-x64-setup.exe
-Get-AuthenticodeSignature .\Aetherium-Launcher-v0.9.10-windows-x64-setup.exe | Format-List Status, SignerCertificate</code></pre>
+          <pre><code>Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v1.0.0-windows-x64-setup.exe
+Get-AuthenticodeSignature .\Aetherium-Launcher-v1.0.0-windows-x64-setup.exe | Format-List Status, SignerCertificate</code></pre>
 
           <h3>Uninstallation</h3>
           <p>
             To uninstall Aetherium Launcher, open <strong>Windows Settings → Apps → Installed apps</strong>,
             select <strong>Aetherium Launcher</strong>, and click <strong>Uninstall</strong>. To
             also remove local preferences and cached data, delete
-            <code>%APPDATA%\com.aetherium.launcher</code>. For the portable edition, simply delete
+            <code>%APPDATA%\mc-launcher</code>. For the portable edition, simply delete
             the extracted folder.
           </p>
         </div>

@@ -1,5 +1,6 @@
+use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, RwLock};
 use std::time::{Duration, Instant};
 
 use futures::future::join_all;
@@ -10,6 +11,39 @@ use tokio::sync::Semaphore;
 
 use crate::error::{AppError, AppResult};
 use crate::models::instance::ServerEntry;
+
+const PING_CACHE_TTL: Duration = Duration::from_secs(90);
+const TCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
+const SLP_READ_TIMEOUT: Duration = Duration::from_secs(2);
+const MCSTATUS_TIMEOUT: Duration = Duration::from_millis(2500);
+
+static PING_CACHE: OnceLock<RwLock<HashMap<String, (Instant, ServerEntry)>>> = OnceLock::new();
+
+fn ping_cache() -> &'static RwLock<HashMap<String, (Instant, ServerEntry)>> {
+    PING_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn get_cached_ping(addr: &str) -> Option<ServerEntry> {
+    let key = addr.trim().to_ascii_lowercase();
+    let guard = ping_cache().read().ok()?;
+    let (ts, entry) = guard.get(&key)?;
+    if ts.elapsed() < PING_CACHE_TTL {
+        Some(entry.clone())
+    } else {
+        None
+    }
+}
+
+fn store_cached_ping(addr: &str, entry: &ServerEntry) {
+    let key = addr.trim().to_ascii_lowercase();
+    if let Ok(mut guard) = ping_cache().write() {
+        // Keep cache bounded without extra deps
+        if guard.len() > 512 {
+            guard.retain(|_, (ts, _)| ts.elapsed() < PING_CACHE_TTL);
+        }
+        guard.insert(key, (Instant::now(), entry.clone()));
+    }
+}
 
 /// Loads saved favorite servers from `instances/{id}/servers.json`,
 /// falling back to `.minecraft/servers.dat` if `servers.json` does not exist yet.
@@ -422,15 +456,15 @@ async fn read_varint<R: AsyncReadExt + Unpin>(reader: &mut R) -> AppResult<i32> 
     let mut num_read = 0u32;
     let mut result = 0i32;
     loop {
+        if num_read >= 5 {
+            return Err(AppError::from("VarInt too big"));
+        }
         let mut byte_buf = [0u8; 1];
         reader.read_exact(&mut byte_buf).await?;
         let read = byte_buf[0];
         let value = (read & 0x7F) as i32;
         result |= value << (7 * num_read);
         num_read += 1;
-        if num_read > 5 {
-            return Err(AppError::from("VarInt too big"));
-        }
         if (read & 0x80) == 0 {
             break;
         }
@@ -526,16 +560,87 @@ fn extract_motd_text(desc: &Value) -> Option<String> {
     }
 }
 
-/// Pings a Minecraft server using the TCP Server List Ping (SLP) protocol (`0x00` handshake + status request).
+async fn fetch_mcstatus_fallback(address: &str, started: Instant) -> Option<ServerEntry> {
+    let trimmed = address.trim();
+    if trimmed.is_empty() || trimmed.len() > 255 || trimmed.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return None;
+    }
+    let encoded: String = trimmed
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b':' => (b as char).to_string(),
+            _ => format!("%{:02X}", b),
+        })
+        .collect();
+    let url = format!("https://api.mcstatus.io/v2/status/java/{}", encoded);
+    let resp = crate::services::downloader::shared_http_client()
+        .get(&url)
+        .timeout(MCSTATUS_TIMEOUT)
+        .send()
+        .await
+        .ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let val: Value = resp.json().await.ok()?;
+    let online = val.get("online").and_then(|v| v.as_bool()).unwrap_or(false);
+    let latency = started.elapsed().as_millis() as u64;
+    let players_online = val
+        .get("players")
+        .and_then(|p| p.get("online"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as u32;
+    let players_max = val
+        .get("players")
+        .and_then(|p| p.get("max"))
+        .and_then(|v| v.as_u64())
+        .unwrap_or(0) as u32;
+    let motd = val
+        .get("motd")
+        .and_then(|m| m.get("clean"))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let version_name = val
+        .get("version")
+        .and_then(|v| v.get("name_clean").or_else(|| v.get("name_raw")))
+        .and_then(|v| v.as_str())
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let favicon_base64 = val
+        .get("icon")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| s.starts_with("data:image/png;base64,") && s.len() <= 256 * 1024)
+        .map(|s| s.to_string());
+
+    Some(ServerEntry {
+        name: trimmed.to_string(),
+        address: trimmed.to_string(),
+        online,
+        players_online,
+        players_max,
+        latency_ms: if online { Some(latency.max(1)) } else { None },
+        motd,
+        version_name,
+        favicon_base64,
+    })
+}
+
+/// Pings a Minecraft server using the TCP Server List Ping (SLP) protocol (`0x00` handshake + status request),
+/// falling back to `api.mcstatus.io` when direct TCP/DNS-SRV fails.
 pub async fn ping_server(address: &str) -> AppResult<ServerEntry> {
     let (host, port) = parse_host_port(address)?;
     let target = format!("{}:{}", host, port);
     let started = Instant::now();
 
-    let connect_res = tokio::time::timeout(Duration::from_secs(4), TcpStream::connect(&target)).await;
+    let connect_res = tokio::time::timeout(TCP_CONNECT_TIMEOUT, TcpStream::connect(&target)).await;
     let mut stream = match connect_res {
         Ok(Ok(s)) => s,
         Ok(Err(e)) => {
+            if let Some(fallback) = fetch_mcstatus_fallback(address, started).await {
+                return Ok(fallback);
+            }
             return Ok(ServerEntry {
                 name: address.trim().to_string(),
                 address: address.trim().to_string(),
@@ -549,6 +654,9 @@ pub async fn ping_server(address: &str) -> AppResult<ServerEntry> {
             });
         }
         Err(_) => {
+            if let Some(fallback) = fetch_mcstatus_fallback(address, started).await {
+                return Ok(fallback);
+            }
             return Ok(ServerEntry {
                 name: address.trim().to_string(),
                 address: address.trim().to_string(),
@@ -587,7 +695,7 @@ pub async fn ping_server(address: &str) -> AppResult<ServerEntry> {
     }
 
     let slp_result: AppResult<SlpPayload> = tokio::time::timeout(
-        Duration::from_secs(4),
+        SLP_READ_TIMEOUT,
         async {
             stream.write_all(&handshake_packet).await?;
             stream.write_all(&status_request).await?;
@@ -655,30 +763,44 @@ pub async fn ping_server(address: &str) -> AppResult<ServerEntry> {
             version_name: data.version_name,
             favicon_base64: data.favicon_base64,
         }),
-        Err(_) => Ok(ServerEntry {
-            name: address.trim().to_string(),
-            address: address.trim().to_string(),
-            online: true,
-            players_online: 0,
-            players_max: 0,
-            latency_ms: Some(tcp_latency_ms.max(1)),
-            motd: Some("TCP reachable (SLP status unavailable)".to_string()),
-            version_name: None,
-            favicon_base64: None,
-        }),
+        Err(_) => {
+            if let Some(fallback) = fetch_mcstatus_fallback(address, started).await {
+                return Ok(fallback);
+            }
+            Ok(ServerEntry {
+                name: address.trim().to_string(),
+                address: address.trim().to_string(),
+                online: true,
+                players_online: 0,
+                players_max: 0,
+                latency_ms: Some(tcp_latency_ms.max(1)),
+                motd: Some("TCP reachable (SLP status unavailable)".to_string()),
+                version_name: None,
+                favicon_base64: None,
+            })
+        }
     }
 }
 
-/// Concurrently pings multiple Minecraft server addresses using a bounded Tokio Semaphore.
-pub async fn ping_servers_batch(addresses: Vec<String>) -> Vec<ServerEntry> {
-    let sem = Arc::new(Semaphore::new(10));
+/// Concurrently pings multiple Minecraft server addresses using a bounded Tokio Semaphore,
+/// caching results in memory for 90s unless `force_refresh` is true.
+pub async fn ping_servers_batch_with_options(
+    addresses: Vec<String>,
+    force_refresh: bool,
+) -> Vec<ServerEntry> {
+    let sem = Arc::new(Semaphore::new(24));
     let tasks = addresses.into_iter().take(100).map(|addr| {
         let permit_sem = sem.clone();
         async move {
+            if !force_refresh {
+                if let Some(cached) = get_cached_ping(&addr) {
+                    return cached;
+                }
+            }
             let _permit = permit_sem.acquire().await;
-            ping_server(&addr).await.unwrap_or(ServerEntry {
+            let entry = ping_server(&addr).await.unwrap_or(ServerEntry {
                 name: addr.clone(),
-                address: addr,
+                address: addr.clone(),
                 online: false,
                 players_online: 0,
                 players_max: 0,
@@ -686,11 +808,20 @@ pub async fn ping_servers_batch(addresses: Vec<String>) -> Vec<ServerEntry> {
                 motd: Some("Ping failed".to_string()),
                 version_name: None,
                 favicon_base64: None,
-            })
+            });
+            store_cached_ping(&addr, &entry);
+            entry
         }
     });
 
-    join_all(tasks).await
+    let results = join_all(tasks).await;
+    super::server_directory::update_cached_server_stats(&results);
+    results
+}
+
+/// Concurrently pings multiple Minecraft server addresses using cached results when fresh.
+pub async fn ping_servers_batch(addresses: Vec<String>) -> Vec<ServerEntry> {
+    ping_servers_batch_with_options(addresses, false).await
 }
 
 #[cfg(test)]

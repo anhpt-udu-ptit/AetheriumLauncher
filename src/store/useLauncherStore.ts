@@ -55,6 +55,8 @@ export interface LauncherState {
   javaList: JavaInstallation[];
   hardwareProfile: HardwareProfile | null;
   isHibernating: boolean;
+  currentMediaThumb: string | null;
+  setCurrentMediaThumb: (url: string | null) => void;
   downloads: DownloadTaskProgress[];
   logs: string[];
   latestCrash: CrashAnalysisReport | null;
@@ -140,7 +142,7 @@ export interface LauncherState {
   ) => void;
 
   setUiKit: (kitId: UiverseKitId) => void;
-  setCustomTokens: (tokens: Partial<ThemeTokens>) => void;
+  setCustomTokens: (tokens: Partial<Record<keyof ThemeTokens, ThemeTokens[keyof ThemeTokens] | null>>) => void;
   resetThemeTokens: () => void;
   importThemeJson: (raw: string) => CustomThemeFile;
 }
@@ -169,6 +171,9 @@ const DEFAULT_SETTINGS: LauncherSettings = {
 };
 
 let eventsBound = false;
+let initPromise: Promise<void> | null = null;
+let intentionalStopPids = new Set<number>();
+let eventUnlisteners: Array<() => void> = [];
 let logBatchBuffer: string[] = [];
 let logFlushTimer: ReturnType<typeof setTimeout> | null = null;
 let playtimeFlushTimer: ReturnType<typeof setInterval> | null = null;
@@ -178,6 +183,94 @@ function clearPlaytimeFlushTimer() {
     clearInterval(playtimeFlushTimer);
     playtimeFlushTimer = null;
   }
+}
+
+function safeLocalStorageGet(key: string): string | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function safeLocalStorageSet(key: string, value: string): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // ignore storage quota/privacy failures
+  }
+}
+
+function bindLauncherEvents(
+  get: () => LauncherState,
+  set: (partial: Partial<LauncherState> | ((state: LauncherState) => Partial<LauncherState>)) => void,
+) {
+  if (eventsBound) return;
+  eventsBound = true;
+  const register = (p: Promise<() => void>) => {
+    p.then((unlisten) => {
+      eventUnlisteners.push(unlisten);
+    }).catch(() => {});
+  };
+  register(tauriClient.listenGameLog((line) => get().appendLog(line)));
+  register(
+    tauriClient.listenGameExit((report) => {
+      clearPlaytimeFlushTimer();
+      const currentPid = get().runningPid;
+      const wasIntentionalStop =
+        currentPid !== null && intentionalStopPids.has(currentPid);
+      if (currentPid !== null) {
+        intentionalStopPids.delete(currentPid);
+      }
+      if (!wasIntentionalStop) {
+        const lastFlushed = get().runningLastFlushedAt ?? get().runningStartedAt;
+        const instId = get().runningInstanceId ?? get().selectedInstanceId;
+        const accUuid = get().runningAccountUuid;
+        if (lastFlushed && instId) {
+          const elapsedSec = Math.max(1, Math.round((Date.now() - lastFlushed) / 1000));
+          tauriClient
+            .recordInstancePlaytime(instId, elapsedSec, accUuid)
+            .then((total) => {
+              set((state) => ({
+                instances: state.instances.map((i) =>
+                  i.id === instId ? { ...i, play_time_seconds: total } : i,
+                ),
+              }));
+            })
+            .catch(() => {});
+        }
+      }
+      set({
+        isLaunching: false,
+        runningPid: null,
+        runningInstanceId: null,
+        runningAccountUuid: null,
+        runningLastFlushedAt: null,
+        liveMemoryMb: 0,
+        runningStartedAt: null,
+        latestCrash: !wasIntentionalStop && report.error_code !== 0 ? report : null,
+      });
+      get().appendLog(
+        `[Launcher] Minecraft exited with code ${report.error_code} (${report.category}).`,
+      );
+    }),
+  );
+  register(tauriClient.listenDownloadProgress((progress) => get().upsertDownload(progress)));
+  register(tauriClient.listenUpdaterProgress((progress) => set({ updateProgress: progress })));
+  register(
+    tauriClient.listenLauncherHibernate((hibernating) => {
+      set({ isHibernating: hibernating });
+      if (typeof document !== 'undefined') {
+        if (hibernating) {
+          document.documentElement.setAttribute('data-hibernating', 'true');
+        } else {
+          document.documentElement.removeAttribute('data-hibernating');
+        }
+      }
+    }),
+  );
 }
 
 export const useLauncherStore = create<LauncherState>((set, get) => ({
@@ -205,6 +298,9 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   javaList: [],
   hardwareProfile: null,
   isHibernating: false,
+  currentMediaThumb: null,
+  setCurrentMediaThumb: (url) =>
+    set((state) => (state.currentMediaThumb === url ? state : { currentMediaThumb: url })),
   downloads: [],
   logs: [
     '[Aetherium] Aetherium Launcher initialized. Ready to play.',
@@ -212,14 +308,9 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   ],
   latestCrash: null,
   lastLaunchInstanceId: null,
-  autoCheckModsBeforeLaunch:
-    typeof localStorage !== 'undefined'
-      ? localStorage.getItem('ae_auto_check_mods') !== '0'
-      : true,
+  autoCheckModsBeforeLaunch: safeLocalStorageGet('ae_auto_check_mods') !== '0',
   setAutoCheckModsBeforeLaunch: (enabled) => {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('ae_auto_check_mods', enabled ? '1' : '0');
-    }
+    safeLocalStorageSet('ae_auto_check_mods', enabled ? '1' : '0');
     set({ autoCheckModsBeforeLaunch: enabled });
   },
   dismissCrash: () => set({ latestCrash: null }),
@@ -236,7 +327,9 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
 
   initialize: async () => {
     if (get().initialized) return;
+    if (initPromise) return initPromise;
 
+    initPromise = (async () => {
     try {
       const [settings, accounts, instances] = await Promise.all([
         tauriClient.getSettings(),
@@ -266,64 +359,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
         selectedInstanceId: instances[0]?.id ?? null,
       });
 
-      if (!eventsBound) {
-        eventsBound = true;
-        tauriClient
-          .listenGameLog((line) => get().appendLog(line))
-          .catch(() => {});
-        tauriClient
-          .listenGameExit((report) => {
-            clearPlaytimeFlushTimer();
-            const lastFlushed = get().runningLastFlushedAt ?? get().runningStartedAt;
-            const instId = get().runningInstanceId ?? get().selectedInstanceId;
-            const accUuid = get().runningAccountUuid;
-            if (lastFlushed && instId) {
-              const elapsedSec = Math.max(1, Math.round((Date.now() - lastFlushed) / 1000));
-              tauriClient
-                .recordInstancePlaytime(instId, elapsedSec, accUuid)
-                .then((total) => {
-                  set((state) => ({
-                    instances: state.instances.map((i) =>
-                      i.id === instId ? { ...i, play_time_seconds: total } : i,
-                    ),
-                  }));
-                })
-                .catch(() => {});
-            }
-            set({
-              isLaunching: false,
-              runningPid: null,
-              runningInstanceId: null,
-              runningAccountUuid: null,
-              runningLastFlushedAt: null,
-              liveMemoryMb: 0,
-              runningStartedAt: null,
-              latestCrash: report.error_code !== 0 ? report : null,
-            });
-            get().appendLog(
-              `[Launcher] Minecraft exited with code ${report.error_code} (${report.category}).`,
-            );
-          })
-          .catch(() => {});
-        tauriClient
-          .listenDownloadProgress((progress) => get().upsertDownload(progress))
-          .catch(() => {});
-        tauriClient
-          .listenUpdaterProgress((progress) => set({ updateProgress: progress }))
-          .catch(() => {});
-        tauriClient
-          .listenLauncherHibernate((hibernating) => {
-            set({ isHibernating: hibernating });
-            if (typeof document !== 'undefined') {
-              if (hibernating) {
-                document.documentElement.setAttribute('data-hibernating', 'true');
-              } else {
-                document.documentElement.removeAttribute('data-hibernating');
-              }
-            }
-          })
-          .catch(() => {});
-      }
+      bindLauncherEvents(get, set);
 
       // Non-blocking background Java & hardware scans for instant cold startup
       tauriClient
@@ -342,11 +378,16 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       }
     } catch (err) {
       applyThemeToDocument(get().activeKit, get().customTokens);
+      bindLauncherEvents(get, set);
       set({ initialized: true });
       get().appendLog(
         `[Launcher/WARN] Initialization fallback active: ${err instanceof Error ? err.message : String(err)}`,
       );
+    } finally {
+      initPromise = null;
     }
+    })();
+    return initPromise;
   },
 
   setActiveTab: (tab) => set({ activeTab: tab, mobileNavOpen: false }),
@@ -525,6 +566,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   },
 
   launchInstance: async (id, quickPlay, skipPrecheck) => {
+    if (get().isLaunching || get().runningPid !== null) return;
     const instance = get().instances.find((i) => i.id === id);
     const activeAcc = get().accounts.find(
       (a) => a.id === get().activeAccountId,
@@ -587,6 +629,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       const nowMs = Date.now();
       const accUuid = activeAcc?.uuid ?? null;
       set({
+        isLaunching: !tauriClient.isTauriRuntime(),
         runningPid: pid,
         runningInstanceId: id,
         runningAccountUuid: accUuid,
@@ -670,34 +713,38 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   stopRunningInstance: async () => {
     const pid = get().runningPid;
     if (!pid) return;
+    intentionalStopPids.add(pid);
     clearPlaytimeFlushTimer();
     const lastFlushed = get().runningLastFlushedAt ?? get().runningStartedAt;
     const instId = get().runningInstanceId;
     const accUuid = get().runningAccountUuid;
-    await tauriClient.stopRunningInstance(pid);
-    if (lastFlushed && instId) {
-      const elapsedSec = Math.max(1, Math.round((Date.now() - lastFlushed) / 1000));
-      tauriClient
-        .recordInstancePlaytime(instId, elapsedSec, accUuid)
-        .then((total) => {
-          set((state) => ({
-            instances: state.instances.map((i) =>
-              i.id === instId ? { ...i, play_time_seconds: total } : i,
-            ),
-          }));
-        })
-        .catch(() => {});
+    try {
+      await tauriClient.stopRunningInstance(pid);
+    } finally {
+      if (lastFlushed && instId) {
+        const elapsedSec = Math.max(1, Math.round((Date.now() - lastFlushed) / 1000));
+        tauriClient
+          .recordInstancePlaytime(instId, elapsedSec, accUuid)
+          .then((total) => {
+            set((state) => ({
+              instances: state.instances.map((i) =>
+                i.id === instId ? { ...i, play_time_seconds: total } : i,
+              ),
+            }));
+          })
+          .catch(() => {});
+      }
+      set({
+        runningPid: null,
+        runningInstanceId: null,
+        runningAccountUuid: null,
+        runningLastFlushedAt: null,
+        isLaunching: false,
+        liveMemoryMb: 0,
+        runningStartedAt: null,
+      });
+      get().appendLog(`[Launcher] Stopped Minecraft process (PID ${pid}).`);
     }
-    set({
-      runningPid: null,
-      runningInstanceId: null,
-      runningAccountUuid: null,
-      runningLastFlushedAt: null,
-      isLaunching: false,
-      liveMemoryMb: 0,
-      runningStartedAt: null,
-    });
-    get().appendLog(`[Launcher] Stopped Minecraft process (PID ${pid}).`);
   },
 
   pollRunningTelemetry: async () => {
@@ -708,7 +755,16 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       if (tel.running) {
         set({ liveMemoryMb: tel.memory_mb });
       } else {
-        set({ runningPid: null, runningInstanceId: null, liveMemoryMb: 0, runningStartedAt: null });
+        clearPlaytimeFlushTimer();
+        set({
+          isLaunching: false,
+          runningPid: null,
+          runningInstanceId: null,
+          runningAccountUuid: null,
+          runningLastFlushedAt: null,
+          liveMemoryMb: 0,
+          runningStartedAt: null,
+        });
       }
     } catch {
       // ignore transient telemetry errors
@@ -827,43 +883,75 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
   },
 
   setUiKit: (kitId) => {
+    const prevKit = get().activeKit;
+    const prevTokens = get().customTokens;
     const validKit = normalizeKitId(kitId);
-    const current = get().customTokens;
-    const preservedWallpaper: Partial<ThemeTokens> = current.wallpaperUrl
+    const preservedWallpaper: Partial<ThemeTokens> = prevTokens.wallpaperUrl
       ? {
-          wallpaperUrl: current.wallpaperUrl,
-          wallpaperOpacity: current.wallpaperOpacity,
+          wallpaperUrl: prevTokens.wallpaperUrl,
+          wallpaperOpacity: prevTokens.wallpaperOpacity,
         }
       : {};
     applyThemeToDocument(validKit, preservedWallpaper);
     set({ activeKit: validKit, customTokens: preservedWallpaper });
-    get().updateSettings({
-      active_ui_kit: validKit,
-      custom_theme_tokens: preservedWallpaper,
-    });
+    get()
+      .updateSettings({
+        active_ui_kit: validKit,
+        custom_theme_tokens: preservedWallpaper,
+      })
+      .catch(() => {
+        applyThemeToDocument(prevKit, prevTokens);
+        set({ activeKit: prevKit, customTokens: prevTokens });
+      });
   },
 
   setCustomTokens: (tokens) => {
-    const merged: Partial<ThemeTokens> = { ...get().customTokens, ...tokens };
+    const prevTokens = get().customTokens;
+    const merged: Partial<ThemeTokens> = { ...prevTokens };
+    for (const [k, v] of Object.entries(tokens) as Array<[keyof ThemeTokens, unknown]>) {
+      if (v === null || v === undefined || v === '') {
+        delete merged[k];
+      } else {
+        (merged as Record<string, unknown>)[k] = v;
+      }
+    }
     applyThemeToDocument(get().activeKit, merged);
     set({ customTokens: merged });
-    get().updateSettings({ custom_theme_tokens: merged });
+    get()
+      .updateSettings({ custom_theme_tokens: merged })
+      .catch(() => {
+        applyThemeToDocument(get().activeKit, prevTokens);
+        set({ customTokens: prevTokens });
+      });
   },
 
   resetThemeTokens: () => {
+    const prevTokens = get().customTokens;
     applyThemeToDocument(get().activeKit, {});
     set({ customTokens: {} });
-    get().updateSettings({ custom_theme_tokens: {} });
+    get()
+      .updateSettings({ custom_theme_tokens: {} })
+      .catch(() => {
+        applyThemeToDocument(get().activeKit, prevTokens);
+        set({ customTokens: prevTokens });
+      });
   },
 
   importThemeJson: (raw) => {
+    const prevKit = get().activeKit;
+    const prevTokens = get().customTokens;
     const parsed = parseAetheriumThemeJson(raw);
     applyThemeToDocument(parsed.base_kit, parsed.tokens);
     set({ activeKit: parsed.base_kit, customTokens: parsed.tokens });
-    get().updateSettings({
-      active_ui_kit: parsed.base_kit,
-      custom_theme_tokens: parsed.tokens,
-    });
+    get()
+      .updateSettings({
+        active_ui_kit: parsed.base_kit,
+        custom_theme_tokens: parsed.tokens,
+      })
+      .catch(() => {
+        applyThemeToDocument(prevKit, prevTokens);
+        set({ activeKit: prevKit, customTokens: prevTokens });
+      });
     return parsed;
   },
 
@@ -875,10 +963,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
         settings.update_repo,
         settings.preferred_installer_type,
       );
-      const skippedVersion =
-        typeof window !== 'undefined'
-          ? window.localStorage.getItem('aetherium_skipped_update_version')
-          : null;
+      const skippedVersion = safeLocalStorageGet('aetherium_skipped_update_version');
       const shouldOpenModal =
         showModalIfNoUpdate ||
         (res.update_available && skippedVersion !== res.latest_version);

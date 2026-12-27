@@ -56,9 +56,22 @@ fn find_javaw_recursive(dir: &Path, depth: usize) -> Option<PathBuf> {
     None
 }
 
-fn extract_jre_zip(zip_path: &Path, dest_dir: &Path) -> AppResult<()> {
+fn extract_jre_zip_bounded(
+    zip_path: &Path,
+    dest_dir: &Path,
+    max_entries: usize,
+    max_entry_bytes: u64,
+    max_total_bytes: u64,
+) -> AppResult<()> {
     let file = File::open(zip_path)?;
     let mut archive = zip::ZipArchive::new(file)?;
+
+    if archive.len() > max_entries {
+        return Err(AppError::from(format!(
+            "JRE archive exceeds maximum entry count ({})",
+            max_entries
+        )));
+    }
 
     // Detect if all archive entries share a single top-level folder (e.g. `jdk-21.0.5+11-jre/`).
     let mut common_root: Option<String> = None;
@@ -89,9 +102,10 @@ fn extract_jre_zip(zip_path: &Path, dest_dir: &Path) -> AppResult<()> {
     std::fs::create_dir_all(dest_dir)?;
 
     let strip_prefix = if has_single_root { common_root } else { None };
+    let mut total_extracted: u64 = 0;
 
     for i in 0..archive.len() {
-        let mut entry = archive.by_index(i)?;
+        let entry = archive.by_index(i)?;
         let Some(enclosed) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
             continue;
         };
@@ -114,11 +128,42 @@ fn extract_jre_zip(zip_path: &Path, dest_dir: &Path) -> AppResult<()> {
                 std::fs::create_dir_all(parent)?;
             }
             let mut outfile = File::create(&out_path)?;
-            io::copy(&mut entry, &mut outfile)?;
+            use std::io::Read as _;
+            let copied = io::copy(&mut entry.take(max_entry_bytes + 1), &mut outfile)?;
+            if copied > max_entry_bytes {
+                drop(outfile);
+                let _ = std::fs::remove_file(&out_path);
+                return Err(AppError::from(format!(
+                    "JRE archive entry exceeds maximum allowed size ({} bytes)",
+                    max_entry_bytes
+                )));
+            }
+            total_extracted = total_extracted.saturating_add(copied);
+            if total_extracted > max_total_bytes {
+                drop(outfile);
+                let _ = std::fs::remove_file(&out_path);
+                return Err(AppError::from(format!(
+                    "JRE archive exceeds maximum total extracted size ({} bytes)",
+                    max_total_bytes
+                )));
+            }
         }
     }
 
     Ok(())
+}
+
+fn extract_jre_zip(zip_path: &Path, dest_dir: &Path) -> AppResult<()> {
+    const MAX_JRE_ENTRIES: usize = 5_000;
+    const MAX_JRE_ENTRY_BYTES: u64 = 256 * 1024 * 1024;
+    const MAX_JRE_TOTAL_BYTES: u64 = 1536 * 1024 * 1024;
+    extract_jre_zip_bounded(
+        zip_path,
+        dest_dir,
+        MAX_JRE_ENTRIES,
+        MAX_JRE_ENTRY_BYTES,
+        MAX_JRE_TOTAL_BYTES,
+    )
 }
 
 /// Downloads and installs an Eclipse Adoptium Temurin JRE (`major_version`) into
@@ -338,4 +383,34 @@ async fn download_zulu_jre(data_root: &Path, major_version: u32) -> AppResult<Ja
         supports_zgc: major_version >= 21,
         supports_shenandoah: major_version >= 17,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_extract_jre_zip_bounded_blocks_zip_bomb_and_slip() {
+        use std::io::Write as _;
+        let tmp = std::env::temp_dir().join(format!("ae_jre_test_{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&tmp).unwrap();
+        let zip_path = tmp.join("jre.zip");
+        let dest = tmp.join("out");
+
+        let file = File::create(&zip_path).unwrap();
+        let mut zw = zip::ZipWriter::new(file);
+        let opts = zip::write::SimpleFileOptions::default();
+        zw.start_file("jdk-21/bin/java.exe", opts).unwrap();
+        zw.write_all(b"0123456789").unwrap();
+        zw.start_file("../escape.txt", opts).unwrap();
+        zw.write_all(b"bad").unwrap();
+        zw.finish().unwrap();
+
+        assert!(extract_jre_zip_bounded(&zip_path, &dest, 10, 4, 100).is_err());
+        assert!(extract_jre_zip_bounded(&zip_path, &dest, 10, 64, 64).is_ok());
+        assert!(dest.join("bin").join("java.exe").is_file());
+        assert!(!tmp.join("escape.txt").exists());
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
 }

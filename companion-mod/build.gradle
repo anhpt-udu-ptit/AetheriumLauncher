@@ -27,6 +27,7 @@ dependencies {
 processResources {
     inputs.property 'version', project.version
     inputs.property 'minecraft_version', project.minecraft_version
+    exclude 'assets/aetherium_companion/textures/wallpapers/*.jpg'
 
     filesMatching('fabric.mod.json') {
         expand 'version': project.version, 'minecraft_version': project.minecraft_version
@@ -47,7 +48,7 @@ tasks.withType(JavaCompile).configureEach {
 
 jar {
     archiveFileName = "${project.archives_base_name}-${project.mod_version}+mc${project.minecraft_version}.jar"
-    from('LICENSE') {
+    from('../LICENSE') {
         rename { "${it}_${project.archives_base_name}" }
     }
 }

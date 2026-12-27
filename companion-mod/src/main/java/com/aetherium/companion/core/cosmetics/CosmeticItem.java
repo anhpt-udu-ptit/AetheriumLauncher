@@ -18,4 +18,12 @@ public record CosmeticItem(
     public boolean isCustomCape() {
         return customFilePath != null && !customFilePath.isBlank();
     }
+
+    public boolean isModelBacked() {
+        return styleKey != null && styleKey.startsWith("model:");
+    }
+
+    public String modelId() {
+        return isModelBacked() ? styleKey.substring("model:".length()) : null;
+    }
 }

@@ -216,10 +216,15 @@ async fn fetch_texture_as_data_url(client: &reqwest::Client, raw_url: &str) -> S
 }
 
 pub fn parse_live_desktop_callback(url_str: &str) -> Option<Result<String, String>> {
-    if !url_str.starts_with(MS_LIVE_DESKTOP_REDIRECT_URI) {
+    let parsed = reqwest::Url::parse(url_str).ok()?;
+    if parsed.scheme() != "https"
+        || !parsed
+            .host_str()
+            .is_some_and(|h| h.eq_ignore_ascii_case("login.live.com"))
+        || parsed.path() != "/oauth20_desktop.srf"
+    {
         return None;
     }
-    let parsed = reqwest::Url::parse(url_str).ok()?;
     let mut code: Option<String> = None;
     let mut err: Option<String> = None;
     let mut err_desc: Option<String> = None;
@@ -729,21 +734,35 @@ pub async fn apply_microsoft_skin_url(
     skin_url: &str,
     variant: &SkinVariant,
 ) -> AppResult<Vec<u8>> {
-    let trimmed = skin_url.trim();
-    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
-        return Err(AppError::from("Skin URL must start with http:// or https://"));
-    }
+    use futures::StreamExt;
+    const MAX_SKIN_BYTES: usize = 4 * 1024 * 1024;
+    let validated = crate::services::content::modrinth::validate_modrinth_download_url(skin_url)?;
 
-    let client = build_client()?;
-    let resp = client.get(trimmed).send().await?;
+    let client = reqwest::Client::builder()
+        .user_agent(concat!("MC-Launcher/", env!("CARGO_PKG_VERSION")))
+        .timeout(Duration::from_secs(30))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let resp = client.get(&validated).send().await?;
     if !resp.status().is_success() {
         return Err(AppError::from(format!(
             "Could not download skin texture (HTTP {})",
             resp.status().as_u16()
         )));
     }
-    let bytes = resp.bytes().await?.to_vec();
-    if bytes.len() > 4 * 1024 * 1024 || !bytes.starts_with(&PNG_MAGIC) {
+    if resp.content_length().is_some_and(|len| len > MAX_SKIN_BYTES as u64) {
+        return Err(AppError::from("Skin file exceeds maximum allowed size (4MB)."));
+    }
+    let mut bytes = Vec::new();
+    let mut stream = resp.bytes_stream();
+    while let Some(chunk) = stream.next().await {
+        let chunk = chunk?;
+        if bytes.len().saturating_add(chunk.len()) > MAX_SKIN_BYTES {
+            return Err(AppError::from("Skin file exceeds maximum allowed size (4MB)."));
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    if !bytes.starts_with(&PNG_MAGIC) {
         return Err(AppError::from("Downloaded skin file is not a valid PNG (max 4MB)."));
     }
 

@@ -66,12 +66,14 @@ export const CreateProfileModal: React.FC<CreateProfileModalProps> = ({
     try {
       const buf = await file.arrayBuffer();
       const bytes = new Uint8Array(buf);
-      let binary = '';
-      for (let i = 0; i < bytes.length; i += 1) {
-        binary += String.fromCharCode(bytes[i]);
+      // Chunked conversion avoids O(N^2) string concatenation / call stack overflow on large modpacks.
+      const CHUNK = 0x8000;
+      const chunks: string[] = [];
+      for (let i = 0; i < bytes.length; i += CHUNK) {
+        chunks.push(String.fromCharCode(...bytes.subarray(i, i + CHUNK)));
       }
-      const base64 = btoa(binary);
-      const created = await tauriClient.importMrpack(file.name, base64);
+      const base64 = btoa(chunks.join(''));
+      const created = await tauriClient.importMrpackAsInstance(file.name, base64);
       await refreshInstances();
       selectInstance(created.id);
       appendLog(`[Import] Đã nhập hồ sơ "${created.name}" từ ${file.name}`);

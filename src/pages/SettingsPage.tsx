@@ -135,6 +135,7 @@ export const SettingsPage: React.FC = () => {
   const [javaMsg, setJavaMsg] = useState<string | null>(null);
   const [scanningHw, setScanningHw] = useState(false);
   const [applyingPreset, setApplyingPreset] = useState<PerfPresetId | null>(null);
+  const [selectedPerfPreset, setSelectedPerfPreset] = useState<PerfPresetId>('Balanced');
   const [applyOptionsWithPreset, setApplyOptionsWithPreset] = useState(true);
   const [osBoostStatus, setOsBoostStatus] = useState<OsBoostStatus | null>(null);
   const [jvmValidation, setJvmValidation] = useState<JvmFlagValidationResult | null>(null);
@@ -165,8 +166,21 @@ export const SettingsPage: React.FC = () => {
     if (activeInstance) {
       setResW(String(activeInstance.resolution_width || 1280));
       setResH(String(activeInstance.resolution_height || 720));
+      let saved: string | null = null;
+      try {
+        saved = localStorage.getItem(`ae_perf_preset_${activeInstance.id}`);
+      } catch {
+        // ignore storage failures
+      }
+      if (saved === 'Potato' || saved === 'Balanced' || saved === 'CompetitivePvp') {
+        setSelectedPerfPreset(saved);
+      } else if (activeInstance.jvm_preset === 'PvpLowLatency') {
+        setSelectedPerfPreset('CompetitivePvp');
+      } else {
+        setSelectedPerfPreset('Balanced');
+      }
     }
-  }, [activeInstance?.id, activeInstance?.resolution_width, activeInstance?.resolution_height]);
+  }, [activeInstance?.id, activeInstance?.resolution_width, activeInstance?.resolution_height, activeInstance?.jvm_preset]);
 
   const maxRamMb = useMemo(() => {
     const sysMb = hardwareProfile?.total_ram_mb;
@@ -900,7 +914,7 @@ export const SettingsPage: React.FC = () => {
             ).map((preset) => (
               <TactileButton
                 key={preset.id}
-                variant={preset.id === 'CompetitivePvp' ? 'install' : 'secondary'}
+                variant={selectedPerfPreset === preset.id ? 'install' : 'secondary'}
                 size="md"
                 fullWidth
                 loading={applyingPreset === preset.id}
@@ -909,7 +923,14 @@ export const SettingsPage: React.FC = () => {
                 subtitle={language === 'vi' ? preset.descVi : preset.descEn}
                 onClick={async () => {
                   if (!activeInstance) return;
+                  const prevPreset = selectedPerfPreset;
+                  setSelectedPerfPreset(preset.id);
                   setApplyingPreset(preset.id);
+                  try {
+                    localStorage.setItem(`ae_perf_preset_${activeInstance.id}`, preset.id);
+                  } catch {
+                    // ignore storage failures
+                  }
                   try {
                     const updated = await applyPerfPreset(
                       activeInstance.id,
@@ -921,6 +942,13 @@ export const SettingsPage: React.FC = () => {
                         ? `Auto-Tune ${updated.name}: ${updated.ram_mb} MB (${updated.jvm_preset})`
                         : `Auto-Tuned ${updated.name}: ${updated.ram_mb} MB (${updated.jvm_preset})`,
                     );
+                  } catch {
+                    setSelectedPerfPreset(prevPreset);
+                    try {
+                      localStorage.setItem(`ae_perf_preset_${activeInstance.id}`, prevPreset);
+                    } catch {
+                      // ignore storage failures
+                    }
                   } finally {
                     setApplyingPreset(null);
                   }

@@ -148,7 +148,10 @@ fn find_fallback_icon(archive: &mut zip::ZipArchive<File>, mod_id: Option<&str>)
     let mut matched_name: Option<String> = None;
     for i in 0..archive.len() {
         if let Ok(entry) = archive.by_index(i) {
-            let name = entry.name().to_string();
+            let Ok(entry_name) = entry.name() else {
+                continue;
+            };
+            let name = entry_name.to_string();
             let lower = name.to_ascii_lowercase();
             if (lower.ends_with("/icon.png") || lower.ends_with("/logo.png"))
                 && entry.size() > 0
@@ -414,9 +417,13 @@ pub fn list_installed_mods(instance_dir: &Path) -> AppResult<Vec<InstalledModFil
 fn validate_mod_filename(file_name: &str) -> AppResult<&str> {
     let trimmed = file_name.trim();
     if trimmed.is_empty()
+        || trimmed == "."
+        || trimmed == ".."
         || trimmed.contains("..")
         || trimmed.contains('/')
         || trimmed.contains('\\')
+        || trimmed.contains(':')
+        || trimmed.chars().any(|c| c.is_control())
     {
         return Err(AppError::from("Invalid mod file name"));
     }
@@ -509,6 +516,10 @@ pub fn delete_mod_files_batch(
         let Ok(trimmed) = validate_mod_filename(raw) else {
             continue;
         };
+        let lower = trimmed.to_ascii_lowercase();
+        if !(lower.ends_with(".jar") || lower.ends_with(".jar.disabled")) {
+            continue;
+        }
         let target = dir.join(trimmed);
         if target.is_file() {
             let _ = std::fs::remove_file(&target);
@@ -648,7 +659,7 @@ pub async fn import_mrpack(
             // Extract `overrides/` and `client-overrides/` (supports `./` prefix and mixed casing)
             for i in 0..archive.len() {
                 let mut entry = archive.by_index(i)?;
-                let raw_name = entry.name().replace('\\', "/");
+                let raw_name = entry.name()?.replace('\\', "/");
                 let Some(rel_raw) = strip_overrides_prefix(&raw_name) else {
                     continue;
                 };

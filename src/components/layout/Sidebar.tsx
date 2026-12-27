@@ -1,4 +1,5 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { X } from 'lucide-react';
 import { translate } from '../../i18n';
@@ -146,13 +147,14 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCreateModal }) => {
       </aside>
 
       {/* Mobile Drawer Fallback */}
-      {mobileNavOpen && (
-        <div
-          className="fixed inset-0 z-40 flex md:hidden"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Navigation Menu"
-        >
+      {mobileNavOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[90] flex md:hidden"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Navigation Menu"
+          >
           <div
             className="fixed inset-0 bg-black/60 backdrop-blur-xs"
             onClick={() => setMobileNavOpen(false)}
@@ -226,7 +228,8 @@ export const Sidebar: React.FC<SidebarProps> = ({ onOpenCreateModal }) => {
               </button>
             </div>
           </aside>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

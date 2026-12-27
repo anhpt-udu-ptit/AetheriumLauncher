@@ -948,17 +948,27 @@ fn scan_zip_lang_into(
     };
     let mut added_en = 0usize;
     for idx in 0..archive.len() {
-        let Ok(mut entry) = archive.by_index(idx) else {
+        let Ok(entry) = archive.by_index(idx) else {
             continue;
         };
         if entry.is_dir() {
             continue;
         }
-        let Some((ns, is_en, is_json)) = parse_jar_lang_entry_path(entry.name()) else {
+        let Ok(entry_name) = entry.name() else {
+            continue;
+        };
+        let Some((ns, is_en, is_json)) = parse_jar_lang_entry_path(&entry_name) else {
             continue;
         };
         let mut buf = String::new();
-        if entry.read_to_string(&mut buf).is_err() {
+        const MAX_LANG_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
+        if entry.size() > MAX_LANG_ENTRY_BYTES
+            || entry
+                .take(MAX_LANG_ENTRY_BYTES + 1)
+                .read_to_string(&mut buf)
+                .is_err()
+            || (buf.len() as u64) > MAX_LANG_ENTRY_BYTES
+        {
             continue;
         }
         let parsed = if is_json {
@@ -1234,6 +1244,8 @@ fn escape_snbt_string(s: &str) -> String {
         match c {
             '\\' => out.push_str("\\\\"),
             '"' => out.push_str("\\\""),
+            '\'' => out.push_str("\\'"),
+            '\t' => out.push_str("\\t"),
             '\n' => out.push_str("\\n"),
             '\r' => {}
             _ => out.push(c),
@@ -2253,17 +2265,27 @@ fn scan_zip_patchouli_entries(
         return;
     };
     for idx in 0..archive.len() {
-        let Ok(mut entry) = archive.by_index(idx) else {
+        let Ok(entry) = archive.by_index(idx) else {
             continue;
         };
         if entry.is_dir() {
             continue;
         }
-        let Some((ns, book, rest, is_en)) = parse_patchouli_entry_path(entry.name()) else {
+        let Ok(entry_name) = entry.name() else {
+            continue;
+        };
+        let Some((ns, book, rest, is_en)) = parse_patchouli_entry_path(&entry_name) else {
             continue;
         };
         let mut buf = String::new();
-        if entry.read_to_string(&mut buf).is_err() {
+        const MAX_LANG_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
+        if entry.size() > MAX_LANG_ENTRY_BYTES
+            || entry
+                .take(MAX_LANG_ENTRY_BYTES + 1)
+                .read_to_string(&mut buf)
+                .is_err()
+            || (buf.len() as u64) > MAX_LANG_ENTRY_BYTES
+        {
             continue;
         }
         let key = (
@@ -2287,17 +2309,27 @@ fn scan_zip_advancement_entries(
         return;
     };
     for idx in 0..archive.len() {
-        let Ok(mut entry) = archive.by_index(idx) else {
+        let Ok(entry) = archive.by_index(idx) else {
             continue;
         };
         if entry.is_dir() {
             continue;
         }
-        let Some(data_zip_path) = parse_advancement_entry_path(entry.name()) else {
+        let Ok(entry_name) = entry.name() else {
+            continue;
+        };
+        let Some(data_zip_path) = parse_advancement_entry_path(&entry_name) else {
             continue;
         };
         let mut buf = String::new();
-        if entry.read_to_string(&mut buf).is_err() {
+        const MAX_LANG_ENTRY_BYTES: u64 = 16 * 1024 * 1024;
+        if entry.size() > MAX_LANG_ENTRY_BYTES
+            || entry
+                .take(MAX_LANG_ENTRY_BYTES + 1)
+                .read_to_string(&mut buf)
+                .is_err()
+            || (buf.len() as u64) > MAX_LANG_ENTRY_BYTES
+        {
             continue;
         }
         record_advancement_json(data_zip_path, &buf, adv_map);
@@ -2530,7 +2562,10 @@ fn extract_instance_translatables(
                     if entry.is_dir() {
                         continue;
                     }
-                    let entry_name = entry.name().to_string();
+                    let Ok(entry_name_cow) = entry.name() else {
+                        continue;
+                    };
+                    let entry_name = entry_name_cow.to_string();
                     if let Some((ns, is_en, is_json)) = parse_jar_lang_entry_path(&entry_name) {
                         let mut buf = String::new();
                         if entry.read_to_string(&mut buf).is_err() {

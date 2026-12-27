@@ -70,28 +70,32 @@ export const ConsoleLogsPage: React.FC = () => {
     setManualReport(null);
   }, [latestCrash]);
 
-  const counts = useMemo(() => {
+  const parsedLogs = useMemo(() => {
     let info = 0;
     let warn = 0;
     let error = 0;
-    for (const line of logs) {
-      const lvl = detectLogLevel(line);
-      if (lvl === 'ERROR') error += 1;
-      else if (lvl === 'WARN') warn += 1;
+    const entries = logs.map((line, idx) => {
+      const level = detectLogLevel(line);
+      if (level === 'ERROR') error += 1;
+      else if (level === 'WARN') warn += 1;
       else info += 1;
-    }
-    return { all: logs.length, info, warn, error };
+      return { id: idx, line, level };
+    });
+    return { entries, counts: { all: logs.length, info, warn, error } };
   }, [logs]);
+
+  const counts = parsedLogs.counts;
 
   const filteredLogs = useMemo(() => {
     const q = logSearch.trim().toLowerCase();
-    return logs.filter((line) => {
-      const lvl = detectLogLevel(line);
-      if (levelFilter !== 'ALL' && lvl !== levelFilter) return false;
-      if (q && !line.toLowerCase().includes(q)) return false;
-      return true;
-    });
-  }, [logs, levelFilter, logSearch]);
+    return parsedLogs.entries
+      .filter((entry) => {
+        if (levelFilter !== 'ALL' && entry.level !== levelFilter) return false;
+        if (q && !entry.line.toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .map((entry) => entry.line);
+  }, [parsedLogs, levelFilter, logSearch]);
 
   useEffect(() => {
     if (autoScroll && viewportRef.current) {

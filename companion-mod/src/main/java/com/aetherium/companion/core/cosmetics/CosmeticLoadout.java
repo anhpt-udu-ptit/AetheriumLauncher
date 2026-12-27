@@ -10,7 +10,7 @@ import java.util.Map;
  */
 public final class CosmeticLoadout {
     public boolean cosmeticsEnabled = true;
-    public boolean syncPublicCapes = true;
+    public boolean syncPublicCapes = false;
     public String activeOutfit = "Outfit #1";
     public Map<String, String> equipped = new LinkedHashMap<>();
     public Map<String, Map<String, String>> outfits = new LinkedHashMap<>();

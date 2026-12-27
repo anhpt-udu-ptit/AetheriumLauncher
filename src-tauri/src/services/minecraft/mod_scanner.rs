@@ -46,7 +46,6 @@ const BUILTIN_IGNORE_DEPS: &[&str] = &[
     "forge",
     "neoforge",
     "fml",
-    "fabric",
     "mixinextras",
 ];
 
@@ -101,7 +100,9 @@ fn collect_nested_jar_ids<R: Read + Seek>(
                 break;
             }
             if let Ok(entry) = archive.by_index(i) {
-                let name = entry.name();
+                let Ok(name) = entry.name() else {
+                    continue;
+                };
                 if name.starts_with("META-INF/jars/")
                     && name.to_ascii_lowercase().ends_with(".jar")
                 {
@@ -154,59 +155,89 @@ fn collect_nested_jar_ids<R: Read + Seek>(
                     out_ids.insert(id.to_ascii_lowercase());
                 }
             }
+        } else {
+            for toml_path in ["META-INF/neoforge.mods.toml", "META-INF/mods.toml"] {
+                if let Some(raw) = read_zip_text(&mut nested, toml_path) {
+                    if let Ok(parsed) = raw.parse::<toml::Value>() {
+                        if let Some(mods_arr) = parsed.get("mods").and_then(|v| v.as_array()) {
+                            for m in mods_arr {
+                                if let Some(id) = m.get("modId").and_then(|v| v.as_str()) {
+                                    out_ids.insert(id.to_ascii_lowercase());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(raw) = read_zip_text(&mut nested, "META-INF/jarjar/metadata.json") {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                if let Some(jars) = val.get("jars").and_then(|v| v.as_array()) {
+                    for item in jars {
+                        if let Some(p) = item.get("path").and_then(|v| v.as_str()) {
+                            next_declared.push(p.to_string());
+                        }
+                    }
+                }
+            }
         }
         collect_nested_jar_ids(&mut nested, &next_declared, depth + 1, out_ids);
     }
 }
 
-fn extract_mod_metadata_from_jar(
+fn extract_mods_metadata_from_jar(
     path: &Path,
     file_name: &str,
     provided_ids: &mut HashSet<String>,
-) -> Option<ScannedModMetadata> {
-    let file = File::open(path).ok()?;
-    let mut archive = ZipArchive::new(file).ok()?;
+) -> Vec<ScannedModMetadata> {
+    let Ok(file) = File::open(path) else {
+        return Vec::new();
+    };
+    let Ok(mut archive) = ZipArchive::new(file) else {
+        return Vec::new();
+    };
 
     // 1. Fabric: fabric.mod.json
     if let Some(raw) = read_zip_text(&mut archive, "fabric.mod.json") {
         if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
-            let mod_id = val.get("id").and_then(|v| v.as_str())?.to_string();
-            let name = val
-                .get("name")
-                .and_then(|v| v.as_str())
-                .unwrap_or(&mod_id)
-                .to_string();
-            let version = val
-                .get("version")
-                .and_then(|v| v.as_str())
-                .unwrap_or("0.0.0")
-                .to_string();
-            let mut depends = Vec::new();
-            if let Some(obj) = val.get("depends").and_then(|v| v.as_object()) {
-                for k in obj.keys() {
-                    if !BUILTIN_IGNORE_DEPS.contains(&k.as_str()) {
-                        depends.push(k.clone());
+            if let Some(mod_id) = val.get("id").and_then(|v| v.as_str()) {
+                let name = val
+                    .get("name")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(mod_id)
+                    .to_string();
+                let version = val
+                    .get("version")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("0.0.0")
+                    .to_string();
+                let mut depends = Vec::new();
+                if let Some(obj) = val.get("depends").and_then(|v| v.as_object()) {
+                    for k in obj.keys() {
+                        if !BUILTIN_IGNORE_DEPS.contains(&k.as_str()) {
+                            depends.push(k.clone());
+                        }
                     }
                 }
-            }
-            collect_provides_from_fabric_json(&val, provided_ids);
-            let mut declared_jars = Vec::new();
-            if let Some(arr) = val.get("jars").and_then(|v| v.as_array()) {
-                for item in arr {
-                    if let Some(f) = item.get("file").and_then(|v| v.as_str()) {
-                        declared_jars.push(f.to_string());
+                collect_provides_from_fabric_json(&val, provided_ids);
+                let mut declared_jars = Vec::new();
+                if let Some(arr) = val.get("jars").and_then(|v| v.as_array()) {
+                    for item in arr {
+                        if let Some(f) = item.get("file").and_then(|v| v.as_str()) {
+                            declared_jars.push(f.to_string());
+                        }
                     }
                 }
+                collect_nested_jar_ids(&mut archive, &declared_jars, 0, provided_ids);
+                return vec![ScannedModMetadata {
+                    file_name: file_name.to_string(),
+                    mod_id: mod_id.to_string(),
+                    name,
+                    version,
+                    loader: "Fabric".to_string(),
+                    depends,
+                }];
             }
-            collect_nested_jar_ids(&mut archive, &declared_jars, 0, provided_ids);
-            return Some(ScannedModMetadata {
-                file_name: file_name.to_string(),
-                mod_id,
-                name,
-                version,
-                loader: "Fabric".to_string(),
-                depends,
-            });
         }
     }
 
@@ -227,14 +258,14 @@ fn extract_mod_metadata_from_jar(
                     .unwrap_or("0.0.0")
                     .to_string();
                 collect_nested_jar_ids(&mut archive, &[], 0, provided_ids);
-                return Some(ScannedModMetadata {
+                return vec![ScannedModMetadata {
                     file_name: file_name.to_string(),
                     mod_id: mod_id.to_string(),
                     name,
                     version,
                     loader: "Quilt".to_string(),
                     depends: Vec::new(),
-                });
+                }];
             }
         }
     }
@@ -247,14 +278,30 @@ fn extract_mod_metadata_from_jar(
         if let Some(raw) = read_zip_text(&mut archive, toml_path) {
             if let Ok(parsed) = raw.parse::<toml::Value>() {
                 if let Some(mods_arr) = parsed.get("mods").and_then(|v| v.as_array()) {
-                    if let Some(first) = mods_arr.first() {
-                        if let Some(mod_id) = first.get("modId").and_then(|v| v.as_str()) {
-                            let name = first
+                    let mut declared_jarjar = Vec::new();
+                    if let Some(jj_raw) = read_zip_text(&mut archive, "META-INF/jarjar/metadata.json")
+                    {
+                        if let Ok(jj_val) = serde_json::from_str::<serde_json::Value>(&jj_raw) {
+                            if let Some(jars) = jj_val.get("jars").and_then(|v| v.as_array()) {
+                                for item in jars {
+                                    if let Some(p) = item.get("path").and_then(|v| v.as_str()) {
+                                        declared_jarjar.push(p.to_string());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    collect_nested_jar_ids(&mut archive, &declared_jarjar, 0, provided_ids);
+
+                    let mut results = Vec::new();
+                    for mod_entry in mods_arr {
+                        if let Some(mod_id) = mod_entry.get("modId").and_then(|v| v.as_str()) {
+                            let name = mod_entry
                                 .get("displayName")
                                 .and_then(|v| v.as_str())
                                 .unwrap_or(mod_id)
                                 .to_string();
-                            let version = first
+                            let version = mod_entry
                                 .get("version")
                                 .and_then(|v| v.as_str())
                                 .unwrap_or("0.0.0")
@@ -267,11 +314,16 @@ fn extract_mod_metadata_from_jar(
                                 .and_then(|v| v.as_array())
                             {
                                 for d in dep_table {
-                                    let mandatory = d
-                                        .get("mandatory")
-                                        .and_then(|v| v.as_bool())
-                                        .unwrap_or(false);
-                                    if mandatory {
+                                    let is_required = d
+                                        .get("type")
+                                        .and_then(|v| v.as_str())
+                                        .map(|t| t.eq_ignore_ascii_case("required"))
+                                        .unwrap_or_else(|| {
+                                            d.get("mandatory")
+                                                .and_then(|v| v.as_bool())
+                                                .unwrap_or(false)
+                                        });
+                                    if is_required {
                                         if let Some(dep_id) =
                                             d.get("modId").and_then(|v| v.as_str())
                                         {
@@ -282,9 +334,7 @@ fn extract_mod_metadata_from_jar(
                                     }
                                 }
                             }
-                            collect_nested_jar_ids(&mut archive, &[], 0, provided_ids);
-
-                            return Some(ScannedModMetadata {
+                            results.push(ScannedModMetadata {
                                 file_name: file_name.to_string(),
                                 mod_id: mod_id.to_string(),
                                 name,
@@ -294,12 +344,15 @@ fn extract_mod_metadata_from_jar(
                             });
                         }
                     }
+                    if !results.is_empty() {
+                        return results;
+                    }
                 }
             }
         }
     }
 
-    None
+    Vec::new()
 }
 
 /// Scans all enabled `.jar` files in `instance_dir/.minecraft/mods` for duplicates,
@@ -329,9 +382,7 @@ pub fn scan_instance_mods(
         if !file_name.to_ascii_lowercase().ends_with(".jar") {
             continue;
         }
-        if let Some(meta) = extract_mod_metadata_from_jar(&path, &file_name, &mut provided_ids) {
-            scanned_mods.push(meta);
-        }
+        scanned_mods.extend(extract_mods_metadata_from_jar(&path, &file_name, &mut provided_ids));
     }
 
     let mut by_id: HashMap<String, Vec<String>> = HashMap::new();

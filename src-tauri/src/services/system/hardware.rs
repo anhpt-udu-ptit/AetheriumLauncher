@@ -263,7 +263,9 @@ fn detect_cpu_info() -> CpuInfo {
         };
     }
 
-    let mut buffer = vec![0u8; buffer_len as usize];
+    // Allocate as u64 so buffer satisfies 8-byte alignment for SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX.
+    let aligned_words = (buffer_len as usize).div_ceil(std::mem::size_of::<u64>());
+    let mut buffer = vec![0u64; aligned_words];
     let ok = unsafe {
         GetLogicalProcessorInformationEx(
             RelationProcessorCore,
@@ -283,15 +285,16 @@ fn detect_cpu_info() -> CpuInfo {
         };
     }
 
+    let base_ptr = buffer.as_ptr() as *const u8;
+    let total_len = buffer_len as usize;
     let mut cores: Vec<(u8, u64, u32)> = Vec::new();
     let mut offset = 0usize;
-    while offset + std::mem::size_of::<SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX>()
-        <= buffer_len as usize
-    {
+    while offset + 8 <= total_len {
         let info = unsafe {
-            &*(buffer.as_ptr().add(offset) as *const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)
+            &*(base_ptr.add(offset) as *const SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX)
         };
-        if info.Size == 0 {
+        let entry_size = info.Size as usize;
+        if entry_size == 0 || offset + entry_size > total_len {
             break;
         }
         if info.Relationship == RelationProcessorCore {
@@ -305,7 +308,7 @@ fn detect_cpu_info() -> CpuInfo {
             let threads_in_core = mask.count_ones();
             cores.push((eff_class, mask, threads_in_core));
         }
-        offset += info.Size as usize;
+        offset += entry_size;
     }
 
     if cores.is_empty() {

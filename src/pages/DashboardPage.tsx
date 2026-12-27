@@ -5,6 +5,7 @@ import {
   ChevronDown,
   Film,
   Flame,
+  Loader2,
   Plus,
 } from 'lucide-react';
 import { isTauriRuntime, tauriClient } from '../services/tauriClient';
@@ -52,6 +53,9 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const pollRunningTelemetry = useLauncherStore((s) => s.pollRunningTelemetry);
   const isLaunching = useLauncherStore((s) => s.isLaunching);
   const isHibernating = useLauncherStore((s) => s.isHibernating);
+  const currentMediaThumb = useLauncherStore((s) => s.currentMediaThumb);
+  const [heroBgFailed, setHeroBgFailed] = useState(false);
+  const [heroBgError, setHeroBgError] = useState<string | null>(null);
   const runningPid = useLauncherStore((s) => s.runningPid);
   const settings = useLauncherStore((s) => s.settings);
   const setActiveTab = useLauncherStore((s) => s.setActiveTab);
@@ -126,7 +130,12 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
   const heroBgUrl = browserBgPreview?.url ?? tauriClient.resolveMediaSrc(settings.hero_background_path);
   const heroBgKind = browserBgPreview?.kind ?? (settings.hero_background_kind === 'image' ? 'image' : 'video');
-  const hasCustomBg = Boolean(heroBgUrl);
+  const hasCustomBg = Boolean(heroBgUrl) && !heroBgFailed;
+
+  useEffect(() => {
+    setHeroBgFailed(false);
+    setHeroBgError(null);
+  }, [heroBgUrl]);
 
   const handlePickHeroBackground = async () => {
     if (!isTauriRuntime()) {
@@ -134,13 +143,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       return;
     }
     setPickingBg(true);
+    setHeroBgError(null);
     try {
       const updated = await tauriClient.pickHeroBackground();
       if (updated) {
+        setHeroBgFailed(false);
         useLauncherStore.setState({ settings: updated });
       }
-    } catch {
-      // ignore cancelled dialog
+    } catch (err) {
+      setHeroBgError(err instanceof Error ? err.message : String(err));
     } finally {
       setPickingBg(false);
     }
@@ -154,6 +165,13 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
     const kind: 'video' | 'image' = file.type.startsWith('video/') ? 'video' : 'image';
     setBrowserBgPreview({ url: URL.createObjectURL(file), kind });
   };
+
+  useEffect(() => {
+    const url = browserBgPreview?.url;
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [browserBgPreview?.url]);
 
   const handleClearHeroBackground = async () => {
     if (browserBgPreview?.url) {
@@ -199,7 +217,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               className="inline-flex h-9 items-center gap-2.5 rounded-xl px-2 transition-colors hover:bg-[var(--ui-bg-hover)]"
               title={vi ? 'Mở hồ sơ & thống kê' : 'Open profile & stats'}
             >
-              <PlayerHeadAvatar username={activeAccount.username} size={24} />
+              <PlayerHeadAvatar
+                username={activeAccount.username}
+                skinUrl={activeAccount.skin_url}
+                size={24}
+              />
               <span
                 className="font-display text-base font-bold leading-none truncate max-w-[200px]"
                 style={{ color: 'var(--ui-text-primary)' }}
@@ -328,6 +350,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
       >
         {/* Clipped background media wrapper so rounded corners clip media while dropdown overflows freely */}
         <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-2xl">
+        {/* Live Music/Video Cover Art Blurred Glow behind Hero Background */}
+        {currentMediaThumb && !isHibernating && (
+          <img
+            src={currentMediaThumb}
+            alt=""
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 z-0 h-full w-full scale-125 object-cover opacity-50 blur-2xl saturate-150 transition-opacity duration-700"
+          />
+        )}
         {hasCustomBg && !isHibernating ? (
           heroBgKind === 'video' ? (
             <video
@@ -337,20 +368,40 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               loop
               muted
               playsInline
-              className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+              onError={() => {
+                setHeroBgFailed(true);
+                setHeroBgError(
+                  vi
+                    ? 'Không thể phát video nền này (hãy thử MP4 H.264 hoặc WebM).'
+                    : 'Could not play this background video (try MP4 H.264 or WebM).',
+                );
+              }}
+              className={`pointer-events-none absolute inset-0 z-[1] h-full w-full object-cover ${
+                currentMediaThumb ? 'opacity-90' : 'opacity-100'
+              }`}
             />
           ) : (
             <img
               src={heroBgUrl!}
               alt=""
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+              onError={() => {
+                setHeroBgFailed(true);
+                setHeroBgError(
+                  vi
+                    ? 'Không thể tải ảnh nền này.'
+                    : 'Could not load this background image.',
+                );
+              }}
+              className={`pointer-events-none absolute inset-0 z-[1] h-full w-full object-cover ${
+                currentMediaThumb ? 'opacity-90' : 'opacity-100'
+              }`}
             />
           )
         ) : (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 opacity-[0.07]"
+            className="pointer-events-none absolute inset-0 z-[1] opacity-[0.07]"
             style={{
               backgroundImage:
                 'linear-gradient(rgba(255,255,255,0.6) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.6) 1px, transparent 1px)',
@@ -367,14 +418,27 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         {!hasCustomBg && (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0"
+            className="pointer-events-none absolute inset-0 z-[2]"
             style={{
-              background:
-                'radial-gradient(circle at 50% 52%, rgba(16,185,129,0.22) 0%, rgba(56,189,248,0.08) 32%, rgba(6,8,14,0.62) 66%, rgba(6,8,14,0.92) 100%)',
+              background: currentMediaThumb
+                ? 'radial-gradient(circle at 50% 52%, rgba(16,185,129,0.16) 0%, rgba(6,8,14,0.45) 60%, rgba(6,8,14,0.78) 100%)'
+                : 'radial-gradient(circle at 50% 52%, rgba(16,185,129,0.22) 0%, rgba(56,189,248,0.08) 32%, rgba(6,8,14,0.62) 66%, rgba(6,8,14,0.92) 100%)',
             }}
           />
         )}
         </div>
+        {heroBgError && (
+          <div
+            className="absolute bottom-3 left-3 z-20 rounded-lg px-2.5 py-1 text-[11px] font-medium"
+            style={{
+              background: 'rgba(220, 38, 38, 0.22)',
+              border: '1px solid rgba(248, 113, 113, 0.45)',
+              color: '#FECACA',
+            }}
+          >
+            {heroBgError}
+          </div>
+        )}
 
         {/* CENTERPIECE EMERALD SPLIT LAUNCH BUTTON */}
         <div className="relative z-20 flex flex-col items-center">
@@ -418,10 +482,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                     }
                     launchInstance(selectedInstance.id);
                   }}
-                  className="ui-btn ui-btn-split-item h-[66px] sm:h-[74px] min-w-[240px] sm:min-w-[310px] flex-col justify-center gap-1 rounded-none bg-transparent text-white px-6 sm:px-8 hover:bg-black/10"
+                  className="ui-btn ui-btn-split-item h-[66px] sm:h-[74px] min-w-[240px] sm:min-w-[310px] flex-col justify-center gap-1 rounded-none bg-transparent text-white px-6 sm:px-8 hover:bg-black/10 disabled:opacity-100 disabled:cursor-wait"
+                  style={{ opacity: 1, color: '#FFFFFF' }}
                 >
-                  <span className="flex items-center gap-2.5 font-display text-lg sm:text-xl font-extrabold tracking-wide leading-none">
-                    <AetheriumIcon name="play" tone="cta" className="h-5 w-5" />
+                  <span className="flex items-center gap-2.5 font-display text-lg sm:text-xl font-extrabold tracking-wide leading-none text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]">
+                    {isLaunching ? (
+                      <Loader2 className="h-5 w-5 animate-spin text-white" />
+                    ) : (
+                      <AetheriumIcon name="play" tone="cta" className="h-5 w-5" />
+                    )}
                     {isLaunching
                       ? vi
                         ? 'ĐANG MỞ...'
@@ -430,7 +499,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         ? 'KHỞI CHẠY'
                         : 'LAUNCH'}
                   </span>
-                  <span className="flex items-center gap-1.5 text-xs font-medium text-white/90 truncate max-w-[230px] sm:max-w-[270px]">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-white/95 drop-shadow-[0_1px_1px_rgba(0,0,0,0.28)] truncate max-w-[230px] sm:max-w-[270px]">
                     <AetheriumIcon name={getLoaderIconName(selectedInstance.loader)} className="h-3.5 w-3.5" />
                     <span className="truncate">
                       {selectedInstance.name} • {selectedInstance.mc_version} {selectedInstance.loader}

@@ -21,8 +21,129 @@ pub struct AppState {
     pub active_game_pids: Mutex<HashSet<u32>>,
 }
 
+const DPAPI_PREFIX: &str = "dpapi:";
+
+#[cfg(windows)]
+fn dpapi_protect(plaintext: &str) -> Option<String> {
+    use base64::Engine as _;
+    use windows::Win32::Foundation::{LocalFree, HLOCAL};
+    use windows::Win32::Security::Cryptography::{
+        CryptProtectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    };
+
+    let mut data = plaintext.as_bytes().to_vec();
+    let in_blob = CRYPT_INTEGER_BLOB {
+        cbData: data.len() as u32,
+        pbData: data.as_mut_ptr(),
+    };
+    let mut out_blob = CRYPT_INTEGER_BLOB::default();
+    let ok = unsafe {
+        CryptProtectData(
+            &in_blob,
+            None,
+            None,
+            None,
+            None,
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out_blob,
+        )
+    };
+    if ok.is_err() || out_blob.pbData.is_null() {
+        return None;
+    }
+    let slice = unsafe { std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize) };
+    let encoded = base64::engine::general_purpose::STANDARD.encode(slice);
+    unsafe {
+        let _ = LocalFree(Some(HLOCAL(out_blob.pbData as *mut _)));
+    }
+    Some(format!("{}{}", DPAPI_PREFIX, encoded))
+}
+
+#[cfg(windows)]
+fn dpapi_unprotect(stored: &str) -> Option<String> {
+    use base64::Engine as _;
+    use windows::Win32::Foundation::{LocalFree, HLOCAL};
+    use windows::Win32::Security::Cryptography::{
+        CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+    };
+
+    let b64 = stored.strip_prefix(DPAPI_PREFIX)?;
+    let mut cipher = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+    let in_blob = CRYPT_INTEGER_BLOB {
+        cbData: cipher.len() as u32,
+        pbData: cipher.as_mut_ptr(),
+    };
+    let mut out_blob = CRYPT_INTEGER_BLOB::default();
+    let ok = unsafe {
+        CryptUnprotectData(
+            &in_blob,
+            None,
+            None,
+            None,
+            None,
+            CRYPTPROTECT_UI_FORBIDDEN,
+            &mut out_blob,
+        )
+    };
+    if ok.is_err() || out_blob.pbData.is_null() {
+        return None;
+    }
+    let slice = unsafe { std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize) };
+    let plain = String::from_utf8(slice.to_vec()).ok();
+    unsafe {
+        let _ = LocalFree(Some(HLOCAL(out_blob.pbData as *mut _)));
+    }
+    plain
+}
+
+#[cfg(not(windows))]
+fn dpapi_protect(_plaintext: &str) -> Option<String> {
+    None
+}
+
+#[cfg(not(windows))]
+fn dpapi_unprotect(_stored: &str) -> Option<String> {
+    None
+}
+
+fn protect_account_tokens(acc: &AccountProfile) -> AccountProfile {
+    let mut out = acc.clone();
+    if !out.access_token.is_empty()
+        && out.access_token != "0"
+        && !out.access_token.starts_with(DPAPI_PREFIX)
+    {
+        if let Some(enc) = dpapi_protect(&out.access_token) {
+            out.access_token = enc;
+        }
+    }
+    if let Some(ref rt) = out.refresh_token {
+        if !rt.is_empty() && !rt.starts_with(DPAPI_PREFIX) {
+            if let Some(enc) = dpapi_protect(rt) {
+                out.refresh_token = Some(enc);
+            }
+        }
+    }
+    out
+}
+
+fn unprotect_account_tokens(mut acc: AccountProfile) -> AccountProfile {
+    if acc.access_token.starts_with(DPAPI_PREFIX) {
+        if let Some(plain) = dpapi_unprotect(&acc.access_token) {
+            acc.access_token = plain;
+        } else {
+            acc.access_token.clear();
+        }
+    }
+    if let Some(ref rt) = acc.refresh_token {
+        if rt.starts_with(DPAPI_PREFIX) {
+            acc.refresh_token = dpapi_unprotect(rt);
+        }
+    }
+    acc
+}
+
 /// Writes `content` via a sibling `.tmp` file then atomically renames onto `path` so crashes cannot truncate live JSON.
-fn atomic_write_str(path: &Path, content: &str) -> AppResult<()> {
+pub(crate) fn atomic_write_str(path: &Path, content: &str) -> AppResult<()> {
     let tmp = path.with_extension(format!("tmp.{}", uuid::Uuid::new_v4().simple()));
     std::fs::write(&tmp, content)?;
     if std::fs::rename(&tmp, path).is_err() {
@@ -57,7 +178,7 @@ impl AppState {
         let _ = std::fs::create_dir_all(data_root.join("instances"));
 
         let accounts_path = data_root.join("accounts.json");
-        let (accounts, mut active_account_id): (Vec<AccountProfile>, Option<String>) =
+        let (raw_accounts, mut active_account_id): (Vec<AccountProfile>, Option<String>) =
             match std::fs::read_to_string(&accounts_path)
                 .ok()
                 .and_then(|s| serde_json::from_str::<Value>(&s).ok())
@@ -89,6 +210,28 @@ impl AppState {
                 }
                 _ => (Vec::new(), None),
             };
+        let needs_token_migration = raw_accounts.iter().any(|a| {
+            (!a.access_token.is_empty()
+                && a.access_token != "0"
+                && !a.access_token.starts_with(DPAPI_PREFIX))
+                || a.refresh_token
+                    .as_deref()
+                    .is_some_and(|rt| !rt.is_empty() && !rt.starts_with(DPAPI_PREFIX))
+        });
+        let accounts: Vec<AccountProfile> = raw_accounts
+            .into_iter()
+            .map(unprotect_account_tokens)
+            .collect();
+        if cfg!(windows) && needs_token_migration && accounts_path.is_file() {
+            let protected: Vec<AccountProfile> =
+                accounts.iter().map(protect_account_tokens).collect();
+            if let Ok(json) = serde_json::to_string_pretty(&serde_json::json!({
+                "active_account_id": active_account_id,
+                "accounts": protected,
+            })) {
+                let _ = atomic_write_str(&accounts_path, &json);
+            }
+        }
 
         if active_account_id
             .as_deref()
@@ -190,6 +333,10 @@ impl AppState {
             {
                 active_id = accounts.first().map(|a| a.id.clone());
             }
+            let accounts: Vec<AccountProfile> = accounts
+                .into_iter()
+                .map(unprotect_account_tokens)
+                .collect();
             *self.accounts.lock().unwrap() = accounts;
             *self.active_account_id.lock().unwrap() = active_id;
         }
@@ -258,9 +405,13 @@ impl AppState {
             atomic_write_str(&default_dir.join("settings.json"), &settings_json)?;
         }
 
+        let protected_accounts: Vec<AccountProfile> = accounts
+            .iter()
+            .map(protect_account_tokens)
+            .collect();
         let accounts_payload = serde_json::json!({
             "active_account_id": active_account_id,
-            "accounts": accounts,
+            "accounts": protected_accounts,
         });
         atomic_write_str(
             &data_root.join("accounts.json"),
@@ -304,5 +455,16 @@ mod tests {
             .count();
         assert_eq!(leftover, 0);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn test_dpapi_roundtrip() {
+        let secret = "test-oauth-token-12345";
+        let encrypted = dpapi_protect(secret).expect("dpapi_protect should succeed on Windows");
+        assert!(encrypted.starts_with(DPAPI_PREFIX));
+        assert!(!encrypted.contains(secret));
+        let decrypted = dpapi_unprotect(&encrypted).expect("dpapi_unprotect should succeed");
+        assert_eq!(decrypted, secret);
     }
 }

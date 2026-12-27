@@ -5,18 +5,28 @@ import com.google.gson.GsonBuilder;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.AtomicMoveNotSupportedException;
+import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardWatchEventKinds;
+import java.nio.file.WatchEvent;
+import java.nio.file.WatchKey;
+import java.nio.file.WatchService;
 import java.util.ArrayList;
-import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.function.Consumer;
 import java.util.stream.Stream;
 
 /**
- * Manages persisted local cosmetic loadout, outfits, and custom user PNG capes.
+ * Manages persisted local cosmetic loadout, outfits, and custom user PNG capes
+ * with live filesystem hot-reload (WatchService + pollCustomCapesIfChanged).
  */
 public final class CosmeticManager implements CosmeticSyncProvider {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
@@ -26,6 +36,12 @@ public final class CosmeticManager implements CosmeticSyncProvider {
     private CosmeticLoadout loadout = CosmeticLoadout.createDefault();
     private final List<CosmeticItem> allItems = new ArrayList<>();
     private final List<CosmeticItem> publicItems = new ArrayList<>();
+    private final Map<String, String> customCapeSignatures = new HashMap<>();
+
+    private volatile Consumer<String> onCustomCapeChanged;
+    private volatile boolean watching = false;
+    private Thread watchThread;
+    private WatchService watchService;
 
     public CosmeticManager(Path configRootDir) {
         this.configFile = configRootDir.resolve("cosmetics.json");
@@ -34,6 +50,10 @@ public final class CosmeticManager implements CosmeticSyncProvider {
 
     public Path capesDir() {
         return capesDir;
+    }
+
+    public void setOnCustomCapeChanged(Consumer<String> cb) {
+        this.onCustomCapeChanged = cb;
     }
 
     public void load() {
@@ -54,9 +74,36 @@ public final class CosmeticManager implements CosmeticSyncProvider {
             this.loadout = CosmeticLoadout.createDefault();
         }
         rescanCustomCapes();
+        startCapeWatcher();
+    }
+
+    private static String customCapeId(String fileName) {
+        String base = fileName.substring(0, fileName.length() - 4);
+        return "custom_cape_" + base.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]", "_");
+    }
+
+    private Map<String, String> scanCapeSignatures() {
+        Map<String, String> sigs = new HashMap<>();
+        try {
+            Files.createDirectories(capesDir);
+            try (Stream<Path> s = Files.list(capesDir)) {
+                s.filter(p -> Files.isRegularFile(p) && p.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".png"))
+                        .sorted()
+                        .forEach(p -> {
+                            try {
+                                String id = customCapeId(p.getFileName().toString());
+                                long size = Files.size(p);
+                                long mtime = Files.getLastModifiedTime(p).toMillis();
+                                sigs.put(id, size + ":" + mtime);
+                            } catch (Exception ignored) {}
+                        });
+            }
+        } catch (Exception ignored) {}
+        return sigs;
     }
 
     public void rescanCustomCapes() {
+        Map<String, String> sigs = new HashMap<>();
         synchronized (allItems) {
             allItems.clear();
             allItems.addAll(CosmeticCatalog.BUILT_IN);
@@ -69,14 +116,104 @@ public final class CosmeticManager implements CosmeticSyncProvider {
                             .forEach(p -> {
                                 String fn = p.getFileName().toString();
                                 String base = fn.substring(0, fn.length() - 4);
-                                String id = "custom_cape_" + base.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9_]", "_");
+                                String id = customCapeId(fn);
                                 allItems.add(new CosmeticItem(
                                         id, base, base, CosmeticCategory.CLOAK, "custom",
                                         0xFF38BDF8, 0xFF1E293B, false, p.toAbsolutePath().toString()
                                 ));
+                                try {
+                                    sigs.put(id, Files.size(p) + ":" + Files.getLastModifiedTime(p).toMillis());
+                                } catch (Exception ignored) {}
                             });
                 }
             } catch (Exception ignored) {}
+            customCapeSignatures.clear();
+            customCapeSignatures.putAll(sigs);
+        }
+    }
+
+    /**
+     * Checks config/aetherium/capes/ for added, modified, or deleted PNG files.
+     * If any changed, rescans immediately and notifies onCustomCapeChanged for each affected ID.
+     */
+    public boolean pollCustomCapesIfChanged() {
+        Map<String, String> current = scanCapeSignatures();
+        Set<String> changedIds = new HashSet<>();
+        synchronized (allItems) {
+            for (var e : current.entrySet()) {
+                String old = customCapeSignatures.get(e.getKey());
+                if (old == null || !old.equals(e.getValue())) {
+                    changedIds.add(e.getKey());
+                }
+            }
+            for (String oldId : customCapeSignatures.keySet()) {
+                if (!current.containsKey(oldId)) {
+                    changedIds.add(oldId);
+                }
+            }
+        }
+        if (changedIds.isEmpty()) return false;
+        rescanCustomCapes();
+        Consumer<String> cb = onCustomCapeChanged;
+        if (cb != null) {
+            for (String id : changedIds) {
+                try { cb.accept(id); } catch (Throwable ignored) {}
+            }
+        }
+        return true;
+    }
+
+    public synchronized void startCapeWatcher() {
+        if (watching) return;
+        try {
+            Files.createDirectories(capesDir);
+            WatchService ws = FileSystems.getDefault().newWatchService();
+            capesDir.register(ws,
+                    StandardWatchEventKinds.ENTRY_CREATE,
+                    StandardWatchEventKinds.ENTRY_MODIFY,
+                    StandardWatchEventKinds.ENTRY_DELETE);
+            this.watchService = ws;
+            this.watching = true;
+            Thread t = new Thread(() -> {
+                while (watching) {
+                    WatchKey key;
+                    try {
+                        key = ws.take();
+                    } catch (Throwable ignored) {
+                        break;
+                    }
+                    boolean relevant = false;
+                    for (WatchEvent<?> ev : key.pollEvents()) {
+                        Object ctx = ev.context();
+                        if (ctx != null && ctx.toString().toLowerCase(Locale.ROOT).endsWith(".png")) {
+                            relevant = true;
+                        }
+                    }
+                    key.reset();
+                    if (relevant) {
+                        // Brief debounce so Windows finishes flushing copied/saved PNG bytes
+                        try { Thread.sleep(150L); } catch (InterruptedException ignored) { break; }
+                        pollCustomCapesIfChanged();
+                    }
+                }
+            }, "aetherium-cape-watcher");
+            t.setDaemon(true);
+            t.start();
+            this.watchThread = t;
+        } catch (Throwable ignored) {
+            watching = false;
+        }
+    }
+
+    public synchronized void stopCapeWatcher() {
+        watching = false;
+        if (watchService != null) {
+            try { watchService.close(); } catch (Throwable ignored) {}
+            watchService = null;
+        }
+        if (watchThread != null) {
+            watchThread.interrupt();
+            watchThread = null;
         }
     }
 

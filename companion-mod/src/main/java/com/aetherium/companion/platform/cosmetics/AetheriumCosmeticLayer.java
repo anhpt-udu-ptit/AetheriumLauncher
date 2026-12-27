@@ -5,6 +5,7 @@ import com.aetherium.companion.core.cosmetics.CosmeticCategory;
 import com.aetherium.companion.core.cosmetics.CosmeticItem;
 import com.aetherium.companion.core.cosmetics.CosmeticLoadout;
 import com.aetherium.companion.core.cosmetics.CosmeticManager;
+import com.aetherium.companion.core.cosmetics.CosmeticModelData;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import com.mojang.math.Axis;
@@ -62,6 +63,10 @@ public final class AetheriumCosmeticLayer extends RenderLayer<AvatarRenderState,
         // Isolated single-item card preview inside Locker 3D grid (runs deferred during PIP pass)
         CosmeticItem cardItem = CARD_PREVIEW_OVERRIDES.get(state.id);
         if (cardItem != null) {
+            if (cardItem.isModelBacked()) {
+                renderTexturedModel(poseStack, collector, cardItem, t, FULL_BRIGHT, true);
+                return;
+            }
             switch (cardItem.category()) {
                 case HEADWEAR -> {
                     poseStack.pushPose();
@@ -94,19 +99,27 @@ public final class AetheriumCosmeticLayer extends RenderLayer<AvatarRenderState,
         // HEADWEAR
         CosmeticItem head = mgr.findById(loadout.getEquipped(CosmeticCategory.HEADWEAR));
         if (head != null) {
-            poseStack.pushPose();
-            this.getParentModel().head.translateAndRotate(poseStack);
-            renderHeadwear(poseStack, collector, solid, glow, head, t, light);
-            poseStack.popPose();
+            if (head.isModelBacked()) {
+                renderTexturedModel(poseStack, collector, head, t, light, false);
+            } else {
+                poseStack.pushPose();
+                this.getParentModel().head.translateAndRotate(poseStack);
+                renderHeadwear(poseStack, collector, solid, glow, head, t, light);
+                poseStack.popPose();
+            }
         }
 
         // BODYWEAR / WINGS
         CosmeticItem body = mgr.findById(loadout.getEquipped(CosmeticCategory.BODYWEAR));
         if (body != null) {
-            poseStack.pushPose();
-            this.getParentModel().body.translateAndRotate(poseStack);
-            renderWings(poseStack, collector, solid, glow, body, t, light);
-            poseStack.popPose();
+            if (body.isModelBacked()) {
+                renderTexturedModel(poseStack, collector, body, t, light, false);
+            } else {
+                poseStack.pushPose();
+                this.getParentModel().body.translateAndRotate(poseStack);
+                renderWings(poseStack, collector, solid, glow, body, t, light);
+                poseStack.popPose();
+            }
         }
 
         // AURA
@@ -118,8 +131,124 @@ public final class AetheriumCosmeticLayer extends RenderLayer<AvatarRenderState,
         // PET
         CosmeticItem pet = mgr.findById(loadout.getEquipped(CosmeticCategory.PET));
         if (pet != null) {
-            renderPet(poseStack, collector, solid, glow, pet, t, light, false);
+            if (pet.isModelBacked()) {
+                renderTexturedModel(poseStack, collector, pet, t, light, false);
+            } else {
+                renderPet(poseStack, collector, solid, glow, pet, t, light, false);
+            }
         }
+    }
+
+    private void renderTexturedModel(PoseStack poseStack, SubmitNodeCollector collector,
+                                     CosmeticItem item, float t, int light, boolean cardPreview) {
+        String modelId = item.modelId();
+        CosmeticModelData model = CosmeticModelRegistry.getModel(modelId);
+        if (model == null || model.cubes == null || model.cubes.isEmpty()) return;
+
+        RenderType rt = RenderTypes.entityCutout(CosmeticModelRegistry.getTexture(modelId));
+        String att = model.attachment != null ? model.attachment : "head";
+        float s = model.scale;
+
+        poseStack.pushPose();
+        switch (att) {
+            case "head" -> {
+                this.getParentModel().head.translateAndRotate(poseStack);
+                poseStack.translate(model.offsetX, -0.50f + model.offsetY, model.offsetZ);
+                if (model.rotY != 0f) poseStack.rotateDegrees(Axis.YP, model.rotY);
+                poseStack.scale(s, -s, s);
+            }
+            case "body_wings" -> {
+                this.getParentModel().body.translateAndRotate(poseStack);
+                float breath = (float) Math.sin(t * 0.14f) * 0.015f;
+                poseStack.translate(model.offsetX, 0.30f + model.offsetY + breath, 0.14f + model.offsetZ);
+                if (model.rotY != 0f) poseStack.rotateDegrees(Axis.YP, model.rotY);
+                poseStack.scale(s, -s, s);
+            }
+            case "body_back" -> {
+                this.getParentModel().body.translateAndRotate(poseStack);
+                poseStack.translate(model.offsetX, 0.32f + model.offsetY, 0.16f + model.offsetZ);
+                if (model.rotY != 0f) poseStack.rotateDegrees(Axis.YP, model.rotY);
+                poseStack.scale(s, -s, s);
+            }
+            case "pet" -> {
+                float bob = (float) Math.sin(t * 0.16f) * 0.04f;
+                if (cardPreview) {
+                    poseStack.translate(0f, 0.45f + bob, 0f);
+                } else {
+                    poseStack.translate(0.66f, 0.16f + bob, 0.12f);
+                }
+                poseStack.rotateDegrees(Axis.YP, model.rotY + (float) Math.sin(t * 0.08f) * 8f);
+                poseStack.scale(s, -s, s);
+            }
+            default -> {
+                this.getParentModel().head.translateAndRotate(poseStack);
+                poseStack.translate(model.offsetX, -0.50f + model.offsetY, model.offsetZ);
+                poseStack.scale(s, -s, s);
+            }
+        }
+
+        final int useLight = item.animated() ? FULL_BRIGHT : light;
+        for (CosmeticModelData.Cube cube : model.cubes) {
+            if (cube == null || cube.faces == null || cube.faces.isEmpty()) continue;
+            float rx = cube.rot != null && cube.rot.length > 0 ? cube.rot[0] : 0f;
+            float ry = cube.rot != null && cube.rot.length > 1 ? cube.rot[1] : 0f;
+            float rz = cube.rot != null && cube.rot.length > 2 ? cube.rot[2] : 0f;
+            boolean hasRot = Math.abs(rx) > 0.01f || Math.abs(ry) > 0.01f || Math.abs(rz) > 0.01f;
+
+            poseStack.pushPose();
+            if (hasRot && cube.origin != null && cube.origin.length == 3) {
+                poseStack.translate(cube.origin[0], cube.origin[1], cube.origin[2]);
+                if (Math.abs(rz) > 0.01f) poseStack.rotateDegrees(Axis.ZP, rz);
+                if (Math.abs(ry) > 0.01f) poseStack.rotateDegrees(Axis.YP, ry);
+                if (Math.abs(rx) > 0.01f) poseStack.rotateDegrees(Axis.XP, rx);
+                poseStack.translate(-cube.origin[0], -cube.origin[1], -cube.origin[2]);
+            }
+            final CosmeticModelData.Cube cRef = cube;
+            collector.submitCustomGeometry(poseStack, rt, (pose, vc) -> emitModelCube(pose, vc, cRef, useLight));
+            poseStack.popPose();
+        }
+        poseStack.popPose();
+    }
+
+    private static void emitModelCube(PoseStack.Pose pose, VertexConsumer vc, CosmeticModelData.Cube c, int light) {
+        float x1 = c.from[0], y1 = c.from[1], z1 = c.from[2];
+        float x2 = c.to[0], y2 = c.to[1], z2 = c.to[2];
+        for (var e : c.faces.entrySet()) {
+            float[] uv = e.getValue();
+            if (uv == null || uv.length < 4) continue;
+            float u0 = uv[0], v0 = uv[1], u1 = uv[2], v1 = uv[3];
+            int rot = uv.length >= 5 ? (((int) uv[4]) % 360 + 360) % 360 : 0;
+            switch (e.getKey()) {
+                case "north" -> uvQuad(pose, vc, x2, y2, z1, x1, y2, z1, x1, y1, z1, x2, y1, z1, u0, v0, u1, v1, rot, 0xFFF2F2F2, light, 0f, 0f, -1f);
+                case "south" -> uvQuad(pose, vc, x1, y2, z2, x2, y2, z2, x2, y1, z2, x1, y1, z2, u0, v0, u1, v1, rot, 0xFFF2F2F2, light, 0f, 0f, 1f);
+                case "east" -> uvQuad(pose, vc, x2, y2, z2, x2, y2, z1, x2, y1, z1, x2, y1, z2, u0, v0, u1, v1, rot, 0xFFDFDFDF, light, 1f, 0f, 0f);
+                case "west" -> uvQuad(pose, vc, x1, y2, z1, x1, y2, z2, x1, y1, z2, x1, y1, z1, u0, v0, u1, v1, rot, 0xFFDFDFDF, light, -1f, 0f, 0f);
+                case "up" -> uvQuad(pose, vc, x1, y2, z1, x1, y2, z2, x2, y2, z2, x2, y2, z1, u0, v0, u1, v1, rot, 0xFFFFFFFF, light, 0f, 1f, 0f);
+                case "down" -> uvQuad(pose, vc, x1, y1, z2, x1, y1, z1, x2, y1, z1, x2, y1, z2, u0, v0, u1, v1, rot, 0xFFC8C8C8, light, 0f, -1f, 0f);
+                default -> {}
+            }
+        }
+    }
+
+    private static void uvQuad(PoseStack.Pose pose, VertexConsumer vc,
+                               float x1, float y1, float z1,
+                               float x2, float y2, float z2,
+                               float x3, float y3, float z3,
+                               float x4, float y4, float z4,
+                               float u0, float v0, float u1, float v1, int rotDeg,
+                               int argb, int light, float nx, float ny, float nz) {
+        float[] us;
+        float[] vs;
+        switch (rotDeg) {
+            case 90 -> { us = new float[]{u0, u0, u1, u1}; vs = new float[]{v1, v0, v0, v1}; }
+            case 180 -> { us = new float[]{u1, u0, u0, u1}; vs = new float[]{v1, v1, v0, v0}; }
+            case 270 -> { us = new float[]{u1, u1, u0, u0}; vs = new float[]{v0, v1, v1, v0}; }
+            default -> { us = new float[]{u0, u1, u1, u0}; vs = new float[]{v0, v0, v1, v1}; }
+        }
+        vc.addVertex(pose, x1, y1, z1).setColor(argb).setUv(us[0], vs[0]).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
+        vc.addVertex(pose, x2, y2, z2).setColor(argb).setUv(us[1], vs[1]).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
+        vc.addVertex(pose, x3, y3, z3).setColor(argb).setUv(us[2], vs[2]).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
+        vc.addVertex(pose, x4, y4, z4).setColor(argb).setUv(us[3], vs[3]).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
     }
 
     private static void renderHeadwear(PoseStack poseStack, SubmitNodeCollector collector, RenderType solid, RenderType glow, CosmeticItem item, float t, int light) {

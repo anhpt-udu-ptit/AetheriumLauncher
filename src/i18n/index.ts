@@ -35,7 +35,7 @@ export function translate(
 
   if (vars) {
     for (const [varKey, varVal] of Object.entries(vars)) {
-      value = value.replace(new RegExp(`\\{${varKey}\\}`, 'g'), String(varVal));
+      value = value.replace(new RegExp(`\\{${varKey}\\}`, 'g'), () => String(varVal));
     }
   }
 

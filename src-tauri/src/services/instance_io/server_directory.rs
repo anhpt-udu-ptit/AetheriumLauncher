@@ -9,7 +9,6 @@ use serde_json::Value;
 use crate::error::AppResult;
 
 const SERVER_MAPPINGS_URL: &str = "https://servermappings.lunarclientcdn.com/servers.json";
-const MINECRAFT_SERVERS_API_URL: &str = "https://minecraftserve.rs/api/servers";
 const RAM_CACHE_TTL: Duration = Duration::from_secs(30 * 60);
 const DISK_CACHE_TTL_SECS: u64 = 6 * 60 * 60;
 
@@ -250,114 +249,6 @@ fn parse_server_mappings_json(raw: &str) -> Vec<GlobalServerItem> {
     out
 }
 
-fn parse_minecraft_servers_rs_json(raw: &str) -> Vec<GlobalServerItem> {
-    let parsed: Value = match serde_json::from_str(raw) {
-        Ok(v) => v,
-        Err(_) => return Vec::new(),
-    };
-    let arr = match parsed.get("servers").and_then(|v| v.as_array()) {
-        Some(a) => a,
-        None => return Vec::new(),
-    };
-
-    let mut out = Vec::with_capacity(arr.len());
-    for item in arr {
-        let host = match item.get("host").and_then(|v| v.as_str()) {
-            Some(s) if !s.trim().is_empty() => s.trim().to_string(),
-            _ => continue,
-        };
-        let port = item.get("port").and_then(|v| v.as_u64()).unwrap_or(25565);
-        let address = if port == 25565 {
-            host.clone()
-        } else {
-            format!("{}:{}", host, port)
-        };
-        let slug = item
-            .get("slug")
-            .and_then(|v| v.as_str())
-            .unwrap_or(&host)
-            .to_string();
-        let name = item
-            .get("name")
-            .and_then(|v| v.as_str())
-            .unwrap_or(&host)
-            .trim()
-            .to_string();
-        let description = item
-            .get("tagline")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        let banner = item
-            .get("banner")
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(String::from);
-        let icon = item
-            .get("icon")
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(String::from);
-        let players_online = item
-            .get("players")
-            .and_then(|p| p.get("online"))
-            .and_then(|v| v.as_u64())
-            .map(|n| n as u32);
-        let players_max = item
-            .get("players")
-            .and_then(|p| p.get("max"))
-            .and_then(|v| v.as_u64())
-            .map(|n| n as u32);
-        let gamemodes: Vec<String> = item
-            .get("tags")
-            .and_then(|v| v.as_array())
-            .map(|a| {
-                a.iter()
-                    .filter_map(|v| v.as_str().map(str::trim))
-                    .filter(|s| !s.is_empty())
-                    .map(|s| {
-                        let mut c = s.chars();
-                        match c.next() {
-                            None => String::new(),
-                            Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
-                        }
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let versions = item
-            .get("version")
-            .and_then(|v| v.as_str())
-            .map(|s| vec![s.trim().to_string()])
-            .unwrap_or_default();
-
-        out.push(GlobalServerItem {
-            id: format!("msrs-{}", slug),
-            name,
-            address,
-            description,
-            description_vi: None,
-            logo_url: icon,
-            background_url: banner,
-            primary_color: None,
-            secondary_color: None,
-            region: "GLOBAL".to_string(),
-            regions: vec![],
-            gamemodes,
-            versions,
-            crossplay: false,
-            players_online,
-            players_max,
-            source: "minecraftserve.rs".to_string(),
-        });
-    }
-
-    out
-}
-
 fn vietnam_curated_servers() -> Vec<GlobalServerItem> {
     vec![
         GlobalServerItem {
@@ -462,7 +353,94 @@ fn cache_file_path(data_root: &Path) -> std::path::PathBuf {
     data_root
         .join("shared")
         .join("cache")
-        .join("global_servers_v1.json")
+        .join("global_servers_v2.json")
+}
+
+/// Curated popularity tier for iconic global & Vietnamese servers because
+/// ServerMappings does not publish live player counts.
+fn featured_popularity_score(item: &GlobalServerItem) -> u32 {
+    let id = item.id.trim().to_ascii_lowercase();
+    let host = normalize_host(&item.address);
+
+    match (id.as_str(), host.as_str()) {
+        ("hypixel", _) | (_, "mc.hypixel.net") | (_, "hypixel.net") => 300_000,
+        ("donutsmp", _) | (_, "donutsmp.net") => 290_000,
+        ("wynncraft", _) | (_, "wynncraft.com") | (_, "play.wynncraft.com") => 280_000,
+        ("cubecraft", _) | (_, "play.cubecraft.net") | (_, "cubecraft.net") => 270_000,
+        ("mccisland", _) | (_, "play.mccisland.net") => 265_000,
+        ("hoplite", _) | (_, "hoplite.gg") => 260_000,
+        ("complex", _) | (_, "hub.mc-complex.com") => 255_000,
+        ("pikanetwork", _) | (_, "pika-network.net") | (_, "play.pika-network.net") => 250_000,
+        ("jartexnetwork", _) | (_, "jartexnetwork.com") | (_, "play.jartexnetwork.com") => 245_000,
+        ("2b2t", _) | (_, "2b2t.org") => 240_000,
+        ("blocksmc", _) | (_, "blocksmc.com") => 235_000,
+        ("minemen", _) | (_, "minemen.club") => 230_000,
+        ("pvplegacy", _) | (_, "play.pvplegacy.net") => 225_000,
+        ("minehut", _) | (_, "minehut.com") => 220_000,
+        ("opblocks", _) | (_, "play.opblocks.com") => 215_000,
+        ("gommehd", _) | (_, "gommehd.net") => 210_000,
+        ("tubnet", _) | (_, "tubnet.gg") => 205_000,
+        ("akumamc", _) | (_, "akumamc.net") => 200_000,
+        ("purpleprison", _) | (_, "purpleprison.net") => 195_000,
+        ("archon", _) | (_, "thearchon.net") => 190_000,
+        ("applemc", _) | (_, "play.applemc.fun") => 185_000,
+        ("lunar", _) | (_, "lunar.gg") => 180_000,
+        // Curated Vietnam networks
+        ("vn-heromc", _) | (_, "play.heromc.net") => 175_000,
+        ("vn-heomc", _) | (_, "heomc.net") => 170_000,
+        ("vn-luckyvn", _) | (_, "luckyvn.com") => 165_000,
+        ("vn-minevn", _) | (_, "play.minevn.net") => 160_000,
+        ("vn-stellamc", _) | (_, "play.stellamc.vn") => 155_000,
+        _ => 0,
+    }
+}
+
+fn query_relevance_rank(item: &GlobalServerItem, q: &str) -> u8 {
+    if q.is_empty() {
+        return 0;
+    }
+    let name_l = item.name.to_lowercase();
+    let addr_l = item.address.to_lowercase();
+    if name_l == q || addr_l == q {
+        4
+    } else if name_l.starts_with(q) || addr_l.starts_with(q) {
+        3
+    } else if name_l.contains(q) || addr_l.contains(q) {
+        2
+    } else {
+        1
+    }
+}
+
+/// Updates live player counts in the in-memory catalog cache after ping batches complete.
+pub fn update_cached_server_stats(entries: &[crate::models::instance::ServerEntry]) {
+    if entries.is_empty() {
+        return;
+    }
+    let mut updates: HashMap<String, (u32, u32)> = HashMap::with_capacity(entries.len());
+    for entry in entries {
+        if entry.online {
+            updates.insert(
+                normalize_host(&entry.address),
+                (entry.players_online, entry.players_max),
+            );
+        }
+    }
+    if updates.is_empty() {
+        return;
+    }
+    if let Ok(mut guard) = memory_cache().write() {
+        if let Some((_, ref mut items)) = *guard {
+            for item in items.iter_mut() {
+                if let Some(&(online, max)) = updates.get(&normalize_host(&item.address)) {
+                    item.players_online = Some(online);
+                    if max > 0 {
+                        item.players_max = Some(max);
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn merge_server_lists(
@@ -506,6 +484,7 @@ fn sort_servers(servers: &mut [GlobalServerItem], sort: &str) {
                 b.players_online
                     .unwrap_or(0)
                     .cmp(&a.players_online.unwrap_or(0))
+                    .then_with(|| featured_popularity_score(b).cmp(&featured_popularity_score(a)))
                     .then_with(|| b.background_url.is_some().cmp(&a.background_url.is_some()))
                     .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
             });
@@ -514,12 +493,14 @@ fn sort_servers(servers: &mut [GlobalServerItem], sort: &str) {
             servers.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
         }
         _ => {
-            // "popular": prioritize live player counts + official background artwork
+            // "popular": prioritize curated iconic servers + live player counts + official artwork
             servers.sort_by(|a, b| {
-                let score_a = (if a.background_url.is_some() { 10_000 } else { 0 })
+                let score_a = featured_popularity_score(a)
+                    + (if a.background_url.is_some() { 10_000 } else { 0 })
                     + (if a.logo_url.is_some() { 2_000 } else { 0 })
                     + a.players_online.unwrap_or(0).min(100_000);
-                let score_b = (if b.background_url.is_some() { 10_000 } else { 0 })
+                let score_b = featured_popularity_score(b)
+                    + (if b.background_url.is_some() { 10_000 } else { 0 })
                     + (if b.logo_url.is_some() { 2_000 } else { 0 })
                     + b.players_online.unwrap_or(0).min(100_000);
                 score_b
@@ -554,35 +535,20 @@ async fn fetch_or_load_global_catalog(data_root: &Path) -> AppResult<Vec<GlobalS
         }
     }
 
-    // 3. Live fetch from ServerMappings (1,512+ global servers) + MinecraftServe.rs
+    // 3. Live fetch from ServerMappings (1,512+ global servers).
+    // Note: minecraftserve.rs currently returns [] so we skip calling it on catalog load.
     let client = reqwest::Client::builder()
         .user_agent(concat!("Aetherium-Launcher/", env!("CARGO_PKG_VERSION")))
-        .timeout(Duration::from_secs(12))
+        .timeout(Duration::from_secs(10))
         .build()?;
 
-    let sm_future = client.get(SERVER_MAPPINGS_URL).send();
-    let msrs_future = client
-        .get(format!("{}?limit=100", MINECRAFT_SERVERS_API_URL))
-        .send();
-
-    let (sm_res, msrs_res) = tokio::join!(sm_future, msrs_future);
-
-    let mut catalog = match sm_res {
+    let mut catalog = match client.get(SERVER_MAPPINGS_URL).send().await {
         Ok(resp) if resp.status().is_success() => {
             let txt = resp.text().await.unwrap_or_default();
             parse_server_mappings_json(&txt)
         }
         _ => Vec::new(),
     };
-
-    if let Ok(resp) = msrs_res {
-        if resp.status().is_success() {
-            if let Ok(txt) = resp.text().await {
-                let live_items = parse_minecraft_servers_rs_json(&txt);
-                catalog = merge_server_lists(catalog, live_items);
-            }
-        }
-    }
 
     catalog = merge_server_lists(catalog, vietnam_curated_servers());
     sort_servers(&mut catalog, "popular");
@@ -612,11 +578,33 @@ pub async fn search_global_servers(
     region: &str,
     gamemode: &str,
     sort: &str,
+    only_crossplay: bool,
     page: usize,
     page_size: usize,
 ) -> AppResult<GlobalServerSearchResponse> {
     let catalog = fetch_or_load_global_catalog(data_root).await?;
+    Ok(filter_and_paginate_servers(
+        catalog,
+        query,
+        region,
+        gamemode,
+        sort,
+        only_crossplay,
+        page,
+        page_size,
+    ))
+}
 
+fn filter_and_paginate_servers(
+    catalog: Vec<GlobalServerItem>,
+    query: &str,
+    region: &str,
+    gamemode: &str,
+    sort: &str,
+    only_crossplay: bool,
+    page: usize,
+    page_size: usize,
+) -> GlobalServerSearchResponse {
     let mut region_set: BTreeSet<String> = BTreeSet::new();
     let mut gm_counts: HashMap<String, usize> = HashMap::new();
     for s in &catalog {
@@ -637,21 +625,48 @@ pub async fn search_global_servers(
     let available_gamemodes: Vec<String> = gm_vec.into_iter().take(24).map(|(k, _)| k).collect();
     let available_regions: Vec<String> = region_set.into_iter().collect();
 
+    let norm_token = |s: &str| -> String {
+        s.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(|c| c.to_lowercase())
+            .collect()
+    };
+    let region_matches = |s: &GlobalServerItem, target: &str| -> bool {
+        let check = |r: &str| -> bool {
+            let up = r.trim().to_ascii_uppercase();
+            if up == target {
+                return true;
+            }
+            match target {
+                "AS" | "ASIA" => matches!(up.as_str(), "AS" | "ASIA" | "SG" | "JP" | "KR" | "HK" | "TW" | "VN" | "SEA"),
+                "NA" | "US" => matches!(up.as_str(), "NA" | "US" | "CA" | "NORTH AMERICA"),
+                "EU" | "EUROPE" => matches!(up.as_str(), "EU" | "EUROPE" | "DE" | "FR" | "UK" | "GB" | "NL" | "PL"),
+                "OC" | "OCE" => matches!(up.as_str(), "OC" | "OCE" | "AU" | "NZ"),
+                "SA" => matches!(up.as_str(), "SA" | "BR" | "SOUTH AMERICA"),
+                _ => false,
+            }
+        };
+        check(&s.region) || s.regions.iter().any(|r| check(r))
+    };
+
     let q = query.trim().to_lowercase();
     let reg = region.trim().to_ascii_uppercase();
-    let gm = gamemode.trim().to_lowercase();
+    let gm_norm = norm_token(gamemode);
 
     let mut filtered: Vec<GlobalServerItem> = catalog
         .into_iter()
         .filter(|s| {
-            if !reg.is_empty() && reg != "ALL" {
-                let match_reg = s.region == reg || s.regions.iter().any(|r| r == &reg);
-                if !match_reg {
-                    return false;
-                }
+            if only_crossplay && !s.crossplay {
+                return false;
             }
-            if !gm.is_empty() && gm != "all" {
-                let match_gm = s.gamemodes.iter().any(|g| g.to_lowercase() == gm);
+            if !reg.is_empty() && reg != "ALL" && !region_matches(s, &reg) {
+                return false;
+            }
+            if !gm_norm.is_empty() && gm_norm != "all" {
+                let match_gm = s.gamemodes.iter().any(|g| {
+                    let gn = norm_token(g);
+                    gn == gm_norm || gn.contains(&gm_norm) || gm_norm.contains(&gn)
+                });
                 if !match_gm {
                     return false;
                 }
@@ -673,30 +688,13 @@ pub async fn search_global_servers(
         })
         .collect();
 
-    // Live fallback search on MinecraftServe.rs when user searches a rare server
-    if q.len() >= 2 && filtered.len() < 5 && (reg.is_empty() || reg == "ALL") {
-        if let Ok(client) = reqwest::Client::builder()
-            .user_agent(concat!("Aetherium-Launcher/", env!("CARGO_PKG_VERSION")))
-            .timeout(Duration::from_secs(6))
-            .build()
-        {
-            if let Ok(resp) = client
-                .get(MINECRAFT_SERVERS_API_URL)
-                .query(&[("search", q.as_str()), ("limit", "24")])
-                .send()
-                .await
-            {
-                if resp.status().is_success() {
-                    if let Ok(txt) = resp.text().await {
-                        let extra = parse_minecraft_servers_rs_json(&txt);
-                        filtered = merge_server_lists(filtered, extra);
-                    }
-                }
-            }
-        }
-    }
-
     sort_servers(&mut filtered, sort);
+
+    if !q.is_empty() {
+        filtered.sort_by(|a, b| {
+            query_relevance_rank(b, &q).cmp(&query_relevance_rank(a, &q))
+        });
+    }
 
     let safe_page_size = page_size.clamp(6, 60);
     let total = filtered.len();
@@ -711,14 +709,14 @@ pub async fn search_global_servers(
         Vec::new()
     };
 
-    Ok(GlobalServerSearchResponse {
+    GlobalServerSearchResponse {
         total,
         page,
         page_size: safe_page_size,
         available_regions,
         available_gamemodes,
         servers: paged,
-    })
+    }
 }
 
 #[cfg(test)]
@@ -807,5 +805,92 @@ mod tests {
         assert_eq!(merged.len(), 1);
         assert_eq!(merged[0].players_online, Some(25000));
         assert_eq!(merged[0].logo_url.as_deref(), Some("https://logo"));
+    }
+
+    fn mk_server(id: &str, name: &str, address: &str, desc: &str, crossplay: bool) -> GlobalServerItem {
+        GlobalServerItem {
+            id: id.to_string(),
+            name: name.to_string(),
+            address: address.to_string(),
+            description: desc.to_string(),
+            description_vi: None,
+            logo_url: Some("https://logo".to_string()),
+            background_url: Some("https://bg".to_string()),
+            primary_color: None,
+            secondary_color: None,
+            region: "NA".to_string(),
+            regions: vec!["NA".to_string()],
+            gamemodes: vec!["Survival".to_string()],
+            versions: vec!["1.21.4".to_string()],
+            crossplay,
+            players_online: None,
+            players_max: None,
+            source: "servermappings".to_string(),
+        }
+    }
+
+    #[test]
+    fn test_popular_sort_ranks_iconic_servers_first_without_player_counts() {
+        let mut servers = vec![
+            mk_server("aaa", "AAA Random", "aaa.example.com", "Random server", false),
+            mk_server("donutsmp", "DonutSMP", "donutsmp.net", "SMP", true),
+            mk_server("hypixel", "Hypixel", "mc.hypixel.net", "Minigames", false),
+            mk_server("aab", "AAB Another", "aab.example.com", "Another", false),
+            mk_server("wynncraft", "Wynncraft", "wynncraft.com", "MMORPG", false),
+        ];
+
+        sort_servers(&mut servers, "popular");
+        assert_eq!(servers[0].id, "hypixel");
+        assert_eq!(servers[1].id, "donutsmp");
+        assert_eq!(servers[2].id, "wynncraft");
+    }
+
+    #[test]
+    fn test_filter_and_paginate_crossplay_and_query_relevance() {
+        let catalog = vec![
+            mk_server("clone", "Cool SMP", "cool.example", "Better than hypixel!", true),
+            mk_server("hypixel", "Hypixel", "mc.hypixel.net", "Official network", false),
+            mk_server("donutsmp", "DonutSMP", "donutsmp.net", "Crossplay SMP", true),
+        ];
+
+        let res_cross = filter_and_paginate_servers(catalog.clone(), "", "ALL", "ALL", "popular", true, 0, 24);
+        assert_eq!(res_cross.total, 2);
+        assert_eq!(res_cross.servers[0].id, "donutsmp");
+
+        let res_q = filter_and_paginate_servers(catalog, "hypixel", "ALL", "ALL", "popular", false, 0, 24);
+        assert_eq!(res_q.total, 2);
+        assert_eq!(res_q.servers[0].id, "hypixel");
+    }
+
+    #[test]
+    fn test_update_cached_server_stats_updates_memory_cache() {
+        let test_addr = "stats-test.aetherium.local";
+        let item = mk_server("stats-test", "Stats Test", test_addr, "Test", false);
+        if let Ok(mut guard) = memory_cache().write() {
+            *guard = Some((Instant::now(), vec![item]));
+        }
+
+        let entry = crate::models::instance::ServerEntry {
+            name: "Stats Test".to_string(),
+            address: test_addr.to_string(),
+            online: true,
+            players_online: 1234,
+            players_max: 5000,
+            latency_ms: Some(42),
+            motd: None,
+            version_name: None,
+            favicon_base64: None,
+        };
+        update_cached_server_stats(&[entry]);
+
+        if let Ok(guard) = memory_cache().read() {
+            let found = guard
+                .as_ref()
+                .and_then(|(_, items)| items.iter().find(|s| s.address == test_addr));
+            assert_eq!(found.and_then(|s| s.players_online), Some(1234));
+            assert_eq!(found.and_then(|s| s.players_max), Some(5000));
+        } else {
+            panic!("memory_cache lock failed");
+        }
     }
 }

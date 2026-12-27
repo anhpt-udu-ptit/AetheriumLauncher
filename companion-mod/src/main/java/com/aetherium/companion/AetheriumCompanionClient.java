@@ -105,6 +105,7 @@ public final class AetheriumCompanionClient implements ClientModInitializer {
         );
         com.aetherium.companion.core.i18n.AetherI18n.setOverride(profiles.state().languageOverride);
         cosmetics = new CosmeticManager(configDir);
+        cosmetics.setOnCustomCapeChanged(com.aetherium.companion.platform.cosmetics.CosmeticTextureRegistry::invalidateCustomCape);
         cosmetics.load();
         recentServers = new RecentServersStore(configDir.resolve("recent_servers.json"));
         recentServers.load();

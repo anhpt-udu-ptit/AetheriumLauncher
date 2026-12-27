@@ -32,7 +32,9 @@
     "TntRendererMixin",
     "FontManagerMixin",
     "FontSetMixin",
-    "FontAccessorMixin"
+    "FontAccessorMixin",
+    "FontTextureMixin",
+    "GlyphRenderStateMixin"
   ],
   "injectors": {
     "defaultRequire": 1

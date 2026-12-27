@@ -75,8 +75,10 @@ public final class AetheriumDashboardScreen extends Screen {
     private int fontScope = 3; // 0=HUD, 1=UI, 2=Minecraft, 3=All (3-in-1)
     private String fontSearch = "";
     private boolean fontSearchFocused = false;
+    private String fontSourceFilter = "all";
     private boolean draggingFontSize = false;
     private boolean draggingWpDim = false;
+    private boolean draggingUiScale = false;
     private String fontDownloadStatus = "";
 
     private String searchQuery = "";
@@ -132,16 +134,24 @@ public final class AetheriumDashboardScreen extends Screen {
         return s;
     }
 
-    @Override
-    protected void init() {
-        winW = Math.min(this.width - 20, 820);
-        winH = Math.min(this.height - 20, 488);
-        winX = (this.width - winW) / 2;
-        winY = (this.height - winH) / 2;
+    private void updateLayout(float uiScale) {
+        int vw = AetherUiRenderer.scaledWidth(this.width, uiScale);
+        int vh = AetherUiRenderer.scaledHeight(this.height, uiScale);
+        winW = Math.min(vw - 20, 820);
+        winH = Math.min(vh - 20, 488);
+        winX = (vw - winW) / 2;
+        winY = (vh - winH) / 2;
         bodyX = winX + 14;
         bodyY = winY + 76;
         bodyW = winW - 28;
         bodyH = winH - 90;
+    }
+
+    @Override
+    protected void init() {
+        AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
+        float uiScale = client != null ? client.profiles().state().uiScale : 1.0f;
+        updateLayout(uiScale);
         refreshExternalMods();
     }
 
@@ -239,14 +249,20 @@ public final class AetheriumDashboardScreen extends Screen {
         AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
         AetherTheme theme = client.activeTheme();
         boolean vi = isVi(client);
+        float uiScale = client.profiles().state().uiScale;
+        updateLayout(uiScale);
+        int smx = (int) Math.round(AetherUiRenderer.unscaleX(mouseX, this.width, uiScale));
+        int smy = (int) Math.round(AetherUiRenderer.unscaleY(mouseY, this.height, uiScale));
 
         long nowNs = System.nanoTime();
         float dt = lastAnimNs == 0L ? 0.016f : Math.min(0.1f, (nowNs - lastAnimNs) / 1_000_000_000f);
         lastAnimNs = nowNs;
 
+        AetherUiRenderer.beginUiScale(g, this.width, this.height, uiScale);
+
         // Floating glass shell + subtle top radial glow & specular hairline
         AetherUiRenderer.drawCard(g, theme, winX, winY, winW, winH, false);
-        g.enableScissor(winX + 1, winY + 1, winX + winW - 1, winY + winH - 1);
+        AetherUiRenderer.enableScaledScissor(g, this.width, this.height, uiScale, winX + 1, winY + 1, winX + winW - 1, winY + winH - 1);
         AetherUiRenderer.drawGlow(g, winX + winW / 2 - 160, winY - 26, 320, 96,
                 AetherTheme.withAlpha(theme.accent, theme.isLight ? 0x16 : 0x22));
         if (!theme.hardShadow) {
@@ -254,24 +270,24 @@ public final class AetheriumDashboardScreen extends Screen {
         }
         g.disableScissor();
 
-        drawTopHeader(g, client, theme, vi, mouseX, mouseY);
-        drawSubToolbar(g, client, theme, vi, mouseX, mouseY);
+        drawTopHeader(g, client, theme, vi, smx, smy);
+        drawSubToolbar(g, client, theme, vi, smx, smy);
 
         if (section == Section.BUILTIN && inspectingModuleId != null) {
-            renderModuleInspectorSplit(g, client, theme, vi, mouseX, mouseY, dt);
+            renderModuleInspectorSplit(g, client, theme, vi, smx, smy, dt);
         } else {
             int clipBottom = (section == Section.EXTERNAL && !pendingModChanges.isEmpty()) ? (bodyY + bodyH - 34) : (bodyY + bodyH);
-            g.enableScissor(bodyX - 2, bodyY - 2, bodyX + bodyW + 2, clipBottom);
+            AetherUiRenderer.enableScaledScissor(g, this.width, this.height, uiScale, bodyX - 2, bodyY - 2, bodyX + bodyW + 2, clipBottom);
             switch (section) {
-                case BUILTIN -> renderBuiltinGrid(g, client, theme, vi, mouseX, mouseY);
-                case EXTERNAL -> renderExternalMods(g, client, theme, vi, mouseX, mouseY, dt);
-                case SETTINGS -> renderSettings(g, client, theme, vi, mouseX, mouseY, dt);
+                case BUILTIN -> renderBuiltinGrid(g, client, theme, vi, smx, smy);
+                case EXTERNAL -> renderExternalMods(g, client, theme, vi, smx, smy, dt);
+                case SETTINGS -> renderSettings(g, client, theme, vi, smx, smy, dt);
             }
             g.disableScissor();
         }
 
         if (section == Section.EXTERNAL && !pendingModChanges.isEmpty()) {
-            renderPendingRelaunchBar(g, client, theme, vi, mouseX, mouseY);
+            renderPendingRelaunchBar(g, client, theme, vi, smx, smy);
         }
 
         if (!statusToast.isEmpty() && System.currentTimeMillis() < toastExpireMs) {
@@ -282,6 +298,21 @@ public final class AetheriumDashboardScreen extends Screen {
                     AetherTheme.withAlpha(theme.surface, 0xEC), theme.accent);
             g.text(font, statusToast, tx + 11, ty + 7, theme.accent, false);
         }
+
+        AetherUiRenderer.endUiScale(g, uiScale);
+    }
+
+    private int[] computeTopTabsLayout(String[] labels) {
+        int pad = 3, gap = 4;
+        int innerW = 0;
+        for (int i = 0; i < labels.length; i++) {
+            innerW += font.width(labels[i]) + 14;
+            if (i < labels.length - 1) innerW += gap;
+        }
+        int boxW = innerW + pad * 2;
+        int boxX = winX + Math.max(140, (winW - boxW) / 2);
+        if (boxX + boxW > winX + winW - 42) boxX = winX + winW - 42 - boxW;
+        return new int[]{boxX, boxW, boxX + pad};
     }
 
     private void drawTopHeader(GuiGraphicsExtractor g, AetheriumCompanionClient client, AetherTheme theme, boolean vi, int mx, int my) {
@@ -308,12 +339,10 @@ public final class AetheriumDashboardScreen extends Screen {
                 vi ? "Tủ Đồ" : "Locker",
                 vi ? "Cài Đặt" : "Settings"
         };
-        int totalW = 8;
-        for (String l : labels) totalW += font.width(l) + 18;
-        int sx = winX + Math.max(140, (winW - totalW) / 2);
-        if (sx + totalW > winX + winW - 42) sx = winX + 114;
+        int[] tabLay = computeTopTabsLayout(labels);
+        int boxX = tabLay[0], boxW = tabLay[1], sx = tabLay[2];
 
-        AetherUiRenderer.drawRoundedBox(g, sx - 3, hy - 1, totalW, 26, 13,
+        AetherUiRenderer.drawRoundedBox(g, boxX, hy - 1, boxW, 26, 13,
                 AetherTheme.withAlpha(theme.rail, 0x82), theme.border);
         int cx = sx;
         for (int i = 0; i < labels.length; i++) {
@@ -326,7 +355,7 @@ public final class AetheriumDashboardScreen extends Screen {
                 AetherUiRenderer.drawRoundedBox(g, cx, hy + 2, pw, 20, 10,
                         active ? theme.accent : theme.hover, 0);
             }
-            g.text(font, labels[i], cx + 7, AetherUiRenderer.centerTextY(hy + 2, 20),
+            g.text(font, labels[i], cx + (pw - font.width(labels[i])) / 2, AetherUiRenderer.centerTextY(font, hy + 2, 20),
                     active ? theme.accentContrast : (hov ? theme.textPrimary : theme.textSecondary),
                     false);
             cx += pw + 4;
@@ -556,7 +585,8 @@ public final class AetheriumDashboardScreen extends Screen {
         int stageBg = previewBackdrop == 0 ? 0xB8090B10 : (previewBackdrop == 1 ? 0xCCDAE4F0 : 0x40090A0E);
         int dotCol = previewBackdrop == 1 ? 0x260F172A : 0x22FFFFFF;
         AetherUiRenderer.drawRoundedBox(g, lay.stageX, lay.stageY, lay.stageW, lay.stageH, 8, stageBg, theme.border);
-        g.enableScissor(lay.stageX + 1, lay.stageY + 1, lay.stageX + lay.stageW - 1, lay.stageY + lay.stageH - 1);
+        float uiScale = client.profiles().state().uiScale;
+        AetherUiRenderer.enableScaledScissor(g, this.width, this.height, uiScale, lay.stageX + 1, lay.stageY + 1, lay.stageX + lay.stageW - 1, lay.stageY + lay.stageH - 1);
         for (int dx = lay.stageX + 10; dx < lay.stageX + lay.stageW - 4; dx += 12) {
             for (int dy = lay.stageY + 10; dy < lay.stageY + lay.stageH - 4; dy += 12) {
                 g.fill(dx, dy, dx + 1, dy + 1, dotCol);
@@ -662,7 +692,7 @@ public final class AetheriumDashboardScreen extends Screen {
         maxScrollY = Math.max(0.0, contentH - lay.optH);
         scrollY = Math.max(0.0, Math.min(scrollY, maxScrollY));
 
-        g.enableScissor(lay.optX - 2, lay.optY - 2, lay.optX + lay.optW + 2, lay.optY + lay.optH);
+        AetherUiRenderer.enableScaledScissor(g, this.width, this.height, uiScale, lay.optX - 2, lay.optY - 2, lay.optX + lay.optW + 2, lay.optY + lay.optH);
         int y = (int) (lay.optY - scrollY);
         String lastGroup = "";
         for (var opt : opts) {
@@ -892,7 +922,7 @@ public final class AetheriumDashboardScreen extends Screen {
         var wallpapers = AetheriumWallpaperManager.listAll();
         int wpCols = 3, wpH = 26;
         int wpRows = Math.max(1, (wallpapers.size() + wpCols - 1) / wpCols);
-        int totalGeneralH = 14 + 2 * (ch + gap) + 12 + 20 + wpRows * (wpH + 6) + 36 + 38 + 38 + 14 + 30 + 9 * 38 + 16;
+        int totalGeneralH = 14 + 2 * (ch + gap) + 12 + 20 + wpRows * (wpH + 6) + 36 + 38 + 38 + 34 + 14 + 30 + 9 * 38 + 16;
         maxScrollY = Math.max(0.0, totalGeneralH - bodyH);
         scrollY = Math.max(0.0, Math.min(scrollY, maxScrollY));
         int y = (int) (bodyY - scrollY);
@@ -980,6 +1010,15 @@ public final class AetheriumDashboardScreen extends Screen {
             fx += 70;
         }
         y += 38;
+
+        // Mod UI Scale slider row (75% - 130%)
+        AetherUiRenderer.drawSharpBox(g, bodyX, y, bodyW, 30, theme.elevated, theme.border);
+        g.text(font, vi ? "Kích thước giao diện" : "UI Scale", bodyX + 12, AetherUiRenderer.centerTextY(font, y, 30), theme.textPrimary, false);
+        float scaleRatio = Math.max(0f, Math.min(1f, (st.uiScale - 0.75f) / 0.55f));
+        boolean scaleHov = draggingUiScale || AetherUiRenderer.hit(mx, my, slX - 4, y + 6, slW + 8, 18);
+        AetherUiRenderer.drawSlider(g, theme, slX, y + 7, slW, scaleRatio, scaleHov);
+        g.text(font, Math.round(st.uiScale * 100f) + "%", bodyX + bodyW - 38, AetherUiRenderer.centerTextY(font, y, 30), theme.accent, false);
+        y += 34;
 
         g.text(font, com.aetherium.companion.core.i18n.AetherI18n.tr("settings.profiles"), bodyX, y, theme.textMuted, false);
         y += 14;
@@ -1088,8 +1127,13 @@ public final class AetheriumDashboardScreen extends Screen {
         AetheriumIconAtlas.drawIcon(g, "ui_search", bodyX + 6, y + 5, 10, fontSearchFocused ? theme.accent : theme.textMuted);
         String fDisp = fontSearch.isEmpty() ? com.aetherium.companion.core.i18n.AetherI18n.tr("font.search") : fontSearch;
         String fCur = fontSearchFocused && (System.currentTimeMillis() / 500 % 2 == 0) ? "_" : "";
-        if (font.width(fDisp) > sBoxW - 24) fDisp = font.plainSubstrByWidth(fDisp, sBoxW - 28);
+        int maxTextW = fontSearch.isEmpty() ? (sBoxW - 24) : (sBoxW - 40);
+        if (font.width(fDisp) > maxTextW) fDisp = font.plainSubstrByWidth(fDisp, Math.max(20, maxTextW - 4));
         g.text(font, fDisp + fCur, bodyX + 20, AetherUiRenderer.centerTextY(font, y, 20), fontSearch.isEmpty() ? theme.textMuted : theme.textPrimary, false);
+        if (!fontSearch.isEmpty()) {
+            boolean clrHov = AetherUiRenderer.hit(mx, my, bodyX + sBoxW - 18, y, 18, 20);
+            AetheriumIconAtlas.drawIcon(g, "ui_close", bodyX + sBoxW - 13, y + 6, 8, clrHov ? theme.accent : theme.textMuted);
+        }
 
         int sizeLabelX = bodyX + sBoxW + 14;
         g.text(font, com.aetherium.companion.core.i18n.AetherI18n.tr("font.size") + ": " + String.format(Locale.ROOT, "%.1f", st.fontSize),
@@ -1100,6 +1144,24 @@ public final class AetheriumDashboardScreen extends Screen {
         AetherUiRenderer.drawSlider(g, theme, slX, y + 2, slW, szRatio, draggingFontSize || AetherUiRenderer.hit(mx, my, slX - 4, y, slW + 8, 20));
         y += 26;
 
+        // Source filter pills (All / Bundled / System / Custom) + live match counter
+        String[] srcIds = {"all", "bundled", "system", "custom"};
+        String[] srcLabels = {
+                vi ? "Tất cả" : "All",
+                com.aetherium.companion.core.i18n.AetherI18n.tr("font.source.bundled"),
+                com.aetherium.companion.core.i18n.AetherI18n.tr("font.source.system"),
+                com.aetherium.companion.core.i18n.AetherI18n.tr("font.source.custom")
+        };
+        int fpx = bodyX;
+        for (int i = 0; i < srcIds.length; i++) {
+            fpx = drawFilterPill(g, theme, fpx, y, srcLabels[i], fontSourceFilter.equals(srcIds[i]), mx, my);
+        }
+        var allFonts = getFilteredFonts();
+        int totalFonts = com.aetherium.companion.platform.render.AetheriumFontManager.listFonts().size();
+        String countTxt = allFonts.size() + " / " + totalFonts;
+        g.text(font, countTxt, bodyX + bodyW - font.width(countTxt), AetherUiRenderer.centerTextY(font, y, 20), theme.textMuted, false);
+        y += 24;
+
         AetherUiRenderer.drawSharpBox(g, bodyX, y, bodyW, 26, theme.surface, theme.accent);
         String pv = fontDownloadStatus.isEmpty()
                 ? com.aetherium.companion.core.i18n.AetherI18n.tr("font.preview")
@@ -1108,7 +1170,6 @@ public final class AetheriumDashboardScreen extends Screen {
                 fontDownloadStatus.isEmpty() ? theme.textPrimary : theme.accent, false);
         y += 32;
 
-        var allFonts = getFilteredFonts();
         int fCols = 2, fGap = 6, fH = 26;
         int fW = (bodyW - fGap) / fCols;
         int rows = Math.max(1, (allFonts.size() + fCols - 1) / fCols);
@@ -1123,7 +1184,7 @@ public final class AetheriumDashboardScreen extends Screen {
             default -> st.uiFontId;
         };
 
-        g.enableScissor(bodyX - 2, y, bodyX + bodyW + 2, bodyY + bodyH);
+        AetherUiRenderer.enableScaledScissor(g, this.width, this.height, st.uiScale, bodyX - 2, y, bodyX + bodyW + 2, bodyY + bodyH);
         int baseListY = (int) (y - scrollY);
         for (int i = 0; i < allFonts.size(); i++) {
             var fe = allFonts.get(i);
@@ -1150,8 +1211,19 @@ public final class AetheriumDashboardScreen extends Screen {
         String q = fontSearch.trim().toLowerCase(Locale.ROOT);
         List<com.aetherium.companion.platform.render.AetheriumFontManager.FontEntry> out = new ArrayList<>();
         for (var e : com.aetherium.companion.platform.render.AetheriumFontManager.listFonts()) {
-            if (!q.isEmpty() && !e.displayName().toLowerCase(Locale.ROOT).contains(q)
-                    && !e.source().toLowerCase(Locale.ROOT).contains(q)) continue;
+            if (!"all".equals(fontSourceFilter)) {
+                boolean matchSrc = e.source().equalsIgnoreCase(fontSourceFilter)
+                        || ("bundled".equals(fontSourceFilter) && "vanilla".equalsIgnoreCase(e.source()));
+                if (!matchSrc) continue;
+            }
+            if (!q.isEmpty()) {
+                String badge = com.aetherium.companion.core.i18n.AetherI18n.tr("font.source." + e.source()).toLowerCase(Locale.ROOT);
+                boolean hit = e.displayName().toLowerCase(Locale.ROOT).contains(q)
+                        || e.id().toLowerCase(Locale.ROOT).contains(q)
+                        || e.source().toLowerCase(Locale.ROOT).contains(q)
+                        || badge.contains(q);
+                if (!hit) continue;
+            }
             out.add(e);
         }
         return out;
@@ -1392,20 +1464,23 @@ public final class AetheriumDashboardScreen extends Screen {
         net.minecraft.client.gui.Font uf = com.aetherium.companion.platform.render.AetheriumFontManager.uiFont(minecraft);
         this.font = uf != null ? uf : super.font;
         AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
+        float uiScale = client.profiles().state().uiScale;
+        updateLayout(uiScale);
+        double mx = AetherUiRenderer.unscaleX(event.x(), this.width, uiScale);
+        double my = AetherUiRenderer.unscaleY(event.y(), this.height, uiScale);
         if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && inspectingModuleId != null && "crosshair".equals(inspectingModuleId)) {
             var cfg = client.profiles().active().module("crosshair", new AetherConfig.ModuleConfig());
             if ("custom".equals(cfg.getParam("crosshairStyle", "cross"))) {
                 InspectorLayout lay = computeInspectorLayout(true);
-                if (AetherUiRenderer.hit(event.x(), event.y(), lay.stageX, lay.stageY, lay.stageW, lay.stageH)) {
+                if (AetherUiRenderer.hit(mx, my, lay.stageX, lay.stageY, lay.stageW, lay.stageH)) {
                     drawingCrosshair = true;
                     drawCrosshairValue = '0';
-                    paintCrosshairAt(client, cfg, lay, event.x(), event.y(), '0');
+                    paintCrosshairAt(client, cfg, lay, mx, my, '0');
                     return true;
                 }
             }
         }
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
-        double mx = event.x(), my = event.y();
         boolean vi = isVi(client);
 
         if (AetherUiRenderer.hit(mx, my, winX + winW - 32, winY + 11, 22, 22)) {
@@ -1426,10 +1501,8 @@ public final class AetheriumDashboardScreen extends Screen {
                 vi ? "Tủ Đồ" : "Locker",
                 vi ? "Cài Đặt" : "Settings"
         };
-        int totalW = 8;
-        for (String l : labels) totalW += font.width(l) + 18;
-        int sx = winX + Math.max(140, (winW - totalW) / 2);
-        if (sx + totalW > winX + winW - 42) sx = winX + 114;
+        int[] tabLay = computeTopTabsLayout(labels);
+        int sx = tabLay[2];
         int hy = winY + 10;
         int cx = sx;
         for (int i = 0; i < labels.length; i++) {
@@ -1451,7 +1524,12 @@ public final class AetheriumDashboardScreen extends Screen {
         int ty = winY + 49;
         // Filter pill hitboxes match drawFilterPill width = font.width(label) + 16
         if (section == Section.BUILTIN && inspectingModuleId == null) {
-            searchFocused = AetherUiRenderer.hit(mx, my, bodyX + bodyW - 188, ty, 188, 20);
+            if (AetherUiRenderer.hit(mx, my, bodyX + bodyW - 188, ty, 188, 20)) {
+                searchFocused = true;
+                fontSearchFocused = false;
+                return true;
+            }
+            searchFocused = false;
             int fx = bodyX;
             BuiltinFilter[] bfs = BuiltinFilter.values();
             String[] bls = {vi ? "Tất cả" : "All", "HUD", "PvP", "Visual", "QoL"};
@@ -1502,7 +1580,12 @@ public final class AetheriumDashboardScreen extends Screen {
             }
             return clickModuleInspectorSplit(client, vi, mx, my);
         } else if (section == Section.EXTERNAL) {
-            searchFocused = AetherUiRenderer.hit(mx, my, bodyX + bodyW - 188, ty, 188, 20);
+            if (AetherUiRenderer.hit(mx, my, bodyX + bodyW - 188, ty, 188, 20)) {
+                searchFocused = true;
+                fontSearchFocused = false;
+                return true;
+            }
+            searchFocused = false;
             int fx = bodyX;
             ExternalFilter[] efs = ExternalFilter.values();
             String[] els = {vi ? "Tất cả" : "All", vi ? "Có HUD" : "Has HUD", vi ? "Có Config" : "Config", vi ? "Bật" : "On", vi ? "Tắt" : "Off"};
@@ -1706,31 +1789,42 @@ public final class AetheriumDashboardScreen extends Screen {
 
     @Override
     public boolean mouseDragged(MouseButtonEvent event, double dx, double dy) {
+        AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
+        float uiScale = client.profiles().state().uiScale;
+        double mx = AetherUiRenderer.unscaleX(event.x(), this.width, uiScale);
+        double my = AetherUiRenderer.unscaleY(event.y(), this.height, uiScale);
         if (drawingCrosshair && "crosshair".equals(inspectingModuleId)) {
-            AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
             var cfg = client.profiles().active().module("crosshair", new AetherConfig.ModuleConfig());
-            paintCrosshairAt(client, cfg, computeInspectorLayout(true), event.x(), event.y(), drawCrosshairValue);
+            paintCrosshairAt(client, cfg, computeInspectorLayout(true), mx, my, drawCrosshairValue);
             return true;
         }
         if (draggingFontSize) {
-            AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
             int sBoxW = Math.min(250, bodyW / 2 - 20);
             int slX = bodyX + sBoxW + 14 + 86;
             int slW = Math.max(80, bodyX + bodyW - slX - 8);
-            float ratio = (float) Math.max(0.0, Math.min(1.0, (event.x() - slX) / slW));
+            float ratio = (float) Math.max(0.0, Math.min(1.0, (mx - slX) / slW));
             client.profiles().state().fontSize = Math.round((8.5f + ratio * 5.5f) * 2f) / 2f;
             return true;
         }
         if (draggingWpDim) {
-            AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
             int slW = Math.min(220, bodyW / 2 - 40);
             int slX = bodyX + bodyW - slW - 46;
-            float ratio = (float) Math.max(0.0, Math.min(1.0, (event.x() - slX) / slW));
+            float ratio = (float) Math.max(0.0, Math.min(1.0, (mx - slX) / slW));
             client.profiles().state().wallpaperDim = Math.round(ratio * 80f);
             return true;
         }
+        if (draggingUiScale) {
+            int slW = Math.min(220, bodyW / 2 - 40);
+            int slX = bodyX + bodyW - slW - 46;
+            float ratio = (float) Math.max(0.0, Math.min(1.0, (mx - slX) / slW));
+            float snapped = Math.round((0.75f + ratio * 0.55f) * 20f) / 20f;
+            float clamped = Math.max(0.75f, Math.min(1.30f, snapped));
+            client.profiles().state().uiScale = clamped;
+            updateLayout(clamped);
+            return true;
+        }
         if (draggingSlider != null) {
-            updateDraggedSlider(AetheriumCompanionClient.getInstance(), event.x());
+            updateDraggedSlider(client, mx);
             return true;
         }
         return super.mouseDragged(event, dx, dy);
@@ -1749,6 +1843,11 @@ public final class AetheriumDashboardScreen extends Screen {
         }
         if (draggingWpDim) {
             draggingWpDim = false;
+            AetheriumCompanionClient.getInstance().profiles().saveState();
+            return true;
+        }
+        if (draggingUiScale) {
+            draggingUiScale = false;
             AetheriumCompanionClient.getInstance().profiles().saveState();
             return true;
         }
@@ -2013,7 +2112,15 @@ public final class AetheriumDashboardScreen extends Screen {
             }
             fx += 70;
         }
-        y += 38 + 14;
+        y += 38;
+        if (AetherUiRenderer.hit(mx, my, slX - 4, y, slW + 8, 30)) {
+            draggingUiScale = true;
+            float ratio = (float) Math.max(0.0, Math.min(1.0, (mx - slX) / slW));
+            float snapped = Math.round((0.75f + ratio * 0.55f) * 20f) / 20f;
+            st.uiScale = Math.max(0.75f, Math.min(1.30f, snapped));
+            return true;
+        }
+        y += 34 + 14;
         int cx = bodyX;
         for (String p : client.profiles().listProfiles()) {
             int pw = font.width(p) + 16;
@@ -2125,7 +2232,16 @@ public final class AetheriumDashboardScreen extends Screen {
         }
         y += 26;
         int sBoxW = Math.min(250, bodyW / 2 - 20);
-        fontSearchFocused = AetherUiRenderer.hit(mx, my, bodyX, y, sBoxW, 20);
+        if (AetherUiRenderer.hit(mx, my, bodyX, y, sBoxW, 20)) {
+            if (!fontSearch.isEmpty() && AetherUiRenderer.hit(mx, my, bodyX + sBoxW - 18, y, 18, 20)) {
+                fontSearch = "";
+                scrollY = 0;
+            }
+            fontSearchFocused = true;
+            searchFocused = false;
+            return true;
+        }
+        fontSearchFocused = false;
         int slX = bodyX + sBoxW + 14 + 86;
         int slW = Math.max(80, bodyX + bodyW - slX - 8);
         if (AetherUiRenderer.hit(mx, my, slX - 4, y, slW + 8, 20)) {
@@ -2134,7 +2250,27 @@ public final class AetheriumDashboardScreen extends Screen {
             st.fontSize = Math.round((8.5f + ratio * 5.5f) * 2f) / 2f;
             return true;
         }
-        y += 26 + 32;
+        y += 26;
+
+        // Source filter pills click handling
+        String[] srcIds = {"all", "bundled", "system", "custom"};
+        String[] srcLabels = {
+                vi ? "Tất cả" : "All",
+                com.aetherium.companion.core.i18n.AetherI18n.tr("font.source.bundled"),
+                com.aetherium.companion.core.i18n.AetherI18n.tr("font.source.system"),
+                com.aetherium.companion.core.i18n.AetherI18n.tr("font.source.custom")
+        };
+        int fpx = bodyX;
+        for (int i = 0; i < srcIds.length; i++) {
+            int w = font.width(srcLabels[i]) + 16;
+            if (AetherUiRenderer.hit(mx, my, fpx, y, w, 20)) {
+                fontSourceFilter = srcIds[i];
+                scrollY = 0;
+                return true;
+            }
+            fpx += w + 5;
+        }
+        y += 24 + 32;
         if (my >= y && my <= bodyY + bodyH) {
             var allFonts = getFilteredFonts();
             int fCols = 2, fGap = 6, fH = 26;
@@ -2217,23 +2353,34 @@ public final class AetheriumDashboardScreen extends Screen {
             return true;
         }
         if (fontSearchFocused) {
-            if (event.key() == InputConstants.KEY_BACKSPACE && !fontSearch.isEmpty()) {
-                fontSearch = fontSearch.substring(0, fontSearch.length() - 1);
-                scrollY = 0;
+            if (event.key() == InputConstants.KEY_BACKSPACE) {
+                if (!fontSearch.isEmpty()) {
+                    fontSearch = fontSearch.substring(0, fontSearch.length() - 1);
+                    scrollY = 0;
+                }
                 return true;
             }
-            if (event.key() == InputConstants.KEY_ESCAPE) {
+            if (event.key() == InputConstants.KEY_ESCAPE || event.key() == InputConstants.KEY_RETURN) {
                 fontSearchFocused = false;
+                return true;
+            }
+            if (event.key() != InputConstants.KEY_TAB) {
                 return true;
             }
         }
         if (searchFocused) {
-            if (event.key() == InputConstants.KEY_BACKSPACE && !searchQuery.isEmpty()) {
-                searchQuery = searchQuery.substring(0, searchQuery.length() - 1);
+            if (event.key() == InputConstants.KEY_BACKSPACE) {
+                if (!searchQuery.isEmpty()) {
+                    searchQuery = searchQuery.substring(0, searchQuery.length() - 1);
+                    scrollY = 0;
+                }
                 return true;
             }
-            if (event.key() == InputConstants.KEY_ESCAPE) {
+            if (event.key() == InputConstants.KEY_ESCAPE || event.key() == InputConstants.KEY_RETURN) {
                 searchFocused = false;
+                return true;
+            }
+            if (event.key() != InputConstants.KEY_TAB) {
                 return true;
             }
         } else if (event.key() == InputConstants.KEY_ESCAPE && inspectingModuleId != null) {

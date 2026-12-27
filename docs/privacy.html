@@ -17,7 +17,7 @@
           <a href="index.html#features">Features</a>
           <a href="index.html#download">Download</a>
           <a href="code-signing-policy.html">Code signing policy</a>
-          <a href="privacy.html">Privacy</a>
+          <a href="privacy.html" aria-current="page">Privacy</a>
           <a href="https://github.com/anhpt-udu-ptit/AetheriumLauncher">GitHub</a>
         </nav>
       </div>
@@ -37,17 +37,18 @@
       <h2>Local-only data</h2>
       <p>
         Aetherium Launcher stores all user-specific data locally on your computer (under
-        <code>%APPDATA%\com.aetherium.launcher</code> and any instance directory you configure):
+        <code>%APPDATA%\mc-launcher</code> and any instance directory you configure):
       </p>
       <ul>
-        <li>Microsoft account session metadata (stored locally on your device)</li>
+        <li>Microsoft account session metadata (on Windows, OAuth tokens are encrypted at rest with Windows DPAPI)</li>
         <li>Minecraft instances, mods, resource packs, shader packs, worlds, and game logs</li>
         <li>Playtime heatmap, streaks, and launcher preferences/theme settings</li>
         <li>Cached skins, capes, and translations</li>
       </ul>
       <p>
         Aetherium Launcher does not operate telemetry, analytics, advertising, or crash-reporting
-        servers, and does not collect, sell, or share personal data.
+        servers, does not load remote web fonts or auto-fetch avatars from third-party services
+        (<code>mc-heads.net</code>), and does not collect, sell, or share personal data.
       </p>
 
       <h2>User-initiated network connections and third-party services</h2>
@@ -64,7 +65,7 @@
         <li>
           <strong>Mod &amp; Modpack platforms</strong>:
           <a href="https://modrinth.com/legal/privacy">Modrinth</a>,
-          <a href="https://www.overwolf.com/legal/privacy">CurseForge / Overwolf</a>,
+          <a href="https://www.overwolf.com/legal/privacy">CurseForge / Overwolf</a> (optionally routed through a stateless Cloudflare Worker proxy with observability disabled when configured via <code>AETHERIUM_CURSEFORGE_PROXY_URL</code>, or direct with your own BYOK key in Settings),
           <a href="https://feed-the-beast.com/privacy">FTB</a>,
           <a href="https://www.technicpack.net/privacy-policy">Technic</a>,
           <a href="https://atlauncher.com/privacy-policy">ATLauncher</a>
@@ -83,7 +84,9 @@
         </li>
         <li>
           <strong>Public Minecraft server ping &amp; stats endpoints</strong> (when you open the
-          Servers tab or look up player stats): Hypixel, Wynncraft, Minehut, and 2b2t.
+          Servers tab or look up player stats): direct TCP Server List Ping, optional
+          <code>api.mcstatus.io</code> fallback when direct ping fails, and Hypixel, Wynncraft,
+          Minehut, and 2b2t.
         </li>
       </ul>
 

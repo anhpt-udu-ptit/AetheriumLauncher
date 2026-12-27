@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   ChevronLeft,
@@ -116,6 +116,9 @@ const ServerArtworkCard: React.FC<{
   const playerCount = live?.online
     ? live.players_online
     : server.players_online ?? null;
+  const maxPlayers = live?.online && live.players_max > 0
+    ? live.players_max
+    : server.players_max ?? null;
 
   return (
     <div className="group flex flex-col gap-2.5 min-w-0">
@@ -214,7 +217,16 @@ const ServerArtworkCard: React.FC<{
               {playerCount !== null ? (
                 <>
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 shrink-0" />
-                  <span>{playerCount.toLocaleString()}</span>
+                  <span className="font-mono-tech font-medium" style={{ color: 'var(--ui-text-primary)' }}>
+                    {maxPlayers && maxPlayers > 0
+                      ? `${playerCount.toLocaleString()} / ${maxPlayers.toLocaleString()}`
+                      : `${playerCount.toLocaleString()} online`}
+                  </span>
+                </>
+              ) : live && !live.online ? (
+                <>
+                  <span className="h-1.5 w-1.5 rounded-full bg-rose-400/80 shrink-0" />
+                  <span>Offline</span>
                 </>
               ) : (
                 <span className="font-mono-tech">{server.address}</span>
@@ -285,6 +297,8 @@ export const ServersPage: React.FC = () => {
   const [region, setRegion] = useState('ALL');
   const [gamemode, setGamemode] = useState('ALL');
   const [sort, setSort] = useState<'popular' | 'players' | 'name'>('popular');
+  const [onlyOnline, setOnlyOnline] = useState(false);
+  const [onlyCrossplay, setOnlyCrossplay] = useState(false);
   const [page, setPage] = useState(0);
 
   const [loading, setLoading] = useState(true);
@@ -304,6 +318,29 @@ export const ServersPage: React.FC = () => {
   const [toast, setToast] = useState<string | null>(null);
 
   const PAGE_SIZE = 24;
+  const PING_CHUNK_SIZE = 8;
+
+  const pingAddressesInChunks = async (
+    addrs: string[],
+    forceRefresh: boolean,
+    isActive: () => boolean,
+  ) => {
+    for (let i = 0; i < addrs.length; i += PING_CHUNK_SIZE) {
+      if (!isActive()) return;
+      const chunk = addrs.slice(i, i + PING_CHUNK_SIZE);
+      try {
+        const results = await tauriClient.pingServersBatch(chunk, forceRefresh);
+        if (!isActive()) return;
+        setLiveMap((prev) => {
+          const next = { ...prev };
+          for (const r of results) next[r.address.toLowerCase()] = r;
+          return next;
+        });
+      } catch {
+        // ignore individual chunk failures
+      }
+    }
+  };
 
   const flash = (msg: string) => {
     setToast(msg);
@@ -338,6 +375,7 @@ export const ServersPage: React.FC = () => {
         region,
         gamemode,
         sort,
+        onlyCrossplay,
         page,
         pageSize: PAGE_SIZE,
       })
@@ -348,11 +386,38 @@ export const ServersPage: React.FC = () => {
         if (res.available_regions.length > 0) setRegions(res.available_regions);
         if (res.available_gamemodes.length > 0) setGamemodes(res.available_gamemodes);
 
-        // Background batch-ping visible page (Tauri runtime only)
+        // Background chunked ping so top visible cards show live player counts first
         if (tauriClient.isTauriRuntime() && res.servers.length > 0) {
           const addrs = res.servers.map((s) => s.address);
+          void pingAddressesInChunks(addrs, false, () => active);
+        }
+      })
+      .catch(() => {
+        if (active) setServers([]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [viewMode, debouncedQuery, region, gamemode, sort, onlyCrossplay, page]);
+
+  // Load saved servers for selected instance (and auto-ping on Saved tab)
+  useEffect(() => {
+    if (!selectedInstance) {
+      setSavedServers([]);
+      return;
+    }
+    let active = true;
+    tauriClient
+      .listInstanceServers(selectedInstance.id)
+      .then((list) => {
+        if (!active) return;
+        setSavedServers(list);
+        if (viewMode === 'saved' && tauriClient.isTauriRuntime() && list.length > 0) {
           tauriClient
-            .pingServersBatch(addrs)
+            .pingServersBatch(list.map((s) => s.address))
             .then((results) => {
               if (!active) return;
               setLiveMap((prev) => {
@@ -365,27 +430,12 @@ export const ServersPage: React.FC = () => {
         }
       })
       .catch(() => {
-        if (active) setServers([]);
-      })
-      .finally(() => {
-        if (active) setLoading(false);
+        if (active) setSavedServers([]);
       });
     return () => {
       active = false;
     };
-  }, [viewMode, debouncedQuery, region, gamemode, sort, page]);
-
-  // Load saved servers for selected instance
-  useEffect(() => {
-    if (!selectedInstance) {
-      setSavedServers([]);
-      return;
-    }
-    tauriClient
-      .listInstanceServers(selectedInstance.id)
-      .then(setSavedServers)
-      .catch(() => setSavedServers([]));
-  }, [selectedInstance?.id]);
+  }, [selectedInstance?.id, viewMode]);
 
   const handleCopyIp = (addr: string) => {
     navigator.clipboard?.writeText(addr).catch(() => {});
@@ -444,17 +494,57 @@ export const ServersPage: React.FC = () => {
     if (addrs.length === 0) return;
     setPinging(true);
     try {
-      const results = await tauriClient.pingServersBatch(addrs);
-      setLiveMap((prev) => {
-        const next = { ...prev };
-        for (const r of results) next[r.address.toLowerCase()] = r;
-        return next;
-      });
-    } catch {
-      // ignore
+      await pingAddressesInChunks(addrs, true, () => true);
     } finally {
       setPinging(false);
     }
+  };
+
+  const displayedServers = useMemo(() => {
+    let list = servers.filter((srv) => {
+      const live = liveMap[srv.address.toLowerCase()];
+      if (onlyOnline) {
+        // Keep unpinged servers visible until live check completes so toggle doesn't flash empty
+        if (live && !live.online) return false;
+      }
+      return true;
+    });
+    if (onlyOnline) {
+      list = [...list].sort((a, b) => {
+        const aOnline = liveMap[a.address.toLowerCase()]?.online ? 1 : 0;
+        const bOnline = liveMap[b.address.toLowerCase()]?.online ? 1 : 0;
+        return bOnline - aOnline;
+      });
+    }
+    if (sort === 'players') {
+      list = [...list].sort((a, b) => {
+        const liveA = liveMap[a.address.toLowerCase()];
+        const liveB = liveMap[b.address.toLowerCase()];
+        const countA = liveA?.online ? liveA.players_online : a.players_online ?? -1;
+        const countB = liveB?.online ? liveB.players_online : b.players_online ?? -1;
+        return countB - countA;
+      });
+    }
+    return list;
+  }, [servers, liveMap, onlyOnline, sort]);
+
+  const hasActiveFilter =
+    Boolean(query.trim()) ||
+    region !== 'ALL' ||
+    gamemode !== 'ALL' ||
+    onlyOnline ||
+    onlyCrossplay;
+
+  const regionLabel = (code: string) => {
+    const map: Record<string, string> = {
+      VN: language === 'vi' ? 'VN • Việt Nam' : 'VN • Vietnam',
+      AS: language === 'vi' ? 'AS • Châu Á' : 'AS • Asia',
+      NA: language === 'vi' ? 'NA • Bắc Mỹ' : 'NA • North America',
+      EU: language === 'vi' ? 'EU • Châu Âu' : 'EU • Europe',
+      OC: language === 'vi' ? 'OC • Châu Đại Dương' : 'OC • Oceania',
+      SA: language === 'vi' ? 'SA • Nam Mỹ' : 'SA • South America',
+    };
+    return map[code] ?? code;
   };
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -536,10 +626,10 @@ export const ServersPage: React.FC = () => {
               options={[
                 { value: 'ALL', label: language === 'vi' ? 'Mọi khu vực' : 'All Regions' },
                 ...Array.from(new Set(['VN', 'AS', 'NA', 'EU', 'OC', 'SA', ...regions])).map(
-                  (r) => ({ value: r, label: r }),
+                  (r) => ({ value: r, label: regionLabel(r) }),
                 ),
               ]}
-              className="w-28"
+              className="w-36"
             />
 
             <UiverseSelect
@@ -572,6 +662,59 @@ export const ServersPage: React.FC = () => {
               ]}
               className="w-28"
             />
+            <button
+              type="button"
+              onClick={() => setOnlyOnline((v) => !v)}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors whitespace-nowrap"
+              style={{
+                background: onlyOnline ? 'var(--ui-install-bg)' : 'var(--ui-bg-surface)',
+                border: `1px solid ${onlyOnline ? 'var(--ui-install-border)' : 'var(--ui-border-color)'}`,
+                color: onlyOnline ? 'var(--ui-install-text)' : 'var(--ui-text-secondary)',
+              }}
+            >
+              <span
+                className="h-1.5 w-1.5 rounded-full"
+                style={{ background: onlyOnline ? 'var(--ui-success)' : 'var(--ui-text-muted)' }}
+              />
+              <span>Online</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setOnlyCrossplay((v) => !v);
+                setPage(0);
+              }}
+              className="inline-flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition-colors whitespace-nowrap"
+              style={{
+                background: onlyCrossplay ? 'var(--ui-accent-soft)' : 'var(--ui-bg-surface)',
+                border: `1px solid ${onlyCrossplay ? 'var(--ui-accent)' : 'var(--ui-border-color)'}`,
+                color: onlyCrossplay ? 'var(--ui-accent)' : 'var(--ui-text-secondary)',
+              }}
+            >
+              <span>Crossplay</span>
+            </button>
+
+            {hasActiveFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setQuery('');
+                  setDebouncedQuery('');
+                  setRegion('ALL');
+                  setGamemode('ALL');
+                  setOnlyOnline(false);
+                  setOnlyCrossplay(false);
+                  setPage(0);
+                }}
+                className="inline-flex h-10 items-center gap-1 rounded-xl px-2.5 text-xs font-semibold transition-colors hover:bg-[var(--ui-bg-hover)] whitespace-nowrap"
+                style={{ color: 'var(--ui-text-secondary)' }}
+                title={language === 'vi' ? 'Đặt lại bộ lọc' : 'Clear filters'}
+              >
+                <X className="h-3.5 w-3.5" />
+                <span>{language === 'vi' ? 'Xóa lọc' : 'Clear'}</span>
+              </button>
+            )}
           </>
         )}
 
@@ -607,7 +750,7 @@ export const ServersPage: React.FC = () => {
               <Loader2 className="h-4 w-4 animate-spin" />
               <span>{language === 'vi' ? 'Đang tải danh sách máy chủ...' : 'Loading global servers...'}</span>
             </div>
-          ) : servers.length === 0 ? (
+          ) : displayedServers.length === 0 ? (
             <div
               className="rounded-2xl py-16 text-center text-sm"
               style={{
@@ -620,7 +763,7 @@ export const ServersPage: React.FC = () => {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-x-5 gap-y-6 p-1">
-              {servers.map((srv) => (
+              {displayedServers.map((srv) => (
                 <ServerArtworkCard
                   key={srv.id}
                   server={srv}

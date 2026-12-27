@@ -209,8 +209,76 @@ async fn get_settings(state: State<'_, AppState>) -> AppResult<LauncherSettings>
     Ok(state.settings.lock().unwrap().clone())
 }
 
+pub(crate) fn validate_data_root(raw: &str) -> AppResult<PathBuf> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.chars().any(|c| c.is_control()) {
+        return Err(AppError::from("Invalid data_root: empty or control characters"));
+    }
+    if trimmed.starts_with(r"\\") || trimmed.starts_with("//") {
+        return Err(AppError::from("Invalid data_root: network/UNC paths are not allowed"));
+    }
+    let path = PathBuf::from(trimmed);
+    if !path.is_absolute() {
+        return Err(AppError::from("Invalid data_root: path must be absolute"));
+    }
+    if path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return Err(AppError::from("Invalid data_root: parent traversal '..' is not allowed"));
+    }
+    // Reject bare drive/filesystem roots like `C:\` or `/`
+    if path.parent().is_none() {
+        return Err(AppError::from("Invalid data_root: cannot use a filesystem root directory"));
+    }
+    let norm = trimmed.replace('/', "\\").trim_end_matches('\\').to_ascii_lowercase();
+    for blocked in [
+        "c:\\windows",
+        "c:\\program files",
+        "c:\\program files (x86)",
+        "c:\\programdata",
+    ] {
+        if norm == blocked || norm.starts_with(&format!("{}\\", blocked)) {
+            return Err(AppError::from("Invalid data_root: system directory is not allowed"));
+        }
+    }
+    Ok(path)
+}
+
+const MAX_SKIN_OUTFITS: usize = 64;
+const MAX_OUTFIT_DATA_URL_BYTES: usize = 512 * 1024;
+
+fn validate_outfit_media_url(raw: &str, field: &str) -> AppResult<()> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Ok(());
+    }
+    if trimmed.len() > MAX_OUTFIT_DATA_URL_BYTES {
+        return Err(AppError::from(format!("{} exceeds 512 KB limit", field)));
+    }
+    if trimmed.starts_with("data:image/png;base64,") {
+        return Ok(());
+    }
+    let _ = validate_external_http_url(trimmed)?;
+    Ok(())
+}
+
+pub(crate) fn validate_skin_outfit(outfit: &SavedSkinOutfit) -> AppResult<()> {
+    let id = outfit.id.trim();
+    if id.is_empty() || id.len() > 64 || id.chars().any(|c| c.is_control()) {
+        return Err(AppError::from("Invalid outfit id"));
+    }
+    let name = outfit.name.trim();
+    if name.is_empty() || name.len() > 80 || name.chars().any(|c| c.is_control()) {
+        return Err(AppError::from("Invalid outfit name"));
+    }
+    validate_outfit_media_url(&outfit.skin_url, "skin_url")?;
+    if let Some(ref cape_url) = outfit.cape_url {
+        validate_outfit_media_url(cape_url, "cape_url")?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 async fn update_settings(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
     mut settings: LauncherSettings,
 ) -> AppResult<LauncherSettings> {
@@ -221,12 +289,13 @@ async fn update_settings(
     } else {
         settings.data_root = settings.data_root.trim().to_string();
     }
+    let new_root = validate_data_root(&settings.data_root)?;
     let root_changed = settings.data_root != prev_root;
-    let new_root = PathBuf::from(&settings.data_root);
     *state.settings.lock().unwrap() = settings.clone();
     if root_changed {
         state.load_accounts_and_instances_if_present(&new_root);
     }
+    let _ = app.asset_protocol_scope().allow_directory(&new_root, true);
     state.save_all()?;
     Ok(settings)
 }
@@ -310,11 +379,17 @@ async fn login_microsoft_popup(
         }
     });
 
-    let code = tokio::time::timeout(std::time::Duration::from_secs(300), rx)
-        .await
-        .map_err(|_| AppError::from("Hết thời gian chờ đăng nhập Microsoft."))?
-        .map_err(|_| AppError::from("Đã hủy đăng nhập Microsoft."))?
-        .map_err(AppError::from)?;
+    let code = match tokio::time::timeout(std::time::Duration::from_secs(300), rx).await {
+        Ok(Ok(Ok(c))) => c,
+        Ok(Ok(Err(e))) => return Err(AppError::from(e)),
+        Ok(Err(_)) => return Err(AppError::from("Đã hủy đăng nhập Microsoft.")),
+        Err(_) => {
+            if let Some(win) = app.get_webview_window("ms-auth-popup") {
+                let _ = win.close();
+            }
+            return Err(AppError::from("Hết thời gian chờ đăng nhập Microsoft."));
+        }
+    };
 
     let profile = crate::services::auth::microsoft::exchange_live_desktop_code(&code).await?;
     upsert_account(&state, profile).map(|p| p.redacted_for_ipc())
@@ -559,6 +634,7 @@ async fn save_skin_outfit(
     state: State<'_, AppState>,
     outfit: SavedSkinOutfit,
 ) -> AppResult<Vec<SavedSkinOutfit>> {
+    validate_skin_outfit(&outfit)?;
     let path = outfits_file_path(&state.data_root());
     let mut outfits: Vec<SavedSkinOutfit> = if path.is_file() {
         std::fs::read_to_string(&path)
@@ -570,10 +646,11 @@ async fn save_skin_outfit(
     };
     outfits.retain(|o| o.id != outfit.id);
     outfits.insert(0, outfit);
+    outfits.truncate(MAX_SKIN_OUTFITS);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&path, serde_json::to_string_pretty(&outfits)?)?;
+    crate::state::atomic_write_str(&path, &serde_json::to_string_pretty(&outfits)?)?;
     Ok(outfits)
 }
 
@@ -582,6 +659,10 @@ async fn delete_skin_outfit(
     state: State<'_, AppState>,
     outfit_id: String,
 ) -> AppResult<Vec<SavedSkinOutfit>> {
+    let trimmed_id = outfit_id.trim();
+    if trimmed_id.is_empty() || trimmed_id.len() > 64 || trimmed_id.chars().any(|c| c.is_control()) {
+        return Err(AppError::from("Invalid outfit id"));
+    }
     let path = outfits_file_path(&state.data_root());
     let mut outfits: Vec<SavedSkinOutfit> = if path.is_file() {
         std::fs::read_to_string(&path)
@@ -591,11 +672,11 @@ async fn delete_skin_outfit(
     } else {
         Vec::new()
     };
-    outfits.retain(|o| o.id != outfit_id);
+    outfits.retain(|o| o.id != trimmed_id);
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&path, serde_json::to_string_pretty(&outfits)?)?;
+    crate::state::atomic_write_str(&path, &serde_json::to_string_pretty(&outfits)?)?;
     Ok(outfits)
 }
 
@@ -606,6 +687,7 @@ async fn search_global_servers(
     region: Option<String>,
     gamemode: Option<String>,
     sort: Option<String>,
+    only_crossplay: Option<bool>,
     page: Option<usize>,
     page_size: Option<usize>,
 ) -> AppResult<crate::services::instance_io::server_directory::GlobalServerSearchResponse> {
@@ -616,6 +698,7 @@ async fn search_global_servers(
         region.as_deref().unwrap_or("ALL"),
         gamemode.as_deref().unwrap_or("ALL"),
         sort.as_deref().unwrap_or("popular"),
+        only_crossplay.unwrap_or(false),
         page.unwrap_or(0),
         page_size.unwrap_or(24),
     )
@@ -1361,19 +1444,31 @@ async fn get_content_project_details(
     project_id: String,
     source: Option<String>,
 ) -> AppResult<crate::services::content::ContentProjectDetails> {
-    if source
+    let src = source
         .as_deref()
-        .map(|s| s.trim().eq_ignore_ascii_case("CurseForge"))
-        .unwrap_or(false)
-    {
-        let api_key = state.settings.lock().unwrap().curseforge_api_key.clone();
-        return crate::services::content::curseforge::get_curseforge_project_details(
-            api_key.as_deref(),
-            &project_id,
-        )
-        .await;
+        .map(str::trim)
+        .unwrap_or("Modrinth")
+        .to_ascii_lowercase();
+    match src.as_str() {
+        "curseforge" => {
+            let api_key = state.settings.lock().unwrap().curseforge_api_key.clone();
+            crate::services::content::curseforge::get_curseforge_project_details(
+                api_key.as_deref(),
+                &project_id,
+            )
+            .await
+        }
+        "ftb" => crate::services::content::extra_providers::get_ftb_project_details(&project_id).await,
+        "technic" => {
+            crate::services::content::extra_providers::get_technic_project_details(&project_id)
+                .await
+        }
+        "atlauncher" => {
+            crate::services::content::extra_providers::get_atlauncher_project_details(&project_id)
+                .await
+        }
+        _ => crate::services::content::modrinth::get_project_details(&project_id).await,
     }
-    crate::services::content::modrinth::get_project_details(&project_id).await
 }
 
 #[tauri::command]
@@ -1382,19 +1477,33 @@ async fn list_content_project_versions(
     project_id: String,
     source: Option<String>,
 ) -> AppResult<Vec<crate::services::content::ContentProjectVersion>> {
-    if source
+    let src = source
         .as_deref()
-        .map(|s| s.trim().eq_ignore_ascii_case("CurseForge"))
-        .unwrap_or(false)
-    {
-        let api_key = state.settings.lock().unwrap().curseforge_api_key.clone();
-        return crate::services::content::curseforge::list_curseforge_project_versions(
-            api_key.as_deref(),
-            &project_id,
-        )
-        .await;
+        .map(str::trim)
+        .unwrap_or("Modrinth")
+        .to_ascii_lowercase();
+    match src.as_str() {
+        "curseforge" => {
+            let api_key = state.settings.lock().unwrap().curseforge_api_key.clone();
+            crate::services::content::curseforge::list_curseforge_project_versions(
+                api_key.as_deref(),
+                &project_id,
+            )
+            .await
+        }
+        "ftb" => {
+            crate::services::content::extra_providers::list_ftb_project_versions(&project_id).await
+        }
+        "technic" => {
+            crate::services::content::extra_providers::list_technic_project_versions(&project_id)
+                .await
+        }
+        "atlauncher" => {
+            crate::services::content::extra_providers::list_atlauncher_project_versions(&project_id)
+                .await
+        }
+        _ => crate::services::content::modrinth::list_project_versions(&project_id).await,
     }
-    crate::services::content::modrinth::list_project_versions(&project_id).await
 }
 
 #[tauri::command]
@@ -1415,25 +1524,54 @@ async fn install_content_item(
             )
         };
 
-        let installed = if item.source.trim().eq_ignore_ascii_case("CurseForge") {
-            crate::services::content::curseforge::install_curseforge_item(
-                Some(&app),
-                cf_api_key.as_deref(),
-                &data_root,
-                &mut instance,
-                &item,
-                concurrency,
-            )
-            .await?
-        } else {
-            crate::services::content::modrinth::install_modrinth_item(
-                Some(&app),
-                &data_root,
-                &mut instance,
-                &item,
-                concurrency,
-            )
-            .await?
+        let src = item.source.trim().to_ascii_lowercase();
+        let installed = match src.as_str() {
+            "curseforge" => {
+                crate::services::content::curseforge::install_curseforge_item(
+                    Some(&app),
+                    cf_api_key.as_deref(),
+                    &data_root,
+                    &mut instance,
+                    &item,
+                    concurrency,
+                )
+                .await?
+            }
+            "ftb" => {
+                crate::services::content::extra_providers::install_ftb_modpack(
+                    Some(&app),
+                    &data_root,
+                    &mut instance,
+                    &item,
+                    concurrency,
+                )
+                .await?
+            }
+            "technic" => {
+                crate::services::content::extra_providers::install_technic_modpack(
+                    Some(&app),
+                    &data_root,
+                    &mut instance,
+                    &item,
+                    concurrency,
+                )
+                .await?
+            }
+            "atlauncher" => {
+                return Err(AppError::from(
+                    "ATLauncher public API does not expose direct modpack file manifests for third-party launchers. Please download the pack via ATLauncher or import its .mrpack/ZIP archive.",
+                ));
+            }
+            _ => {
+                crate::services::content::modrinth::install_modrinth_item(
+                    Some(&app),
+                    &data_root,
+                    &mut instance,
+                    &item,
+                    concurrency,
+                )
+                .await?
+            }
         };
 
         if item.project_type.eq_ignore_ascii_case("modpack") {
@@ -1694,6 +1832,142 @@ async fn update_instance_mods(
 }
 
 #[tauri::command]
+async fn import_mrpack_as_instance(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    file_name: String,
+    mrpack_path: String,
+) -> AppResult<InstanceConfig> {
+    Box::pin(async move {
+        let (data_root, concurrency, default_ram, default_jvm) = {
+            let settings = state.settings.lock().unwrap();
+            (
+                PathBuf::from(&settings.data_root),
+                settings.concurrent_downloads.clamp(1, 64),
+                settings.default_ram_mb.max(512),
+                settings.default_jvm_preset.clone(),
+            )
+        };
+
+        let base_name = std::path::Path::new(&file_name)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or("Imported Modpack")
+            .to_string();
+        let slug: String = base_name
+            .to_lowercase()
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+            .collect::<String>()
+            .trim_matches('-')
+            .to_string();
+        let suffix = &uuid::Uuid::new_v4().simple().to_string()[..6];
+        let id = if slug.is_empty() {
+            format!("imported-{}", suffix)
+        } else {
+            format!("{}-{}", slug, suffix)
+        };
+
+        let inst_dir = data_root.join("instances").join(&id);
+        let mc_dir = inst_dir.join(".minecraft");
+        for sub in ["mods", "saves", "resourcepacks", "shaderpacks", "screenshots"] {
+            std::fs::create_dir_all(mc_dir.join(sub))?;
+        }
+        std::fs::create_dir_all(inst_dir.join("backups"))?;
+
+        let mut new_instance = InstanceConfig {
+            id: id.clone(),
+            name: base_name,
+            mc_version: String::new(),
+            loader: ModLoaderType::Vanilla,
+            loader_version: None,
+            icon: None,
+            java_path: None,
+            ram_mb: default_ram,
+            jvm_preset: default_jvm,
+            custom_jvm_args: Vec::new(),
+            resolution_width: 1280,
+            resolution_height: 720,
+            last_played: None,
+            play_time_seconds: 0,
+            created_at: chrono::Utc::now().to_rfc3339(),
+            perf_config: InstancePerfConfig::default(),
+            enable_aetherium_mod: false,
+        };
+
+        let candidate_path = PathBuf::from(&mrpack_path);
+        let (resolved_path, temp_cleanup) = if candidate_path.is_file() {
+            let ext_ok = candidate_path
+                .extension()
+                .and_then(|s| s.to_str())
+                .map(|ext| matches!(ext.to_ascii_lowercase().as_str(), "mrpack" | "zip"))
+                .unwrap_or(false);
+            if !ext_ok {
+                let _ = std::fs::remove_dir_all(&inst_dir);
+                return Err(AppError::from(
+                    "Modpack import file must have a .mrpack or .zip extension",
+                ));
+            }
+            (candidate_path, None)
+        } else {
+            let b64_part = if let Some(idx) = mrpack_path.find("base64,") {
+                &mrpack_path[idx + 7..]
+            } else {
+                mrpack_path.as_str()
+            };
+            let compact: String = b64_part.chars().filter(|c| !c.is_whitespace()).collect();
+            if compact.len() > 256 * 1024 * 1024 {
+                let _ = std::fs::remove_dir_all(&inst_dir);
+                return Err(AppError::from("MRPACK base64 payload exceeds 256 MB safety limit"));
+            }
+            let bytes = match STANDARD.decode(compact) {
+                Ok(b) => b,
+                Err(_) => {
+                    let _ = std::fs::remove_dir_all(&inst_dir);
+                    return Err(AppError::from("MRPACK file not found or invalid base64 archive"));
+                }
+            };
+            let tmp_dir = data_root.join("shared").join("tools");
+            std::fs::create_dir_all(&tmp_dir)?;
+            let tmp_file = tmp_dir.join(format!("import_{}.mrpack", uuid::Uuid::new_v4().simple()));
+            std::fs::write(&tmp_file, &bytes)?;
+            (tmp_file.clone(), Some(tmp_file))
+        };
+
+        let result = crate::services::content::modpack::import_mrpack(
+            Some(&app),
+            &data_root,
+            &mut new_instance,
+            &resolved_path,
+            concurrency,
+        )
+        .await;
+
+        if let Some(tmp) = temp_cleanup {
+            let _ = std::fs::remove_file(tmp);
+        }
+
+        let updated = match result {
+            Ok(inst) => inst,
+            Err(err) => {
+                let _ = std::fs::remove_dir_all(&inst_dir);
+                return Err(err);
+            }
+        };
+
+        {
+            let mut instances = state.instances.lock().unwrap();
+            instances.insert(0, updated.clone());
+        }
+        state.save_all()?;
+        Ok(updated)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn import_mrpack(
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -1812,8 +2086,17 @@ async fn ping_mc_server(address: String) -> AppResult<ServerEntry> {
 }
 
 #[tauri::command]
-async fn ping_servers_batch(addresses: Vec<String>) -> AppResult<Vec<ServerEntry>> {
-    Ok(crate::services::instance_io::servers::ping_servers_batch(addresses).await)
+async fn ping_servers_batch(
+    addresses: Vec<String>,
+    force_refresh: Option<bool>,
+) -> AppResult<Vec<ServerEntry>> {
+    Ok(
+        crate::services::instance_io::servers::ping_servers_batch_with_options(
+            addresses,
+            force_refresh.unwrap_or(false),
+        )
+        .await,
+    )
 }
 
 #[tauri::command]
@@ -2332,17 +2615,33 @@ async fn check_launcher_update(
 #[tauri::command]
 async fn install_launcher_update(
     app: tauri::AppHandle,
+    state: State<'_, AppState>,
     download_url: String,
     file_name: String,
     kind: String,
     relaunch: Option<bool>,
 ) -> AppResult<String> {
+    let (repo, preferred_kind) = {
+        let s = state.settings.lock().unwrap();
+        (s.update_repo.clone(), s.preferred_installer_type.clone())
+    };
+    let latest = check_github_release_update(env!("CARGO_PKG_VERSION"), &repo, &preferred_kind)
+        .await
+        .ok();
+    let expected_sha256 = latest.as_ref().and_then(|res| {
+        res.assets
+            .iter()
+            .find(|a| a.name.eq_ignore_ascii_case(&file_name) && a.download_url == download_url)
+            .and_then(|a| a.sha256.clone())
+    });
     download_and_apply_update(
         &app,
         &download_url,
         &file_name,
         &kind,
         relaunch.unwrap_or(true),
+        Some(&repo),
+        expected_sha256.as_deref(),
     )
     .await
 }
@@ -2562,6 +2861,7 @@ async fn clear_translation_cache(state: State<'_, AppState>) -> AppResult<usize>
 
 #[tauri::command]
 async fn pick_hero_background(
+    app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> AppResult<Option<LauncherSettings>> {
     #[cfg(target_os = "windows")]
@@ -2570,13 +2870,16 @@ async fn pick_hero_background(
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         let script = r#"
 Add-Type -AssemblyName System.Windows.Forms
+$owner = New-Object System.Windows.Forms.Form
+$owner.TopMost = $true
 $dlg = New-Object System.Windows.Forms.OpenFileDialog
 $dlg.Title = 'Chon video hoac anh nen (Hero Background)'
 $dlg.Filter = 'Video & Images (*.mp4;*.webm;*.mov;*.mkv;*.png;*.jpg;*.jpeg;*.webp)|*.mp4;*.webm;*.mov;*.mkv;*.png;*.jpg;*.jpeg;*.webp|All Files (*.*)|*.*'
-if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
+if ($dlg.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) {
     [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
     Write-Output $dlg.FileName
 }
+$owner.Dispose()
 "#;
         let output = std::process::Command::new("powershell.exe")
             .args(["-NoProfile", "-STA", "-Command", script])
@@ -2635,6 +2938,9 @@ if ($dlg.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) {
     let ts = chrono::Utc::now().timestamp_millis();
     let dest_path = bg_dir.join(format!("hero_{}.{}", ts, ext));
     std::fs::copy(&src_path, &dest_path)?;
+
+    let _ = app.asset_protocol_scope().allow_directory(&data_root, true);
+    let _ = app.asset_protocol_scope().allow_directory(&bg_dir, true);
 
     let updated = {
         let mut settings = state.settings.lock().unwrap();
@@ -2731,6 +3037,11 @@ pub fn run() {
     tauri::Builder::default()
         .manage(app_state)
         .setup(move |app| {
+            let _ = app
+                .asset_protocol_scope()
+                .allow_directory(&data_root_for_tray, true);
+            let bg_dir = data_root_for_tray.join("shared").join("backgrounds");
+            let _ = app.asset_protocol_scope().allow_directory(&bg_dir, true);
             if let (Ok(show_item), Ok(quit_item)) = (
                 MenuItem::with_id(app, "show", "Mở Aetherium Launcher / Show", true, None::<&str>),
                 MenuItem::with_id(app, "quit", "Thoát / Quit", true, None::<&str>),
@@ -2742,7 +3053,6 @@ pub fn run() {
                     if let Some(icon) = app.default_window_icon().cloned() {
                         builder = builder.icon(icon);
                     }
-                    let dr = data_root_for_tray.clone();
                     let _ = builder
                         .on_menu_event(move |app_handle, event| match event.id.as_ref() {
                             "show" => {
@@ -2754,6 +3064,10 @@ pub fn run() {
                                 }
                             }
                             "quit" => {
+                                let dr = app_handle
+                                    .try_state::<AppState>()
+                                    .map(|s| s.data_root())
+                                    .unwrap_or_else(|| data_root_for_tray.clone());
                                 let _ = crate::services::system::os_boost::restore_power_plan(&dr);
                                 app_handle.exit(0);
                             }
@@ -2815,6 +3129,7 @@ pub fn run() {
             check_instance_updates,
             update_instance_mods,
             import_mrpack,
+            import_mrpack_as_instance,
             list_instance_worlds,
             backup_instance_world,
             list_instance_screenshots,
@@ -2944,5 +3259,64 @@ mod security_tests {
                 bad
             );
         }
+    }
+
+    #[test]
+    fn test_validate_data_root_blocks_roots_unc_traversal_and_system_dirs() {
+        assert!(validate_data_root(r"D:\Games\AetheriumData").is_ok());
+
+        for bad in [
+            "",
+            "   ",
+            "relative/path",
+            r"C:\",
+            r"\\evil\share\mc",
+            "//evil/share/mc",
+            r"D:\Games\..\Windows",
+            r"C:\Windows",
+            r"C:\Windows\System32",
+            r"C:\Program Files\Aetherium",
+            "D:\\Games\\Aeth\0rium",
+        ] {
+            assert!(
+                validate_data_root(bad).is_err(),
+                "expected data_root rejection for {:?}",
+                bad
+            );
+        }
+    }
+
+    #[test]
+    fn test_validate_skin_outfit_bounds_and_schemes() {
+        let valid = SavedSkinOutfit {
+            id: "outfit-1".to_string(),
+            name: "PvP Blue".to_string(),
+            skin_url: "data:image/png;base64,iVBORw0KGgo=".to_string(),
+            variant: SkinVariant::Classic,
+            cape_id: None,
+            cape_alias: None,
+            cape_url: Some("https://textures.minecraft.net/texture/abc".to_string()),
+            created_at: "2026-01-01T00:00:00Z".to_string(),
+        };
+        assert!(validate_skin_outfit(&valid).is_ok());
+
+        let mut bad_id = valid.clone();
+        bad_id.id = "".to_string();
+        assert!(validate_skin_outfit(&bad_id).is_err());
+
+        let mut bad_scheme = valid.clone();
+        bad_scheme.skin_url = "javascript:alert(1)".to_string();
+        assert!(validate_skin_outfit(&bad_scheme).is_err());
+
+        let mut bad_file = valid.clone();
+        bad_file.cape_url = Some("file:///C:/Windows/win.ini".to_string());
+        assert!(validate_skin_outfit(&bad_file).is_err());
+
+        let mut huge = valid;
+        huge.skin_url = format!(
+            "data:image/png;base64,{}",
+            "A".repeat(MAX_OUTFIT_DATA_URL_BYTES + 10)
+        );
+        assert!(validate_skin_outfit(&huge).is_err());
     }
 }

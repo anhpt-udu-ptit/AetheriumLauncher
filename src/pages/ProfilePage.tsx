@@ -195,7 +195,11 @@ export const ProfilePage: React.FC = () => {
               border: '1px solid var(--ui-border-strong)',
             }}
           >
-            <PlayerHeadAvatar username={activeAccount?.username} size={56} />
+            <PlayerHeadAvatar
+              username={activeAccount?.username}
+              skinUrl={activeAccount?.skin_url}
+              size={56}
+            />
           </div>
 
           <div className="min-w-0 flex flex-col gap-2">

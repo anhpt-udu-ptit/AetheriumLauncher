@@ -84,6 +84,7 @@ public final class AetheriumDiscoverScreen extends Screen {
     private long toastExpireMs = 0L;
 
     private int padX, topH, bodyY, bodyH, bodyW;
+    private int viewW, viewH;
     private int pingCooldown = 0;
 
     public AetheriumDiscoverScreen(Screen rootParent) {
@@ -102,14 +103,21 @@ public final class AetheriumDiscoverScreen extends Screen {
         toastExpireMs = System.currentTimeMillis() + 2600L;
     }
 
-    @Override
-    protected void init() {
-        screenClosed = false;
+    private void updateLayout(float uiScale) {
+        viewW = AetherUiRenderer.scaledWidth(this.width, uiScale);
+        viewH = AetherUiRenderer.scaledHeight(this.height, uiScale);
         padX = 18;
         topH = 72;
         bodyY = topH;
-        bodyW = this.width - padX * 2;
-        bodyH = this.height - topH - 12;
+        bodyW = viewW - padX * 2;
+        bodyH = viewH - topH - 12;
+    }
+
+    @Override
+    protected void init() {
+        screenClosed = false;
+        AetheriumCompanionClient initClient = AetheriumCompanionClient.getInstance();
+        updateLayout(initClient != null ? initClient.profiles().state().uiScale : 1.0f);
         ServerBannerCache.ensureMappingsLoaded();
         // Hydrate any fresh session-cached statuses immediately (0ms!)
         long now = System.currentTimeMillis();
@@ -301,10 +309,16 @@ public final class AetheriumDiscoverScreen extends Screen {
         if (client == null) return;
         AetherTheme theme = client.activeTheme();
         boolean vi = isVi(client);
+        float uiScale = client.profiles().state().uiScale;
+        updateLayout(uiScale);
+        int smx = (int) Math.round(AetherUiRenderer.unscaleX(mouseX, this.width, uiScale));
+        int smy = (int) Math.round(AetherUiRenderer.unscaleY(mouseY, this.height, uiScale));
         ServerBannerCache.pumpUploads(minecraft);
 
-        drawTopBar(g, theme, vi, mouseX, mouseY);
-        drawCategoryBar(g, theme, vi, mouseX, mouseY);
+        AetherUiRenderer.beginUiScale(g, this.width, this.height, uiScale);
+
+        drawTopBar(g, theme, vi, smx, smy);
+        drawCategoryBar(g, theme, vi, smx, smy);
 
         int cols = bodyW >= 720 ? 4 : 3;
         int gap = 10;
@@ -331,7 +345,7 @@ public final class AetheriumDiscoverScreen extends Screen {
         maxScrollY = Math.max(0.0, totalContentH - bodyH);
         scrollY = Math.max(0.0, Math.min(scrollY, maxScrollY));
 
-        g.enableScissor(padX - 2, bodyY, this.width - padX + 2, this.height - 6);
+        AetherUiRenderer.enableScaledScissor(g, this.width, this.height, uiScale, padX - 2, bodyY, viewW - padX + 2, viewH - 6);
         int y = (int) (bodyY + 4 - scrollY);
 
         if (!recents.isEmpty()) {
@@ -339,7 +353,7 @@ public final class AetheriumDiscoverScreen extends Screen {
             y += 16;
             for (int i = 0; i < Math.min(cols, recents.size()); i++) {
                 int cx = padX + i * (cardW + gap);
-                drawServerCard(g, client, theme, recents.get(i), cx, y, cardW, cardH, mouseX, mouseY, true, vi);
+                drawServerCard(g, client, theme, recents.get(i), cx, y, cardW, cardH, smx, smy, true, vi);
             }
             y += cardH + 14;
         }
@@ -353,26 +367,28 @@ public final class AetheriumDiscoverScreen extends Screen {
         for (int i = 0; i < filtered.size(); i++) {
             int cx = padX + (i % cols) * (cardW + gap);
             int cy = y + (i / cols) * (cardH + gap);
-            if (cy + cardH >= bodyY - 4 && cy <= this.height) {
-                drawServerCard(g, client, theme, filtered.get(i), cx, cy, cardW, cardH, mouseX, mouseY, false, vi);
+            if (cy + cardH >= bodyY - 4 && cy <= viewH) {
+                drawServerCard(g, client, theme, filtered.get(i), cx, cy, cardW, cardH, smx, smy, false, vi);
             }
         }
         g.disableScissor();
 
         if (contextServer != null) {
-            drawContextMenu(g, theme, vi, mouseX, mouseY);
+            drawContextMenu(g, theme, vi, smx, smy);
         }
         if (modalServer != null) {
-            drawServerInfoModal(g, client, theme, vi, mouseX, mouseY);
+            drawServerInfoModal(g, client, theme, vi, smx, smy);
         }
 
         if (!statusToast.isEmpty() && System.currentTimeMillis() < toastExpireMs) {
             int tw = font.width(statusToast) + 20;
-            int tx = (this.width - tw) / 2;
-            int ty = this.height - 32;
+            int tx = (viewW - tw) / 2;
+            int ty = viewH - 32;
             AetherUiRenderer.drawRoundedBox(g, tx, ty, tw, 22, 11, 0xEC11131A, theme.accent);
             g.text(font, statusToast, tx + 10, ty + 7, theme.accent, false);
         }
+
+        AetherUiRenderer.endUiScale(g, uiScale);
     }
 
     private void drawTopBar(GuiGraphicsExtractor g, AetherTheme theme, boolean vi, int mx, int my) {
@@ -381,7 +397,7 @@ public final class AetheriumDiscoverScreen extends Screen {
 
         // Search input synced to theme with crisp SDF magnifying glass
         int sx = padX + 86;
-        int sw = Math.max(120, Math.min(340, this.width - sx - 236));
+        int sw = Math.max(120, Math.min(340, viewW - sx - 236));
         AetherUiRenderer.drawSharpBox(g, sx, 10, sw, 22, theme.elevated, searchFocused ? theme.accent : theme.border);
         AetheriumIconAtlas.drawIcon(g, "ui_search", sx + 6, 15, 11, searchFocused ? theme.accent : theme.textMuted);
         String ph = com.aetherium.companion.core.i18n.AetherI18n.tr("discover.search", ServerDiscoverCatalog.ALL_SERVERS.size());
@@ -392,7 +408,7 @@ public final class AetheriumDiscoverScreen extends Screen {
 
         // [ Your Servers | Discover ] tab switcher
         int tabW = 186;
-        int tabX = this.width - padX - 28 - tabW;
+        int tabX = viewW - padX - 28 - tabW;
         AetherUiRenderer.drawRoundedBox(g, tabX, 10, tabW, 22, 7, AetherTheme.withAlpha(theme.surface, 0xCC), theme.borderStrong);
         int half = tabW / 2 - 2;
         boolean lHov = AetherUiRenderer.hit(mx, my, tabX + 2, 12, half, 18);
@@ -405,7 +421,7 @@ public final class AetheriumDiscoverScreen extends Screen {
         g.text(font, dLbl, tabX + tabW / 2 + (half - font.width(dLbl)) / 2, AetherUiRenderer.centerTextY(12, 18), theme.accentContrast, false);
 
         // Close button with crisp SDF X icon
-        int closeX = this.width - padX - 22;
+        int closeX = viewW - padX - 22;
         boolean cHov = AetherUiRenderer.hit(mx, my, closeX, 10, 22, 22);
         AetherUiRenderer.drawRoundedBox(g, closeX, 10, 22, 22, 7, cHov ? theme.danger : AetherTheme.withAlpha(theme.surface, 0xCC), cHov ? 0 : theme.border);
         AetheriumIconAtlas.drawIcon(g, "ui_close", closeX + 6, 16, 10, cHov ? 0xFFFFFFFF : theme.textSecondary);
@@ -494,7 +510,7 @@ public final class AetheriumDiscoverScreen extends Screen {
         if (eHov || pHov) {
             String tip = com.aetherium.companion.core.i18n.AetherI18n.tr(eHov ? "discover.tip.options" : "discover.tip.join");
             int tw = font.width(tip) + 12;
-            int tx = Math.max(4, Math.min(this.width - tw - 4, (eHov ? eyeX : playX) + 10 - tw / 2));
+            int tx = Math.max(4, Math.min(viewW - tw - 4, (eHov ? eyeX : playX) + 10 - tw / 2));
             int ty = btnY - 19;
             AetherUiRenderer.drawSharpBox(g, tx, ty, tw, 16, AetherTheme.withAlpha(theme.surface, 0xF5), eHov ? theme.accent : theme.success);
             g.text(font, tip, tx + 6, AetherUiRenderer.centerTextY(font, ty, 16), 0xFFF8FAFC, false);
@@ -512,11 +528,11 @@ public final class AetheriumDiscoverScreen extends Screen {
 
     // Screenshot 3: Server Information Modal
     private void drawServerInfoModal(GuiGraphicsExtractor g, AetheriumCompanionClient client, AetherTheme theme, boolean vi, int mx, int my) {
-        g.fill(0, 0, this.width, this.height, 0x99000000);
-        int mw = Math.min(this.width - 32, 360);
+        g.fill(0, 0, viewW, viewH, 0x99000000);
+        int mw = Math.min(viewW - 32, 360);
         int mh = 278;
-        int mx0 = (this.width - mw) / 2;
-        int my0 = (this.height - mh) / 2;
+        int mx0 = (viewW - mw) / 2;
+        int my0 = (viewH - mh) / 2;
         AetherUiRenderer.drawCard(g, theme, mx0, my0, mw, mh, true);
 
         g.text(font, modalServer.name(), mx0 + 14, AetherUiRenderer.centerTextY(my0 + 8, 20), theme.textPrimary, false);
@@ -603,8 +619,8 @@ public final class AetheriumDiscoverScreen extends Screen {
     // Right-click context popup with crisp 4x SDF vector icons (zero Unicode/pixel glyphs!)
     private void drawContextMenu(GuiGraphicsExtractor g, AetherTheme theme, boolean vi, int mx, int my) {
         int cw = 166, ch = 72;
-        int cx = Math.min(this.width - cw - 8, contextX);
-        int cy = Math.min(this.height - ch - 8, contextY);
+        int cx = Math.min(viewW - cw - 8, contextX);
+        int cy = Math.min(viewH - ch - 8, contextY);
         AetherUiRenderer.drawCard(g, theme, cx, cy, cw, ch, true);
         boolean isSaved = savedIps.contains(contextServer.ip().toLowerCase(Locale.ROOT));
         String[] icons = {"ui_play", isSaved ? "ui_check" : "ui_plus", "ui_info"};
@@ -650,16 +666,19 @@ public final class AetheriumDiscoverScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean isDouble) {
-        double mx = event.x(), my = event.y();
         AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
         if (client == null) return false;
+        float uiScale = client.profiles().state().uiScale;
+        updateLayout(uiScale);
+        double mx = AetherUiRenderer.unscaleX(event.x(), this.width, uiScale);
+        double my = AetherUiRenderer.unscaleY(event.y(), this.height, uiScale);
         boolean vi = isVi(client);
 
         // Handle modal first
         if (modalServer != null) {
             if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return true;
-            int mw = Math.min(this.width - 32, 360), mh = 278;
-            int mx0 = (this.width - mw) / 2, my0 = (this.height - mh) / 2;
+            int mw = Math.min(viewW - 32, 360), mh = 278;
+            int mx0 = (viewW - mw) / 2, my0 = (viewH - mh) / 2;
             if (!AetherUiRenderer.hit(mx, my, mx0, my0, mw, mh) || AetherUiRenderer.hit(mx, my, mx0 + mw - 28, my0 + 8, 20, 20)) {
                 modalServer = null;
                 return true;
@@ -683,8 +702,8 @@ public final class AetheriumDiscoverScreen extends Screen {
         // Handle right-click context popup
         if (contextServer != null) {
             int cw = 158, ch = 72;
-            int cx = Math.min(this.width - cw - 8, contextX);
-            int cy = Math.min(this.height - ch - 8, contextY);
+            int cx = Math.min(viewW - cw - 8, contextX);
+            int cy = Math.min(viewH - ch - 8, contextY);
             if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && AetherUiRenderer.hit(mx, my, cx, cy, cw, ch)) {
                 DiscoverServer target = contextServer;
                 contextServer = null;
@@ -699,19 +718,19 @@ public final class AetheriumDiscoverScreen extends Screen {
 
         // Top bar clicks
         if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-            int closeX = this.width - padX - 22;
+            int closeX = viewW - padX - 22;
             if (AetherUiRenderer.hit(mx, my, closeX, 10, 22, 22)) {
                 onClose();
                 return true;
             }
             int tabW = 186;
-            int tabX = this.width - padX - 28 - tabW;
+            int tabX = viewW - padX - 28 - tabW;
             if (AetherUiRenderer.hit(mx, my, tabX, 10, tabW / 2, 22)) {
                 minecraft.gui.setScreen(new JoinMultiplayerScreen(rootParent));
                 return true;
             }
             int sx = padX + 86;
-            int sw = Math.max(120, Math.min(340, this.width - sx - 236));
+            int sw = Math.max(120, Math.min(340, viewW - sx - 236));
             searchFocused = AetherUiRenderer.hit(mx, my, sx, 10, sw, 22);
 
             // Categories

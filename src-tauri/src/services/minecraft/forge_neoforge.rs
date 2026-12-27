@@ -53,6 +53,9 @@ fn neoforge_prefix_for_mc(mc_version: &str) -> Option<String> {
     let major = parts.next()?;
     let minor = parts.next()?;
     let patch = parts.next().unwrap_or(0);
+    if major >= 26 {
+        return Some(format!("{}.{}.", major, minor));
+    }
     if major != 1 || minor < 20 {
         return None;
     }

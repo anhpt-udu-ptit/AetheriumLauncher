@@ -36,6 +36,7 @@ public final class ProfileManager {
         public String uiFontId = "noto_sans";
         public String minecraftFontId = "minecraft";
         public float fontSize = 10.5f;
+        public float uiScale = 1.0f;
         public int hudDefaultsVersion = 0;
         public int uiRevampVersion = 0;
         public String languageOverride = ""; // empty = follow Minecraft language (145 langs)
@@ -98,6 +99,7 @@ public final class ProfileManager {
             if (state.uiFontId == null || state.uiFontId.isBlank()) state.uiFontId = "noto_sans";
             if (state.minecraftFontId == null || state.minecraftFontId.isBlank()) state.minecraftFontId = "minecraft";
             if (state.fontSize < 8.5f || state.fontSize > 14.0f) state.fontSize = 10.5f;
+            if (state.uiScale < 0.75f || state.uiScale > 1.30f) state.uiScale = 1.0f;
 
             if (state.uiRevampVersion < 2) {
                 state.customTitleScreen = true;

@@ -249,6 +249,17 @@ fn validate_and_parse_payload(body: &str) -> Option<PendingRelaunch> {
     Some(payload)
 }
 
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
 /// Starts a lightweight loopback HTTP IPC server bound to `127.0.0.1:0` authenticated by a random token.
 pub async fn start_companion_ipc_server() -> AppResult<CompanionIpcHandle> {
     let listener = TcpListener::bind("127.0.0.1:0")
@@ -264,6 +275,7 @@ pub async fn start_companion_ipc_server() -> AppResult<CompanionIpcHandle> {
 
     let token_cloned = token.clone();
     let pending_cloned = pending.clone();
+    let conn_limit = Arc::new(tokio::sync::Semaphore::new(16));
 
     tokio::spawn(async move {
         loop {
@@ -271,18 +283,26 @@ pub async fn start_companion_ipc_server() -> AppResult<CompanionIpcHandle> {
                 _ = &mut shutdown_rx => break,
                 accepted = listener.accept() => {
                     let Ok((mut stream, _)) = accepted else { break };
+                    let Ok(permit) = conn_limit.clone().try_acquire_owned() else {
+                        let resp = "HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                        let _ = stream.write_all(resp.as_bytes()).await;
+                        continue;
+                    };
                     let expected_token = token_cloned.clone();
                     let pending_store = pending_cloned.clone();
                     tokio::spawn(async move {
+                        let _permit = permit;
                         const MAX_BODY_BYTES: usize = 65_536;
                         let mut buf = Vec::with_capacity(4096);
                         let mut tmp = [0u8; 4096];
                         let mut header_end: Option<(usize, usize)> = None; // (head_len, sep_len)
                         let mut content_length: usize = 0;
+                        let mut payload_too_large = false;
 
                         let read_res = tokio::time::timeout(std::time::Duration::from_secs(2), async {
                             loop {
                                 if buf.len() >= MAX_BODY_BYTES + 16_384 {
+                                    payload_too_large = true;
                                     break;
                                 }
                                 let Ok(n) = stream.read(&mut tmp).await else { break };
@@ -302,13 +322,17 @@ pub async fn start_companion_ipc_server() -> AppResult<CompanionIpcHandle> {
                                         for line in head_str.lines().skip(1) {
                                             if let Some((k, v)) = line.split_once(':') {
                                                 if k.trim().eq_ignore_ascii_case("content-length") {
-                                                    content_length = v
-                                                        .trim()
-                                                        .parse::<usize>()
-                                                        .unwrap_or(0)
-                                                        .min(MAX_BODY_BYTES);
+                                                    let parsed_len = v.trim().parse::<usize>().unwrap_or(0);
+                                                    if parsed_len > MAX_BODY_BYTES {
+                                                        payload_too_large = true;
+                                                        break;
+                                                    }
+                                                    content_length = parsed_len;
                                                 }
                                             }
+                                        }
+                                        if payload_too_large {
+                                            break;
                                         }
                                     }
                                 }
@@ -323,6 +347,11 @@ pub async fn start_companion_ipc_server() -> AppResult<CompanionIpcHandle> {
                         .await;
 
                         if read_res.is_err() || buf.is_empty() {
+                            return;
+                        }
+                        if payload_too_large {
+                            let resp = "HTTP/1.1 413 Payload Too Large\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                            let _ = stream.write_all(resp.as_bytes()).await;
                             return;
                         }
                         let Some((head_len, sep_len)) = header_end else {
@@ -341,6 +370,32 @@ pub async fn start_companion_ipc_server() -> AppResult<CompanionIpcHandle> {
                         let body = body_owned.as_str();
                         let mut lines = head.lines();
                         let request_line = lines.next().unwrap_or("");
+                        let mut host_ok = true;
+                        let mut has_origin = false;
+                        let mut auth_ok = false;
+                        let expected_host_ip = format!("127.0.0.1:{}", port);
+                        let expected_host_local = format!("localhost:{}", port);
+                        for line in lines {
+                            if let Some((k, v)) = line.split_once(':') {
+                                let key = k.trim();
+                                let val = v.trim();
+                                if key.eq_ignore_ascii_case("host") {
+                                    host_ok = val.eq_ignore_ascii_case(&expected_host_ip)
+                                        || val.eq_ignore_ascii_case(&expected_host_local);
+                                } else if key.eq_ignore_ascii_case("origin") {
+                                    has_origin = true;
+                                } else if key.eq_ignore_ascii_case("x-aetherium-token")
+                                    && constant_time_eq(val.as_bytes(), expected_token.as_bytes())
+                                {
+                                    auth_ok = true;
+                                }
+                            }
+                        }
+                        if !host_ok || has_origin {
+                            let resp = "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+                            let _ = stream.write_all(resp.as_bytes()).await;
+                            return;
+                        }
                         if request_line.starts_with("GET /health ") {
                             let resp = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 15\r\nConnection: close\r\n\r\n{\"status\":\"ok\"}";
                             let _ = stream.write_all(resp.as_bytes()).await;
@@ -350,16 +405,6 @@ pub async fn start_companion_ipc_server() -> AppResult<CompanionIpcHandle> {
                             let resp = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
                             let _ = stream.write_all(resp.as_bytes()).await;
                             return;
-                        }
-                        let mut auth_ok = false;
-                        for line in lines {
-                            if let Some((k, v)) = line.split_once(':') {
-                                if k.trim().eq_ignore_ascii_case("x-aetherium-token")
-                                    && v.trim() == expected_token
-                                {
-                                    auth_ok = true;
-                                }
-                            }
                         }
                         if !auth_ok {
                             let resp = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
