@@ -17,8 +17,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 @Mixin(TitleScreen.class)
 public abstract class TitleScreenMixin extends Screen {
-    public static volatile boolean bypassOnce = false;
-
     protected TitleScreenMixin(Component title) {
         super(title);
     }
@@ -26,8 +24,8 @@ public abstract class TitleScreenMixin extends Screen {
     @Inject(method = "init", at = @At("TAIL"))
     private void aetherium$handleTitleScreen(CallbackInfo ci) {
         AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
-        if (bypassOnce) {
-            bypassOnce = false;
+        if (AetheriumTitleScreen.bypassTitleRedirectOnce) {
+            AetheriumTitleScreen.bypassTitleRedirectOnce = false;
         } else if (client != null && client.profiles().state().customTitleScreen) {
             Minecraft mc = Minecraft.getInstance();
             mc.execute(() -> {

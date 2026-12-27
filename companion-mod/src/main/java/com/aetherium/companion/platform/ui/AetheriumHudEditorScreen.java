@@ -43,6 +43,7 @@ public final class AetheriumHudEditorScreen extends Screen {
     );
 
     private final Screen parent;
+    private net.minecraft.client.gui.Font font;
     private final HudLayoutMath.UndoStack<AetherConfig> undoStack = new HudLayoutMath.UndoStack<>();
 
     private record DragTarget(String id, boolean isBuiltin, String label, HudLayoutMath.Rect rect, boolean muted) {}
@@ -112,6 +113,8 @@ public final class AetheriumHudEditorScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        net.minecraft.client.gui.Font uf = com.aetherium.companion.platform.render.AetheriumFontManager.uiFont(minecraft);
+        this.font = uf != null ? uf : super.font;
         AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
         AetherTheme theme = client.activeTheme();
         boolean snapEnabled = client.profiles().state().snapGrid;

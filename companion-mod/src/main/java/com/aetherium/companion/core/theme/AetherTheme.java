@@ -95,7 +95,7 @@ public final class AetherTheme {
                 0xFFF3F5F8, 0xFFA6AEBF, 0xFF6B7387,
                 0xFF38BDF8, 0xFF7DD3FC, 0x2E38BDF8, 0xFF818CF8, 0xFF06131C,
                 0xFF22C55E, 0xFFF59E0B, 0xFFEF4444,
-                0x28FFFFFF, 0x46FFFFFF, 12, 8
+                0x28FFFFFF, 0x46FFFFFF, 0, 0
         ));
         map.put("aether-pearl", new AetherTheme(
                 "aether-pearl", "Aether Pearl", true, false,
@@ -103,7 +103,7 @@ public final class AetherTheme {
                 0xFF0F172A, 0xFF334155, 0xFF475569,
                 0xFF0284C7, 0xFF0369A1, 0x240284C7, 0xFF4F46E5, 0xFFFFFFFF,
                 0xFF16A34A, 0xFFD97706, 0xFFDC2626,
-                0x360F172A, 0x550F172A, 12, 8
+                0x360F172A, 0x550F172A, 0, 0
         ));
         map.put("overworld-rpg", new AetherTheme(
                 "overworld-rpg", "Overworld RPG", false, true,
@@ -111,7 +111,7 @@ public final class AetherTheme {
                 0xFFF4F6FA, 0xFFB0BACD, 0xFF7B879E,
                 0xFF46D94C, 0xFF7EEB82, 0x2846D94C, 0xFFFACC15, 0xFF0B1C0D,
                 0xFF46D94C, 0xFFFACC15, 0xFFF87171,
-                0xFF0E121A, 0xFF4B5975, 2, 2
+                0xFF0E121A, 0xFF4B5975, 0, 0
         ));
         map.put("overworld-parchment", new AetherTheme(
                 "overworld-parchment", "Warm Parchment", true, true,
@@ -119,7 +119,7 @@ public final class AetherTheme {
                 0xFF2B2118, 0xFF5A4634, 0xFF7C6650,
                 0xFFB57F42, 0xFF9E682B, 0x26B57F42, 0xFF26A835, 0xFFFFFFFF,
                 0xFF26A835, 0xFFD97706, 0xFFDC2626,
-                0xFF8A6F4A, 0xFF5A4634, 2, 2
+                0xFF8A6F4A, 0xFF5A4634, 0, 0
         ));
         map.put("tessera-isometric", new AetherTheme(
                 "tessera-isometric", "Tessera Forest", false, false,
@@ -127,7 +127,7 @@ public final class AetherTheme {
                 0xFFEDF7F2, 0xFF9EBBA9, 0xFF628070,
                 0xFFB8FF01, 0xFFD1FF55, 0x28B8FF01, 0xFF34D399, 0xFF08140C,
                 0xFFB8FF01, 0xFFFACC15, 0xFFEF4444,
-                0x2BB8FF01, 0x52B8FF01, 6, 4
+                0x2BB8FF01, 0x52B8FF01, 0, 0
         ));
         map.put("savepoint-obsidian", new AetherTheme(
                 "savepoint-obsidian", "Savepoint OLED", false, false,
@@ -135,7 +135,7 @@ public final class AetherTheme {
                 0xFFF5F7FA, 0xFF9AA3B2, 0xFF5E6676,
                 0xFF38BDF8, 0xFF7DD3FC, 0x2838BDF8, 0xFF22C55E, 0xFF04131D,
                 0xFF22C55E, 0xFFF59E0B, 0xFFEF4444,
-                0x28FFFFFF, 0x46FFFFFF, 6, 4
+                0x28FFFFFF, 0x46FFFFFF, 0, 0
         ));
         PRESETS = Collections.unmodifiableMap(map);
     }
@@ -145,6 +145,29 @@ public final class AetherTheme {
             return PRESETS.get("aether-prismatic");
         }
         return PRESETS.getOrDefault(id, PRESETS.get("aether-prismatic"));
+    }
+
+    public AetherTheme withWallpaperPalette(int wpAccent, int wpAccentHover, int wpCanvasRgb, int wpSurfaceRgb) {
+        int r = (wpAccent >>> 16) & 0xFF;
+        int g = (wpAccent >>> 8) & 0xFF;
+        int b = wpAccent & 0xFF;
+        int luma = Math.round(0.299f * r + 0.587f * g + 0.114f * b);
+        int contrast = luma > 160 ? 0xFF090C12 : 0xFFFFFFFF;
+        int newCanvas = withAlpha(wpCanvasRgb, (canvas >>> 24) & 0xFF);
+        int newRail = withAlpha(lerpColor(wpCanvasRgb, wpSurfaceRgb, 0.35f), (rail >>> 24) & 0xFF);
+        int newSurface = withAlpha(wpSurfaceRgb, Math.max(0xCC, (surface >>> 24) & 0xFF));
+        int newElevated = withAlpha(lerpColor(wpSurfaceRgb, 0xFFFFFFFF, isLight ? 0.08f : 0.07f), Math.max(0xD8, (elevated >>> 24) & 0xFF));
+        int newHover = withAlpha(lerpColor(wpSurfaceRgb, wpAccent, 0.18f), Math.max(0xE0, (hover >>> 24) & 0xFF));
+        int newBorder = withAlpha(lerpColor(0xFFFFFFFF, wpAccent, 0.38f), isLight ? 0x40 : 0x36);
+        int newBorderStrong = withAlpha(lerpColor(0xFFFFFFFF, wpAccent, 0.55f), isLight ? 0x64 : 0x60);
+        return new AetherTheme(
+                id, displayName, isLight, hardShadow,
+                newCanvas, newRail, newSurface, newElevated, newHover,
+                textPrimary, textSecondary, textMuted,
+                wpAccent | 0xFF000000, wpAccentHover | 0xFF000000, withAlpha(wpAccent, 0x2E), accentSecondary, contrast,
+                success, warning, danger,
+                newBorder, newBorderStrong, 0, 0
+        );
     }
 
     public AetherTheme withTokenOverrides(Map<String, String> overrides) {

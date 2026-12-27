@@ -25,17 +25,14 @@ import {
 } from 'lucide-react';
 import { AetheriumIcon, getLoaderIconName, type AetheriumIconName } from '../components/common/AetheriumIcon';
 import {
-  AETHERIUM_ERAS,
-  CURATED_MODPACKS,
   VANILLA_ERAS,
-  formatDownloads,
+  findVanillaEraForVersion,
+  getVersionsForEra,
+  matchesEraBranch,
   type CatalogVersionEntry,
-  type CuratedModpackEntry,
   type InstanceCatalogMode,
 } from '../components/instances/InstanceCatalogData';
 import { InstanceOptionsEditor } from '../components/instances/InstanceOptionsEditor';
-import { ModpackInstallModal } from '../components/instances/ModpackInstallModal';
-import type { ContentItem } from '../types';
 import { translate } from '../i18n';
 import { tauriClient } from '../services/tauriClient';
 import { useLauncherStore } from '../store/useLauncherStore';
@@ -205,6 +202,7 @@ function getPosterVisual(mcVersion: string, loader: ModLoaderType): PosterVisual
 
 interface InstancePosterCoverProps {
   iconSrc: string | null;
+  fallbackBannerUrl?: string | null;
   name: string;
   mcVersion: string;
   loader: ModLoaderType;
@@ -217,6 +215,7 @@ interface InstancePosterCoverProps {
 
 const InstancePosterCover: React.FC<InstancePosterCoverProps> = ({
   iconSrc,
+  fallbackBannerUrl,
   name,
   mcVersion,
   loader,
@@ -313,6 +312,16 @@ const InstancePosterCover: React.FC<InstancePosterCoverProps> = ({
             <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-black/35" />
           </>
         )
+      ) : fallbackBannerUrl ? (
+        <>
+          <img
+            src={fallbackBannerUrl}
+            alt={name}
+            className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+            loading="lazy"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-black/25" />
+        </>
       ) : (
         <>
           {/* Subtle voxel grid overlay */}
@@ -356,8 +365,8 @@ const InstancePosterCover: React.FC<InstancePosterCoverProps> = ({
         {loader}
       </span>
 
-      {/* Center Version Typography (only when no modpack artwork) */}
-      {!iconSrc && (
+      {/* Center Version Typography (only when no modpack artwork or era banner) */}
+      {!iconSrc && !fallbackBannerUrl && (
         <div className="absolute inset-x-3 top-1/2 -translate-y-1/2 flex flex-col items-center text-center pointer-events-none">
           <span className="font-mono-tech text-[10px] font-bold tracking-[0.2em] text-white/75 drop-shadow">
             {visual.era}
@@ -406,15 +415,15 @@ export const InstancesPage: React.FC = () => {
   const accounts = useLauncherStore((s) => s.accounts);
   const activeAccountId = useLauncherStore((s) => s.activeAccountId);
 
-  const [catalogMode, setCatalogMode] = useState<InstanceCatalogMode>('aetherium');
+  const [catalogMode, setCatalogMode] = useState<InstanceCatalogMode>(() =>
+    instances.some((i) => i.loader !== 'Vanilla') ? 'modpacks' : 'vanilla',
+  );
   const [catalogMenuOpen, setCatalogMenuOpen] = useState(false);
   const catalogMenuRef = useRef<HTMLDivElement | null>(null);
   const [selectedCatalogEra, setSelectedCatalogEra] = useState<CatalogVersionEntry | null>(null);
-  const [selectedCatalogPack, setSelectedCatalogPack] = useState<CuratedModpackEntry | null>(null);
-  const [liveModpacks, setLiveModpacks] = useState<CuratedModpackEntry[]>([]);
-  const [loadingModpacks, setLoadingModpacks] = useState(false);
+  const [releaseVersions, setReleaseVersions] = useState<string[]>([]);
+  const [eraVersionSelection, setEraVersionSelection] = useState<Record<string, string>>({});
   const [installingCatalogId, setInstallingCatalogId] = useState<string | null>(null);
-  const [installModalItem, setInstallModalItem] = useState<ContentItem | null>(null);
   const [editIconDraft, setEditIconDraft] = useState<string | null>(null);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -1236,52 +1245,21 @@ export const InstancesPage: React.FC = () => {
   }, [catalogMenuOpen]);
 
   useEffect(() => {
-    if (catalogMode !== 'modpacks') return;
     let alive = true;
-    setLoadingModpacks(true);
     tauriClient
-      .searchContent(filterQuery.trim(), 'Modrinth', 'modpack', undefined, undefined, {
-        sortBy: 'downloads',
-      })
-      .then((items) => {
+      .listMcVersions(false)
+      .then((list) => {
         if (!alive) return;
-        const mapped: CuratedModpackEntry[] = items.slice(0, 12).map((item, idx) => {
-          const fallback = CURATED_MODPACKS[idx % CURATED_MODPACKS.length];
-          return {
-            id: item.id,
-            slug: item.slug,
-            title: item.title,
-            author: item.author || 'Community',
-            mcVersion: item.game_versions?.[0] || '1.21.4',
-            loader: (item.loaders?.includes('neoforge')
-              ? 'NeoForge'
-              : item.loaders?.includes('forge')
-                ? 'Forge'
-                : item.loaders?.includes('quilt')
-                  ? 'Quilt'
-                  : 'Fabric') as ModLoaderType,
-            descriptionVi: item.description,
-            descriptionEn: item.description,
-            gradient: fallback.gradient,
-            glow: fallback.glow,
-            accent: fallback.accent,
-            iconUrl: item.icon_url ?? null,
-            downloads: item.downloads,
-            contentItem: item,
-          };
-        });
-        setLiveModpacks(mapped);
+        const rels = list
+          .filter((v) => v.version_type === 'release')
+          .map((v) => v.id);
+        setReleaseVersions(rels);
       })
-      .catch(() => {
-        if (alive) setLiveModpacks([]);
-      })
-      .finally(() => {
-        if (alive) setLoadingModpacks(false);
-      });
+      .catch(() => {});
     return () => {
       alive = false;
     };
-  }, [catalogMode, filterQuery]);
+  }, []);
 
   useEffect(() => {
     if (selectedInstance) {
@@ -1294,53 +1272,32 @@ export const InstancesPage: React.FC = () => {
     }
   }, [selectedInstance?.id, selectedInstance?.name, selectedInstance?.ram_mb, selectedInstance?.jvm_preset, selectedInstance?.loader, selectedInstance?.loader_version, selectedInstance?.icon]);
 
-  const handleInstallCatalogEra = async (era: CatalogVersionEntry) => {
+  const handleInstallCatalogEra = async (era: CatalogVersionEntry, chosenVersion?: string) => {
+    const targetVersion = chosenVersion || eraVersionSelection[era.id] || era.mcVersion;
     setInstallingCatalogId(era.id);
     try {
       const created = await createInstance({
-        name: era.title,
-        mc_version: era.mcVersion,
-        loader: era.defaultLoader,
+        name: `Vanilla ${targetVersion}`,
+        mc_version: targetVersion,
+        loader: 'Vanilla',
         ram_mb: era.recommendedRamMb,
-        jvm_preset: era.defaultLoader === 'Vanilla' ? 'Standard' : 'AikarG1GC',
+        jvm_preset: 'Standard',
       });
+      setEraVersionSelection((prev) => ({ ...prev, [era.id]: targetVersion }));
       selectInstance(created.id);
       setSelectedCatalogEra(null);
       setActionMsg({
         type: 'ok',
         text:
           language === 'vi'
-            ? `Đã tạo hồ sơ "${created.name}" (${created.mc_version} ${created.loader})!`
-            : `Created profile "${created.name}" (${created.mc_version} ${created.loader})!`,
+            ? `Đã tạo hồ sơ "${created.name}" (${created.mc_version} Vanilla)!`
+            : `Created profile "${created.name}" (${created.mc_version} Vanilla)!`,
       });
     } catch (err) {
       setActionMsg({ type: 'err', text: err instanceof Error ? err.message : String(err) });
     } finally {
       setInstallingCatalogId(null);
     }
-  };
-
-  const handleInstallCatalogPack = (pack: CuratedModpackEntry) => {
-    const item: ContentItem = pack.contentItem ?? {
-      id: pack.id,
-      slug: pack.slug,
-      title: pack.title,
-      description: language === 'vi' ? pack.descriptionVi : pack.descriptionEn,
-      author: pack.author,
-      downloads: pack.downloads ?? 1_000_000,
-      follows: 0,
-      updated_at: new Date().toISOString(),
-      client_side: 'required' as const,
-      server_side: 'optional' as const,
-      icon_url: pack.iconUrl ?? null,
-      project_type: 'modpack' as const,
-      source: 'Modrinth' as const,
-      latest_version_id: null,
-      categories: ['optimization'],
-      game_versions: [pack.mcVersion],
-      loaders: [pack.loader.toLowerCase()],
-    };
-    setInstallModalItem(item);
   };
 
   return (
@@ -1418,8 +1375,8 @@ export const InstancesPage: React.FC = () => {
             >
               {(
                 [
-                  { id: 'aetherium' as InstanceCatalogMode, label: 'Aetherium', sub: language === 'vi' ? 'Tối ưu FPS & Mod' : 'FPS & Modded', icon: <AetheriumIcon name="launchpad" className="h-4 w-4" /> },
-                  { id: 'modpacks' as InstanceCatalogMode, label: language === 'vi' ? 'Các gói mod' : 'Modpacks', sub: language === 'vi' ? 'Modrinth & Gói sẵn' : 'Modrinth & Curated', icon: <LayoutGrid className="h-4 w-4" style={{ color: 'var(--ui-accent)' }} /> },
+                  { id: 'aetherium' as InstanceCatalogMode, label: 'Aetherium', sub: language === 'vi' ? 'Sắp ra mắt' : 'Coming Soon', icon: <AetheriumIcon name="launchpad" className="h-4 w-4" /> },
+                  { id: 'modpacks' as InstanceCatalogMode, label: language === 'vi' ? 'Các gói mod' : 'Modpacks', sub: language === 'vi' ? 'Các gói mod đã cài' : 'Installed modpacks', icon: <LayoutGrid className="h-4 w-4" style={{ color: 'var(--ui-accent)' }} /> },
                   { id: 'vanilla' as InstanceCatalogMode, label: 'Vanilla', sub: language === 'vi' ? 'Nguyên bản Mojang' : 'Pure Mojang', icon: <AetheriumIcon name="loader-vanilla" className="h-4 w-4" /> },
                 ]
               ).map((opt) => {
@@ -1431,7 +1388,6 @@ export const InstancesPage: React.FC = () => {
                     onClick={() => {
                       setCatalogMode(opt.id);
                       setSelectedCatalogEra(null);
-                      setSelectedCatalogPack(null);
                       setCatalogMenuOpen(false);
                     }}
                     className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left transition-colors hover:bg-[var(--ui-bg-hover)]"
@@ -1464,15 +1420,15 @@ export const InstancesPage: React.FC = () => {
             placeholder={
               catalogMode === 'modpacks'
                 ? language === 'vi'
-                  ? 'Tìm gói mod (Modrinth)...'
-                  : 'Search modpacks (Modrinth)...'
+                  ? 'Tìm gói mod đã cài...'
+                  : 'Search installed modpacks...'
                 : catalogMode === 'vanilla'
                   ? language === 'vi'
-                    ? 'Tìm phiên bản Vanilla...'
-                    : 'Search Vanilla versions...'
+                    ? 'Tìm phiên bản Vanilla (1.21.x, 1.8.x)...'
+                    : 'Search Vanilla versions (1.21.x, 1.8.x)...'
                   : language === 'vi'
-                    ? 'Tìm kiếm phiên bản Aetherium...'
-                    : 'Search Aetherium versions...'
+                    ? 'Aetherium Modpacks (Sắp ra mắt)...'
+                    : 'Aetherium Modpacks (Coming Soon)...'
             }
             shortcutHint=""
           />
@@ -1530,35 +1486,438 @@ export const InstancesPage: React.FC = () => {
         {/* Left: Visual Poster Cover Cards Grid (hidden when Full Instance Settings Menu is open) */}
         <div className={instanceSettingsOpen ? 'hidden' : 'flex-1 min-w-0 min-h-0 h-full overflow-y-auto pr-1'}>
           {(() => {
+            if (catalogMode === 'aetherium') {
+              return (
+                <div
+                  className="h-full min-h-[320px] rounded-2xl px-6 py-14 flex flex-col items-center justify-center text-center gap-4"
+                  style={{
+                    background: 'var(--ui-bg-surface)',
+                    border: '1px solid var(--ui-border-color)',
+                    boxShadow: 'var(--ui-shadow-card)',
+                  }}
+                >
+                  <span
+                    className="rounded-full px-3 py-1 font-mono-tech text-[10px] font-extrabold tracking-[0.2em] uppercase"
+                    style={{
+                      background: 'var(--ui-accent-soft)',
+                      color: 'var(--ui-accent)',
+                      border: '1px solid var(--ui-accent)',
+                    }}
+                  >
+                    {language === 'vi' ? 'COMING SOON' : 'COMING SOON'}
+                  </span>
+
+                  <div
+                    className="flex h-16 w-16 items-center justify-center rounded-2xl"
+                    style={{
+                      background: 'var(--ui-bg-elevated)',
+                      border: '1px solid var(--ui-border-strong)',
+                      color: 'var(--ui-accent)',
+                    }}
+                  >
+                    <AetheriumIcon name="launchpad" className="h-8 w-8" />
+                  </div>
+
+                  <div className="max-w-md flex flex-col gap-1.5">
+                    <h3
+                      className="font-display text-lg font-extrabold"
+                      style={{ color: 'var(--ui-text-primary)' }}
+                    >
+                      {language === 'vi'
+                        ? 'Aetherium Modpacks — Sắp ra mắt'
+                        : 'Aetherium Modpacks — Coming Soon'}
+                    </h3>
+                    <p
+                      className="text-xs leading-relaxed"
+                      style={{ color: 'var(--ui-text-secondary)' }}
+                    >
+                      {language === 'vi'
+                        ? 'Hiện chưa có gói mod nào của Aetherium. Các bộ modpack chính chủ tối ưu FPS đang được phát triển và sẽ sớm có mặt tại đây.'
+                        : 'There are no Aetherium modpacks available yet. Official FPS-tuned modpacks are currently in development and will arrive here soon.'}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                    <TactileButton
+                      variant="primary"
+                      size="sm"
+                      icon={<LayoutGrid className="h-3.5 w-3.5" />}
+                      onClick={() => setCatalogMode('modpacks')}
+                    >
+                      {language === 'vi' ? 'Xem gói mod đã cài' : 'Installed Modpacks'}
+                    </TactileButton>
+                    <TactileButton
+                      variant="secondary"
+                      size="sm"
+                      icon={<AetheriumIcon name="loader-vanilla" className="h-3.5 w-3.5" />}
+                      onClick={() => setCatalogMode('vanilla')}
+                    >
+                      {language === 'vi' ? 'Phiên bản Vanilla' : 'Vanilla Versions'}
+                    </TactileButton>
+                    <TactileButton
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => setActiveTab('content')}
+                    >
+                      {language === 'vi' ? 'Khám phá Modpack' : 'Browse Modpacks'}
+                    </TactileButton>
+                  </div>
+                </div>
+              );
+            }
+
             const q = filterQuery.trim().toLowerCase();
-            const modeInstances = filteredInstances.filter((i) => {
-              if (catalogMode === 'vanilla') return i.loader === 'Vanilla';
-              if (catalogMode === 'modpacks') return i.loader !== 'Vanilla';
-              return true;
+            if (catalogMode === 'modpacks') {
+              const installedModpacks = filteredInstances.filter((i) => i.loader !== 'Vanilla');
+              if (installedModpacks.length === 0) {
+                return (
+                  <div
+                    className="rounded-2xl py-20 px-6 text-center flex flex-col items-center gap-3"
+                    style={{
+                      background: 'var(--ui-bg-surface)',
+                      border: '1px solid var(--ui-border-color)',
+                    }}
+                  >
+                    <AetheriumIcon name="mods" className="h-10 w-10" />
+                    <p className="text-sm font-semibold" style={{ color: 'var(--ui-text-primary)' }}>
+                      {language === 'vi'
+                        ? 'Chưa có gói mod nào được cài đặt.'
+                        : 'No modpacks installed yet.'}
+                    </p>
+                    <p className="text-xs max-w-sm" style={{ color: 'var(--ui-text-secondary)' }}>
+                      {language === 'vi'
+                        ? 'Cài đặt từ kho Modrinth / CurseForge hoặc tạo hồ sơ Fabric, Forge, NeoForge mới.'
+                        : 'Install from Modrinth / CurseForge or create a new Fabric, Forge, or NeoForge profile.'}
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
+                      <TactileButton
+                        variant="primary"
+                        size="sm"
+                        onClick={() => setActiveTab('content')}
+                      >
+                        {language === 'vi' ? 'Khám phá Modpack' : 'Browse Modpacks'}
+                      </TactileButton>
+                      <TactileButton
+                        variant="secondary"
+                        size="sm"
+                        icon={<Plus className="h-3.5 w-3.5" />}
+                        onClick={() => setCreateOpen(true)}
+                      >
+                        {language === 'vi' ? 'Tạo hồ sơ mới' : 'Create Profile'}
+                      </TactileButton>
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div className="grid gap-4 p-1.5 grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                  {installedModpacks.map((inst) => {
+                    const isSelected = !selectedCatalogEra && inst.id === selectedInstance?.id;
+                    const visual = getPosterVisual(inst.mc_version, inst.loader);
+                    const isRunningThis = runningPid !== null && isSelected;
+                    const iconSrc =
+                      inst.icon && !brokenIconIds[inst.id]
+                        ? tauriClient.resolveMediaSrc(inst.icon)
+                        : null;
+                    return (
+                      <div
+                        key={inst.id}
+                        data-context-instance-id={inst.id}
+                        onDoubleClick={() => {
+                          selectInstance(inst.id);
+                          setSelectedCatalogEra(null);
+                          setInstanceSettingsOpen(true);
+                        }}
+                        className="group flex flex-col min-w-0 rounded-2xl overflow-hidden transition-all duration-200"
+                        style={{
+                          background: 'var(--ui-bg-surface)',
+                          border: isSelected
+                            ? '2px solid var(--ui-success)'
+                            : '1px solid var(--ui-border-color)',
+                          boxShadow: isSelected
+                            ? activeKit === 'aether-pearl'
+                              ? '0 4px 16px rgba(22, 163, 74, 0.18)'
+                              : '0 8px 22px rgba(0, 0, 0, 0.42)'
+                            : 'var(--ui-shadow-card)',
+                        }}
+                      >
+                        <InstancePosterCover
+                          iconSrc={iconSrc}
+                          fallbackBannerUrl={findVanillaEraForVersion(inst.mc_version)?.bannerUrl}
+                          name={inst.name}
+                          mcVersion={inst.mc_version}
+                          loader={inst.loader}
+                          ramMb={inst.ram_mb}
+                          visual={visual}
+                          isLight={activeKit === 'aether-pearl'}
+                          onSelect={() => {
+                            selectInstance(inst.id);
+                            setSelectedCatalogEra(null);
+                          }}
+                          onIconError={() =>
+                            setBrokenIconIds((m) => ({ ...m, [inst.id]: true }))
+                          }
+                        />
+
+                        <div className="flex items-center justify-between gap-2.5 px-3 py-2.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              selectInstance(inst.id);
+                              setSelectedCatalogEra(null);
+                            }}
+                            className="min-w-0 flex-1 text-left"
+                          >
+                            <div
+                              className="text-[13px] font-bold leading-tight truncate"
+                              style={{
+                                color: isSelected
+                                  ? 'var(--ui-text-primary)'
+                                  : 'var(--ui-text-secondary)',
+                              }}
+                            >
+                              {inst.name}
+                            </div>
+                            <div
+                              className="text-[11px] leading-tight mt-0.5 truncate"
+                              style={{ color: 'var(--ui-text-muted)' }}
+                            >
+                              {formatPlayTime(inst.play_time_seconds)}
+                            </div>
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={!activeAccount && !isRunningThis}
+                            onClick={() => {
+                              if (isRunningThis) {
+                                stopRunningInstance();
+                                return;
+                              }
+                              selectInstance(inst.id);
+                              launchInstance(inst.id);
+                            }}
+                            aria-label={isRunningThis ? `Stop ${inst.name}` : `Play ${inst.name}`}
+                            title={isRunningThis ? 'Stop' : 'Play'}
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all disabled:opacity-35 hover:scale-105"
+                            style={
+                              isRunningThis
+                                ? {
+                                    background: 'rgba(239,68,68,0.16)',
+                                    color: 'var(--ui-danger)',
+                                    border: '1px solid rgba(239,68,68,0.35)',
+                                  }
+                                : {
+                                    background: 'var(--ui-install-bg)',
+                                    color: 'var(--ui-install-text)',
+                                    border: '1px solid var(--ui-install-border)',
+                                  }
+                            }
+                          >
+                            {isRunningThis ? (
+                              <AetheriumIcon name="stop" tone="cta" className="h-3 w-3" />
+                            ) : (
+                              <AetheriumIcon name="play" tone="cta" className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            }
+
+            // catalogMode === 'vanilla'
+            const vanillaInstances = filteredInstances.filter((i) => i.loader === 'Vanilla');
+            const eraCatalog = VANILLA_ERAS.filter((era) => {
+              if (!q) return true;
+              const vers = getVersionsForEra(era, releaseVersions);
+              return (
+                era.title.toLowerCase().includes(q) ||
+                era.branchLabel.toLowerCase().includes(q) ||
+                era.era.toLowerCase().includes(q) ||
+                vers.some((v) => v.toLowerCase().includes(q))
+              );
             });
-            const installedVersions = new Set(modeInstances.map((i) => i.mc_version));
-            const eraCatalog = (catalogMode === 'vanilla' ? VANILLA_ERAS : catalogMode === 'aetherium' ? AETHERIUM_ERAS : []).filter(
-              (era) =>
-                !installedVersions.has(era.mcVersion) &&
-                (!q || era.title.toLowerCase().includes(q) || era.mcVersion.toLowerCase().includes(q) || era.era.toLowerCase().includes(q)),
+            const extraVanillaInstances = vanillaInstances.filter(
+              (inst) => !findVanillaEraForVersion(inst.mc_version),
             );
-            const rawPacks = liveModpacks.length > 0 ? liveModpacks : CURATED_MODPACKS;
-            const packCatalog =
-              catalogMode === 'modpacks'
-                ? rawPacks.filter(
-                    (p) =>
-                      !q ||
-                      p.title.toLowerCase().includes(q) ||
-                      p.author.toLowerCase().includes(q) ||
-                      p.mcVersion.toLowerCase().includes(q),
-                  )
-                : [];
-            const hasAny = modeInstances.length > 0 || eraCatalog.length > 0 || packCatalog.length > 0;
+            const hasAny = eraCatalog.length > 0 || extraVanillaInstances.length > 0;
 
             return hasAny ? (
               <div className="grid gap-4 p-1.5 grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-                {modeInstances.map((inst) => {
-                  const isSelected = !selectedCatalogEra && !selectedCatalogPack && inst.id === selectedInstance?.id;
+                {eraCatalog.map((era) => {
+                  const branchVersions = getVersionsForEra(era, releaseVersions);
+                  const installedInBranch = vanillaInstances.filter((i) =>
+                    matchesEraBranch(i.mc_version, era.branchPrefix),
+                  );
+                  const activeSubVersion =
+                    eraVersionSelection[era.id] ??
+                    installedInBranch[0]?.mc_version ??
+                    branchVersions[0] ??
+                    era.mcVersion;
+                  const matchedInst =
+                    vanillaInstances.find((i) => i.mc_version === activeSubVersion) ?? null;
+                  const isRunningThis =
+                    matchedInst !== null &&
+                    runningPid !== null &&
+                    selectedInstance?.id === matchedInst.id;
+                  const isSel = selectedCatalogEra
+                    ? selectedCatalogEra.id === era.id
+                    : matchedInst !== null && selectedInstance?.id === matchedInst.id;
+
+                  return (
+                    <div
+                      key={era.id}
+                      onDoubleClick={() => {
+                        if (matchedInst) {
+                          selectInstance(matchedInst.id);
+                          setSelectedCatalogEra(null);
+                          setInstanceSettingsOpen(true);
+                        }
+                      }}
+                      className="group flex flex-col min-w-0 rounded-2xl overflow-hidden transition-all duration-200"
+                      style={{
+                        background: 'var(--ui-bg-surface)',
+                        border: isSel
+                          ? matchedInst
+                            ? '2px solid var(--ui-success)'
+                            : '2px solid var(--ui-accent)'
+                          : '1px solid var(--ui-border-color)',
+                        boxShadow: 'var(--ui-shadow-card)',
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedCatalogEra(era);
+                          if (matchedInst) {
+                            selectInstance(matchedInst.id);
+                          }
+                        }}
+                        className="relative aspect-[3/4] w-full overflow-hidden text-left p-3 flex flex-col justify-between border-b"
+                        style={{ background: era.gradient, borderColor: 'var(--ui-border-color)' }}
+                      >
+                        <img
+                          src={era.bannerUrl}
+                          alt={era.title}
+                          className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          loading="lazy"
+                        />
+                        <div
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-black/25"
+                        />
+
+                        <div className="relative z-10 flex items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold bg-black/55 text-white backdrop-blur-sm border border-white/15">
+                            <AetheriumIcon name="loader-vanilla" className="h-3 w-3" />
+                            <span>Vanilla</span>
+                          </span>
+                          {installedInBranch.length > 0 && (
+                            <span
+                              className="rounded-md px-2 py-0.5 text-[10px] font-bold backdrop-blur-sm"
+                              style={{
+                                background: 'rgba(16, 185, 129, 0.85)',
+                                color: '#FFFFFF',
+                              }}
+                            >
+                              {language === 'vi' ? 'Đã cài' : 'Installed'}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="relative z-10 flex flex-col gap-0.5">
+                          <span className="font-mono-tech text-[11px] font-extrabold text-white drop-shadow">
+                            {era.branchLabel}
+                          </span>
+                          <span className="text-[9px] font-bold tracking-[0.14em] text-white/80 uppercase drop-shadow truncate">
+                            {era.era}
+                          </span>
+                        </div>
+                      </button>
+
+                      <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedCatalogEra(era);
+                            if (matchedInst) {
+                              selectInstance(matchedInst.id);
+                            }
+                          }}
+                          className="min-w-0 flex-1 text-left"
+                        >
+                          <div className="text-[13px] font-bold leading-tight truncate" style={{ color: 'var(--ui-text-primary)' }}>
+                            {era.title}
+                          </div>
+                          <div className="text-[11px] leading-tight mt-0.5 truncate" style={{ color: 'var(--ui-text-muted)' }}>
+                            {matchedInst
+                              ? `${activeSubVersion} • ${formatPlayTime(matchedInst.play_time_seconds)}`
+                              : `${activeSubVersion} • ${language === 'vi' ? 'Chưa cài đặt' : 'Available'}`}
+                          </div>
+                        </button>
+
+                        {matchedInst ? (
+                          <button
+                            type="button"
+                            disabled={!activeAccount && !isRunningThis}
+                            onClick={() => {
+                              if (isRunningThis) {
+                                stopRunningInstance();
+                                return;
+                              }
+                              selectInstance(matchedInst.id);
+                              launchInstance(matchedInst.id);
+                            }}
+                            aria-label={isRunningThis ? `Stop ${matchedInst.name}` : `Play ${matchedInst.name}`}
+                            title={isRunningThis ? 'Stop' : 'Play'}
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all disabled:opacity-35 hover:scale-105"
+                            style={
+                              isRunningThis
+                                ? {
+                                    background: 'rgba(239,68,68,0.16)',
+                                    color: 'var(--ui-danger)',
+                                    border: '1px solid rgba(239,68,68,0.35)',
+                                  }
+                                : {
+                                    background: 'var(--ui-install-bg)',
+                                    color: 'var(--ui-install-text)',
+                                    border: '1px solid var(--ui-install-border)',
+                                  }
+                            }
+                          >
+                            {isRunningThis ? (
+                              <AetheriumIcon name="stop" tone="cta" className="h-3 w-3" />
+                            ) : (
+                              <AetheriumIcon name="play" tone="cta" className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={installingCatalogId === era.id}
+                            onClick={() => handleInstallCatalogEra(era, activeSubVersion)}
+                            title={language === 'vi' ? `Tạo & cài Vanilla ${activeSubVersion}` : `Create & install Vanilla ${activeSubVersion}`}
+                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all hover:scale-105 disabled:opacity-40"
+                            style={{
+                              background: 'var(--ui-accent-soft)',
+                              color: 'var(--ui-accent)',
+                              border: '1px solid var(--ui-accent)',
+                            }}
+                          >
+                            <AetheriumIcon name="download" className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+
+                {extraVanillaInstances.map((inst) => {
+                  const isSelected = !selectedCatalogEra && inst.id === selectedInstance?.id;
                   const visual = getPosterVisual(inst.mc_version, inst.loader);
                   const isRunningThis = runningPid !== null && isSelected;
                   const iconSrc =
@@ -1572,7 +1931,6 @@ export const InstancesPage: React.FC = () => {
                       onDoubleClick={() => {
                         selectInstance(inst.id);
                         setSelectedCatalogEra(null);
-                        setSelectedCatalogPack(null);
                         setInstanceSettingsOpen(true);
                       }}
                       className="group flex flex-col min-w-0 rounded-2xl overflow-hidden transition-all duration-200"
@@ -1581,11 +1939,7 @@ export const InstancesPage: React.FC = () => {
                         border: isSelected
                           ? '2px solid var(--ui-success)'
                           : '1px solid var(--ui-border-color)',
-                        boxShadow: isSelected
-                          ? activeKit === 'aether-pearl'
-                            ? '0 4px 16px rgba(22, 163, 74, 0.18)'
-                            : '0 8px 22px rgba(0, 0, 0, 0.42)'
-                          : 'var(--ui-shadow-card)',
+                        boxShadow: 'var(--ui-shadow-card)',
                       }}
                     >
                       <InstancePosterCover
@@ -1599,41 +1953,27 @@ export const InstancesPage: React.FC = () => {
                         onSelect={() => {
                           selectInstance(inst.id);
                           setSelectedCatalogEra(null);
-                          setSelectedCatalogPack(null);
                         }}
                         onIconError={() =>
                           setBrokenIconIds((m) => ({ ...m, [inst.id]: true }))
                         }
                       />
-
                       <div className="flex items-center justify-between gap-2.5 px-3 py-2.5">
                         <button
                           type="button"
                           onClick={() => {
                             selectInstance(inst.id);
                             setSelectedCatalogEra(null);
-                            setSelectedCatalogPack(null);
                           }}
                           className="min-w-0 flex-1 text-left"
                         >
-                          <div
-                            className="text-[13px] font-bold leading-tight truncate"
-                            style={{
-                              color: isSelected
-                                ? 'var(--ui-text-primary)'
-                                : 'var(--ui-text-secondary)',
-                            }}
-                          >
+                          <div className="text-[13px] font-bold leading-tight truncate" style={{ color: 'var(--ui-text-primary)' }}>
                             {inst.name}
                           </div>
-                          <div
-                            className="text-[11px] leading-tight mt-0.5 truncate"
-                            style={{ color: 'var(--ui-text-muted)' }}
-                          >
+                          <div className="text-[11px] leading-tight mt-0.5 truncate" style={{ color: 'var(--ui-text-muted)' }}>
                             {formatPlayTime(inst.play_time_seconds)}
                           </div>
                         </button>
-
                         <button
                           type="button"
                           disabled={!activeAccount && !isRunningThis}
@@ -1645,8 +1985,6 @@ export const InstancesPage: React.FC = () => {
                             selectInstance(inst.id);
                             launchInstance(inst.id);
                           }}
-                          aria-label={isRunningThis ? `Stop ${inst.name}` : `Play ${inst.name}`}
-                          title={isRunningThis ? 'Stop' : 'Play'}
                           className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all disabled:opacity-35 hover:scale-105"
                           style={
                             isRunningThis
@@ -1672,169 +2010,6 @@ export const InstancesPage: React.FC = () => {
                     </div>
                   );
                 })}
-
-                {eraCatalog.map((era) => {
-                  const isSel = selectedCatalogEra?.id === era.id;
-                  return (
-                    <div
-                      key={era.id}
-                      className="group flex flex-col min-w-0 rounded-2xl overflow-hidden transition-all duration-200"
-                      style={{
-                        background: 'var(--ui-bg-surface)',
-                        border: isSel ? '2px solid var(--ui-accent)' : '1px solid var(--ui-border-color)',
-                        boxShadow: 'var(--ui-shadow-card)',
-                      }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedCatalogEra(era);
-                          setSelectedCatalogPack(null);
-                        }}
-                        className="relative aspect-[3/4] w-full overflow-hidden text-left p-3 flex flex-col justify-between border-b"
-                        style={{ background: era.gradient, borderColor: 'var(--ui-border-color)' }}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold bg-black/50 text-white backdrop-blur-sm">
-                            <AetheriumIcon name={getLoaderIconName(era.defaultLoader)} className="h-3 w-3" />
-                            <span>{era.defaultLoader}</span>
-                          </span>
-                        </div>
-                        <div className="my-auto text-center">
-                          <div className="text-[10px] font-bold tracking-[0.18em] text-white/70 uppercase">
-                            {era.era}
-                          </div>
-                          <div className="font-display text-2xl font-black text-white mt-1 drop-shadow">
-                            {era.mcVersion}
-                          </div>
-                        </div>
-                        <span className="font-mono-tech text-[10px] font-semibold text-white/80">
-                          {era.mcVersion} • {(era.recommendedRamMb / 1024).toFixed(0)} GB
-                        </span>
-                      </button>
-
-                      <div className="flex items-center justify-between gap-2 px-3 py-2.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedCatalogEra(era);
-                            setSelectedCatalogPack(null);
-                          }}
-                          className="min-w-0 flex-1 text-left"
-                        >
-                          <div className="text-[13px] font-bold leading-tight truncate" style={{ color: 'var(--ui-text-primary)' }}>
-                            {era.title}
-                          </div>
-                          <div className="text-[11px] leading-tight mt-0.5 truncate" style={{ color: 'var(--ui-text-muted)' }}>
-                            {language === 'vi' ? 'Chưa cài đặt' : 'Available'}
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={installingCatalogId === era.id}
-                          onClick={() => handleInstallCatalogEra(era)}
-                          title={language === 'vi' ? 'Tạo & cài phiên bản này' : 'Create & install'}
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all hover:scale-105 disabled:opacity-40"
-                          style={{
-                            background: 'var(--ui-accent-soft)',
-                            color: 'var(--ui-accent)',
-                            border: '1px solid var(--ui-accent)',
-                          }}
-                        >
-                          <AetheriumIcon name="download" className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-
-                {packCatalog.map((pack) => {
-                  const isSel = selectedCatalogPack?.id === pack.id;
-                  return (
-                    <div
-                      key={pack.id}
-                      className="group flex flex-col min-w-0 rounded-2xl overflow-hidden transition-all duration-200"
-                      style={{
-                        background: 'var(--ui-bg-surface)',
-                        border: isSel ? '2px solid var(--ui-accent)' : '1px solid var(--ui-border-color)',
-                        boxShadow: 'var(--ui-shadow-card)',
-                      }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedCatalogPack(pack);
-                          setSelectedCatalogEra(null);
-                        }}
-                        className="relative aspect-[3/4] w-full overflow-hidden text-left p-3 flex flex-col justify-between border-b"
-                        style={{ background: pack.gradient, borderColor: 'var(--ui-border-color)' }}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold bg-black/50 text-white backdrop-blur-sm">
-                            <AetheriumIcon name={getLoaderIconName(pack.loader)} className="h-3 w-3" />
-                            <span>{pack.loader}</span>
-                          </span>
-                          {pack.downloads ? (
-                            <span className="rounded-md px-1.5 py-0.5 text-[10px] font-mono-tech font-bold bg-black/45 text-white/90">
-                              {formatDownloads(pack.downloads)}
-                            </span>
-                          ) : null}
-                        </div>
-                        <div className="my-auto flex items-center justify-center">
-                          {pack.iconUrl ? (
-                            <img
-                              src={pack.iconUrl}
-                              alt={pack.title}
-                              className="h-20 w-20 rounded-2xl object-cover shadow-2xl ring-1 ring-white/20"
-                            />
-                          ) : (
-                            <div
-                              className="h-16 w-16 rounded-2xl flex items-center justify-center shadow-2xl ring-1 ring-white/25"
-                              style={{ background: 'rgba(0,0,0,0.35)' }}
-                            >
-                              <AetheriumIcon name="mods" className="h-8 w-8 text-white" />
-                            </div>
-                          )}
-                        </div>
-                        <span className="font-mono-tech text-[10px] font-semibold text-white/85 truncate">
-                          MC {pack.mcVersion} • {pack.author}
-                        </span>
-                      </button>
-
-                      <div className="flex items-center justify-between gap-2 px-3 py-2.5">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelectedCatalogPack(pack);
-                            setSelectedCatalogEra(null);
-                          }}
-                          className="min-w-0 flex-1 text-left"
-                        >
-                          <div className="text-[13px] font-bold leading-tight truncate" style={{ color: 'var(--ui-text-primary)' }}>
-                            {pack.title}
-                          </div>
-                          <div className="text-[11px] leading-tight mt-0.5 truncate" style={{ color: 'var(--ui-text-muted)' }}>
-                            {pack.author}
-                          </div>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={installingCatalogId === pack.id}
-                          onClick={() => handleInstallCatalogPack(pack)}
-                          title={language === 'vi' ? 'Cài đặt gói mod' : 'Install modpack'}
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all hover:scale-105 disabled:opacity-40"
-                          style={{
-                            background: 'var(--ui-accent-soft)',
-                            color: 'var(--ui-accent)',
-                            border: '1px solid var(--ui-accent)',
-                          }}
-                        >
-                          <AetheriumIcon name="download" className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
               </div>
             ) : (
               <div
@@ -1846,13 +2021,9 @@ export const InstancesPage: React.FC = () => {
               >
                 <AetheriumIcon name="instances" className="h-10 w-10" />
                 <p className="text-sm font-medium" style={{ color: 'var(--ui-text-secondary)' }}>
-                  {loadingModpacks
-                    ? language === 'vi'
-                      ? 'Đang tải danh sách gói mod...'
-                      : 'Loading modpacks...'
-                    : language === 'vi'
-                      ? 'Không tìm thấy hồ sơ khớp bộ lọc.'
-                      : 'No profiles match your filter.'}
+                  {language === 'vi'
+                    ? 'Không tìm thấy phiên bản Vanilla khớp bộ lọc.'
+                    : 'No Vanilla versions match your filter.'}
                 </p>
                 <TactileButton
                   variant="primary"
@@ -1884,11 +2055,19 @@ export const InstancesPage: React.FC = () => {
                 }
           }
         >
-          {selectedInstance ? (() => {
-            const selVisual = getPosterVisual(selectedInstance.mc_version, selectedInstance.loader);
-            const isRunningSelected = runningPid !== null;
+          {(selectedInstance || selectedCatalogEra) ? (() => {
+            const selVisual = selectedInstance
+              ? getPosterVisual(selectedInstance.mc_version, selectedInstance.loader)
+              : {
+                  era: selectedCatalogEra!.era,
+                  gradient: selectedCatalogEra!.gradient,
+                  glow: selectedCatalogEra!.glow,
+                  loaderColor: '#4ADE80',
+                  loaderBg: 'rgba(16, 185, 129, 0.2)',
+                };
+            const isRunningSelected = runningPid !== null && selectedInstance !== null;
             const selIconSrc =
-              selectedInstance.icon && !brokenIconIds[selectedInstance.id]
+              selectedInstance && selectedInstance.icon && !brokenIconIds[selectedInstance.id]
                 ? tauriClient.resolveMediaSrc(selectedInstance.icon)
                 : null;
             return (
@@ -3742,43 +3921,57 @@ export const InstancesPage: React.FC = () => {
                 {/* Cover Card */}
                 {(() => {
                   const previewEra = !instanceSettingsOpen ? selectedCatalogEra : null;
-                  const previewPack = !instanceSettingsOpen ? selectedCatalogPack : null;
-                  const coverBg = previewEra
-                    ? previewEra.gradient
-                    : previewPack
-                      ? previewPack.gradient
-                      : selVisual.gradient;
-                  const coverImg = previewPack
-                    ? previewPack.iconUrl ?? null
-                    : previewEra
-                      ? null
-                      : selIconSrc;
-                  const displayTitle = previewEra
-                    ? previewEra.title
-                    : previewPack
-                      ? previewPack.title
-                      : selectedInstance.name;
-                  const displayLoader = previewEra
-                    ? previewEra.defaultLoader
-                    : previewPack
-                      ? previewPack.loader
-                      : selectedInstance.loader;
-                  const displayVersion = previewEra
-                    ? previewEra.mcVersion
-                    : previewPack
-                      ? previewPack.mcVersion
-                      : selectedInstance.mc_version;
-                  const displayDesc = previewEra
+                  const activeEra =
+                    previewEra ??
+                    (selectedInstance?.loader === 'Vanilla'
+                      ? findVanillaEraForVersion(selectedInstance.mc_version)
+                      : null);
+                  const branchVersions = activeEra
+                    ? getVersionsForEra(activeEra, releaseVersions)
+                    : [];
+                  const chosenSubVersion = activeEra
+                    ? previewEra
+                      ? eraVersionSelection[activeEra.id] ??
+                        instances.find(
+                          (i) =>
+                            i.loader === 'Vanilla' &&
+                            matchesEraBranch(i.mc_version, activeEra.branchPrefix),
+                        )?.mc_version ??
+                        branchVersions[0] ??
+                        activeEra.mcVersion
+                      : selectedInstance?.mc_version ?? branchVersions[0] ?? activeEra.mcVersion
+                    : selectedInstance?.mc_version ?? '';
+                  const matchedVanillaInst = activeEra
+                    ? instances.find(
+                        (i) => i.loader === 'Vanilla' && i.mc_version === chosenSubVersion,
+                      ) ?? null
+                    : null;
+                  const targetInst = activeEra ? matchedVanillaInst : selectedInstance;
+                  const showInstallAction = Boolean(activeEra && !matchedVanillaInst);
+                  const coverBg = activeEra ? activeEra.gradient : selVisual.gradient;
+                  const coverImg = activeEra ? activeEra.bannerUrl : selIconSrc;
+                  const displayTitle = activeEra
+                    ? matchedVanillaInst
+                      ? matchedVanillaInst.name
+                      : activeEra.title
+                    : selectedInstance?.name ?? '';
+                  const displayLoader: ModLoaderType = activeEra
+                    ? 'Vanilla'
+                    : selectedInstance?.loader ?? 'Vanilla';
+                  const displayVersion = chosenSubVersion;
+                  const displayDesc = activeEra
                     ? language === 'vi'
-                      ? previewEra.descriptionVi
-                      : previewEra.descriptionEn
-                    : previewPack
+                      ? activeEra.descriptionVi
+                      : activeEra.descriptionEn
+                    : selectedInstance
                       ? language === 'vi'
-                        ? previewPack.descriptionVi
-                        : previewPack.descriptionEn
-                      : language === 'vi'
                         ? `Hồ sơ Minecraft ${selectedInstance.mc_version} (${selectedInstance.loader}) với ${mods.length} mod, ${(selectedInstance.ram_mb / 1024).toFixed(1)} GB RAM.`
-                        : `Minecraft ${selectedInstance.mc_version} (${selectedInstance.loader}) profile with ${mods.length} mods and ${(selectedInstance.ram_mb / 1024).toFixed(1)} GB RAM.`;
+                        : `Minecraft ${selectedInstance.mc_version} (${selectedInstance.loader}) profile with ${mods.length} mods and ${(selectedInstance.ram_mb / 1024).toFixed(1)} GB RAM.`
+                      : '';
+                  const isRunningTarget =
+                    targetInst !== null &&
+                    runningPid !== null &&
+                    selectedInstance?.id === targetInst.id;
 
                   return (
                     <>
@@ -3799,7 +3992,7 @@ export const InstancesPage: React.FC = () => {
                             className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent"
                           />
                           <span className="relative z-10 text-[11px] font-bold text-white/95 drop-shadow truncate">
-                            {previewEra ? previewEra.era : previewPack ? previewPack.author : selVisual.era}
+                            {activeEra ? activeEra.era : selVisual.era}
                           </span>
                         </div>
 
@@ -3811,13 +4004,17 @@ export const InstancesPage: React.FC = () => {
                             </h3>
                           </div>
 
-                          {!previewEra && !previewPack && (
+                          {targetInst && (
                             <div className="flex flex-wrap items-center gap-2 text-[11px]" style={{ color: 'var(--ui-text-muted)' }}>
-                              <span>{formatPlayTime(selectedInstance.play_time_seconds)}</span>
+                              <span>{formatPlayTime(targetInst.play_time_seconds)}</span>
+                              {!activeEra && (
+                                <>
+                                  <span>•</span>
+                                  <span>{mods.length} mods</span>
+                                </>
+                              )}
                               <span>•</span>
-                              <span>{mods.length} mods</span>
-                              <span>•</span>
-                              <span>{(selectedInstance.ram_mb / 1024).toFixed(1)} GB RAM</span>
+                              <span>{(targetInst.ram_mb / 1024).toFixed(1)} GB RAM</span>
                             </div>
                           )}
 
@@ -3831,16 +4028,69 @@ export const InstancesPage: React.FC = () => {
                             <span style={{ color: 'var(--ui-text-muted)' }}>
                               {language === 'vi' ? 'Phiên bản' : 'Version'}
                             </span>
-                            <span
-                              className="rounded-lg px-2.5 py-1 font-mono-tech text-[11px] font-bold"
-                              style={{
-                                background: 'var(--ui-bg-elevated)',
-                                border: '1px solid var(--ui-border-color)',
-                                color: 'var(--ui-text-primary)',
-                              }}
-                            >
-                              {displayVersion}
-                            </span>
+                            {activeEra && branchVersions.length > 0 ? (
+                              <div className="relative inline-flex items-center">
+                                <select
+                                  aria-label={language === 'vi' ? 'Chọn phiên bản Vanilla' : 'Select Vanilla version'}
+                                  value={displayVersion}
+                                  onChange={(e) => {
+                                    const nextVer = e.target.value;
+                                    setEraVersionSelection((prev) => ({
+                                      ...prev,
+                                      [activeEra.id]: nextVer,
+                                    }));
+                                    const instForVer = instances.find(
+                                      (i) => i.loader === 'Vanilla' && i.mc_version === nextVer,
+                                    );
+                                    if (instForVer) {
+                                      selectInstance(instForVer.id);
+                                      setSelectedCatalogEra(null);
+                                    } else {
+                                      setSelectedCatalogEra(activeEra);
+                                    }
+                                  }}
+                                  className="appearance-none cursor-pointer rounded-lg pl-2.5 pr-7 py-1 font-mono-tech text-[11px] font-bold transition-colors focus:outline-none focus:ring-1 focus:ring-[var(--ui-accent)]"
+                                  style={{
+                                    background: 'var(--ui-bg-elevated)',
+                                    border: '1px solid var(--ui-border-strong)',
+                                    color: 'var(--ui-text-primary)',
+                                  }}
+                                >
+                                  {branchVersions.map((ver) => {
+                                    const installed = instances.some(
+                                      (i) => i.loader === 'Vanilla' && i.mc_version === ver,
+                                    );
+                                    return (
+                                      <option
+                                        key={ver}
+                                        value={ver}
+                                        style={{
+                                          background: 'var(--ui-bg-surface)',
+                                          color: 'var(--ui-text-primary)',
+                                        }}
+                                      >
+                                        {installed ? `${ver} ✓` : ver}
+                                      </option>
+                                    );
+                                  })}
+                                </select>
+                                <ChevronDown
+                                  className="pointer-events-none absolute right-2 h-3 w-3 opacity-70"
+                                  style={{ color: 'var(--ui-text-secondary)' }}
+                                />
+                              </div>
+                            ) : (
+                              <span
+                                className="rounded-lg px-2.5 py-1 font-mono-tech text-[11px] font-bold"
+                                style={{
+                                  background: 'var(--ui-bg-elevated)',
+                                  border: '1px solid var(--ui-border-color)',
+                                  color: 'var(--ui-text-primary)',
+                                }}
+                              >
+                                {displayVersion}
+                              </span>
+                            )}
                           </div>
                           <div className="flex items-center justify-between gap-2">
                             <span style={{ color: 'var(--ui-text-muted)' }}>Loader</span>
@@ -3867,7 +4117,7 @@ export const InstancesPage: React.FC = () => {
                           background: 'var(--ui-bg-elevated)',
                         }}
                       >
-                        {!previewEra && !previewPack && (
+                        {targetInst && !showInstallAction && (
                           <div
                             className="flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-[11px]"
                             style={{
@@ -3884,7 +4134,7 @@ export const InstancesPage: React.FC = () => {
                             </span>
                             <button
                               type="button"
-                              onClick={() => tauriClient.openInstanceFolder(selectedInstance.id).catch(() => {})}
+                              onClick={() => tauriClient.openInstanceFolder(targetInst.id).catch(() => {})}
                               title={language === 'vi' ? 'Mở thư mục' : 'Open folder'}
                               className="p-0.5 hover:opacity-80"
                               style={{ color: 'var(--ui-text-secondary)' }}
@@ -3910,10 +4160,12 @@ export const InstancesPage: React.FC = () => {
                             >
                               <ArrowLeft className="h-4 w-4" />
                             </button>
-                          ) : !previewEra && !previewPack ? (
+                          ) : targetInst && !showInstallAction ? (
                             <button
                               type="button"
                               onClick={() => {
+                                selectInstance(targetInst.id);
+                                setSelectedCatalogEra(null);
                                 setInspectorTab('mods');
                                 setInstanceSettingsOpen(true);
                               }}
@@ -3930,43 +4182,25 @@ export const InstancesPage: React.FC = () => {
                             </button>
                           ) : null}
 
-                          {previewEra ? (
+                          {showInstallAction && activeEra ? (
                             <button
                               type="button"
-                              disabled={installingCatalogId === previewEra.id}
-                              onClick={() => handleInstallCatalogEra(previewEra)}
+                              disabled={installingCatalogId === activeEra.id}
+                              onClick={() => handleInstallCatalogEra(activeEra, chosenSubVersion)}
                               className="ui-btn ui-btn-play h-10 flex-1 rounded-xl text-sm font-bold"
                             >
                               <AetheriumIcon name="download" className="h-4 w-4" />
                               <span>
-                                {installingCatalogId === previewEra.id
+                                {installingCatalogId === activeEra.id
                                   ? language === 'vi'
                                     ? 'Đang tạo...'
                                     : 'Creating...'
                                   : language === 'vi'
-                                    ? 'Cài đặt & chơi'
-                                    : 'Install & Play'}
+                                    ? `Cài Vanilla ${chosenSubVersion}`
+                                    : `Install Vanilla ${chosenSubVersion}`}
                               </span>
                             </button>
-                          ) : previewPack ? (
-                            <button
-                              type="button"
-                              disabled={installingCatalogId === previewPack.id}
-                              onClick={() => handleInstallCatalogPack(previewPack)}
-                              className="ui-btn ui-btn-play h-10 flex-1 rounded-xl text-sm font-bold"
-                            >
-                              <AetheriumIcon name="download" className="h-4 w-4" />
-                              <span>
-                                {installingCatalogId === previewPack.id
-                                  ? language === 'vi'
-                                    ? 'Đang cài...'
-                                    : 'Installing...'
-                                  : language === 'vi'
-                                    ? 'Cài đặt & chơi'
-                                    : 'Install & Play'}
-                              </span>
-                            </button>
-                          ) : isRunningSelected ? (
+                          ) : isRunningTarget ? (
                             <button
                               type="button"
                               onClick={() => stopRunningInstance()}
@@ -3975,11 +4209,14 @@ export const InstancesPage: React.FC = () => {
                               <AetheriumIcon name="stop" tone="cta" className="h-3.5 w-3.5" />
                               <span>{language === 'vi' ? 'Dừng game' : 'Stop Game'}</span>
                             </button>
-                          ) : (
+                          ) : targetInst ? (
                             <button
                               type="button"
                               disabled={!activeAccount || isLaunching}
-                              onClick={() => launchInstance(selectedInstance.id)}
+                              onClick={() => {
+                                selectInstance(targetInst.id);
+                                launchInstance(targetInst.id);
+                              }}
                               className="ui-btn ui-btn-play h-10 flex-1 rounded-xl text-sm font-bold"
                             >
                               <AetheriumIcon name="play" tone="cta" className="h-4 w-4" />
@@ -3993,7 +4230,7 @@ export const InstancesPage: React.FC = () => {
                                     : 'Launch'}
                               </span>
                             </button>
-                          )}
+                          ) : null}
                         </div>
                       </div>
                     </>
@@ -4009,24 +4246,6 @@ export const InstancesPage: React.FC = () => {
           )}
         </aside>
       </div>
-
-      {/* Smart Modpack Install Modal */}
-      <ModpackInstallModal
-        item={installModalItem}
-        onClose={() => setInstallModalItem(null)}
-        onInstalled={(created) => {
-          selectInstance(created.id);
-          setSelectedCatalogPack(null);
-          setActionMsg({
-            type: 'ok',
-            text:
-              language === 'vi'
-                ? `Đã cài đặt modpack "${created.name}"!`
-                : `Installed modpack "${created.name}"!`,
-          });
-        }}
-        onViewContents={() => setActiveTab('content')}
-      />
 
       {/* Edit Instance Modal */}
       {editOpen && selectedInstance && (

@@ -62,6 +62,7 @@ public final class AetheriumDiscoverScreen extends Screen {
     private static final Map<String, CachedServerStatus> SESSION_STATUS_CACHE = new ConcurrentHashMap<>();
 
     private final Screen rootParent;
+    private net.minecraft.client.gui.Font font;
     private final ServerStatusPinger pinger = new ServerStatusPinger();
     private final Map<String, ServerData> liveData = new ConcurrentHashMap<>();
     private final Map<String, FaviconTexture> favicons = new ConcurrentHashMap<>();
@@ -294,6 +295,8 @@ public final class AetheriumDiscoverScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        net.minecraft.client.gui.Font uf = com.aetherium.companion.platform.render.AetheriumFontManager.uiFont(minecraft);
+        this.font = uf != null ? uf : super.font;
         AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
         if (client == null) return;
         AetherTheme theme = client.activeTheme();
@@ -376,15 +379,16 @@ public final class AetheriumDiscoverScreen extends Screen {
         AetherUiRenderer.drawLogo(g, padX, 11, 20);
         g.text(font, "Discover", padX + 26, AetherUiRenderer.centerTextY(10, 22), theme.textPrimary, false);
 
-        // Search input synced to theme
+        // Search input synced to theme with crisp SDF magnifying glass
         int sx = padX + 86;
         int sw = Math.max(120, Math.min(340, this.width - sx - 236));
-        AetherUiRenderer.drawRoundedBox(g, sx, 10, sw, 22, 7, theme.elevated, searchFocused ? theme.accent : theme.border);
-        String ph = vi ? ("Tìm " + ServerDiscoverCatalog.ALL_SERVERS.size() + "+ server hoặc nhập IP...") : ("Search " + ServerDiscoverCatalog.ALL_SERVERS.size() + "+ servers or IP...");
+        AetherUiRenderer.drawSharpBox(g, sx, 10, sw, 22, theme.elevated, searchFocused ? theme.accent : theme.border);
+        AetheriumIconAtlas.drawIcon(g, "ui_search", sx + 6, 15, 11, searchFocused ? theme.accent : theme.textMuted);
+        String ph = com.aetherium.companion.core.i18n.AetherI18n.tr("discover.search", ServerDiscoverCatalog.ALL_SERVERS.size());
         String disp = searchQuery.isEmpty() ? ph : searchQuery;
         String cur = searchFocused && (System.currentTimeMillis() / 500 % 2 == 0) ? "_" : "";
-        if (font.width(disp) > sw - 16) disp = font.plainSubstrByWidth(disp, sw - 20);
-        g.text(font, disp + cur, sx + 9, AetherUiRenderer.centerTextY(10, 22), searchQuery.isEmpty() ? theme.textMuted : theme.textPrimary, false);
+        if (font.width(disp) > sw - 26) disp = font.plainSubstrByWidth(disp, sw - 30);
+        g.text(font, disp + cur, sx + 21, AetherUiRenderer.centerTextY(font, 10, 22), searchQuery.isEmpty() ? theme.textMuted : theme.textPrimary, false);
 
         // [ Your Servers | Discover ] tab switcher
         int tabW = 186;
@@ -472,20 +476,29 @@ public final class AetheriumDiscoverScreen extends Screen {
         }
         g.text(font, countTxt, x + 46, fy + 13, 0xFF94A3B8, false);
 
-        // Sleek 20x20 rounded glass SDF Eye & Play buttons (zero pixel staircase!)
+        // Crisp sharp square 20x20 SDF More (⋯) & fixed Play (▶) buttons with hover tooltips
         int playX = x + w - 26;
         int eyeX = playX - 24;
         int btnY = fy + 2;
         boolean eHov = modalServer == null && contextServer == null && AetherUiRenderer.hit(mx, my, eyeX, btnY, 20, 20);
         boolean pHov = modalServer == null && contextServer == null && AetherUiRenderer.hit(mx, my, playX, btnY, 20, 20);
-        AetherUiRenderer.drawRoundedBox(g, eyeX, btnY, 20, 20, 6,
-                eHov ? 0x33FFFFFF : 0x18FFFFFF, eHov ? theme.borderStrong : 0x26FFFFFF);
-        AetheriumIconAtlas.drawIcon(g, "ui_eye", eyeX + 4, btnY + 4, 12, eHov ? 0xFFFFFFFF : 0xFFCBD5E1);
+        AetherUiRenderer.drawSharpBox(g, eyeX, btnY, 20, 20,
+                eHov ? 0x36FFFFFF : 0x18FFFFFF, eHov ? theme.accent : 0x26FFFFFF);
+        AetheriumIconAtlas.drawIcon(g, "ui_more", eyeX + 4, btnY + 4, 12, eHov ? 0xFFFFFFFF : 0xFFCBD5E1);
 
-        AetherUiRenderer.drawRoundedBox(g, playX, btnY, 20, 20, 6,
-                pHov ? AetherTheme.withAlpha(theme.success, 0x36) : 0x18FFFFFF,
+        AetherUiRenderer.drawSharpBox(g, playX, btnY, 20, 20,
+                pHov ? AetherTheme.withAlpha(theme.success, 0x3A) : 0x18FFFFFF,
                 pHov ? theme.success : 0x26FFFFFF);
         AetheriumIconAtlas.drawIcon(g, "ui_play", playX + 5, btnY + 5, 10, pHov ? theme.success : 0xFFE2E8F0);
+
+        if (eHov || pHov) {
+            String tip = com.aetherium.companion.core.i18n.AetherI18n.tr(eHov ? "discover.tip.options" : "discover.tip.join");
+            int tw = font.width(tip) + 12;
+            int tx = Math.max(4, Math.min(this.width - tw - 4, (eHov ? eyeX : playX) + 10 - tw / 2));
+            int ty = btnY - 19;
+            AetherUiRenderer.drawSharpBox(g, tx, ty, tw, 16, AetherTheme.withAlpha(theme.surface, 0xF5), eHov ? theme.accent : theme.success);
+            g.text(font, tip, tx + 6, AetherUiRenderer.centerTextY(font, ty, 16), 0xFFF8FAFC, false);
+        }
     }
 
     private void drawPingBars(GuiGraphicsExtractor g, int x, int y, int pingMs) {
@@ -493,7 +506,7 @@ public final class AetheriumDiscoverScreen extends Screen {
         int col = pingMs < 0 ? 0xFF475569 : (pingMs < 80 ? 0xFF22C55E : (pingMs < 150 ? 0xFFFACC15 : 0xFFEF4444));
         for (int i = 0; i < 4; i++) {
             int bh = 2 + i * 2;
-            AetherUiRenderer.drawRoundedBox(g, x + i * 3, y + 7 - bh, 2, bh, 1, i < bars ? col : 0x44FFFFFF, 0);
+            g.fill(x + i * 3, y + 7 - bh, x + i * 3 + 2, y + 7, i < bars ? col : 0x44FFFFFF);
         }
     }
 
@@ -587,23 +600,28 @@ public final class AetheriumDiscoverScreen extends Screen {
         AetherUiRenderer.drawCenteredIconLabel(g, font, "ui_play", 9, 4, jLbl, jx, btnY, joinW, 24, 0xFFFFFFFF, 0xFFFFFFFF);
     }
 
-    // Screenshot 4: Right-click context popup
+    // Right-click context popup with crisp 4x SDF vector icons (zero Unicode/pixel glyphs!)
     private void drawContextMenu(GuiGraphicsExtractor g, AetherTheme theme, boolean vi, int mx, int my) {
-        int cw = 158, ch = 72;
+        int cw = 166, ch = 72;
         int cx = Math.min(this.width - cw - 8, contextX);
         int cy = Math.min(this.height - ch - 8, contextY);
         AetherUiRenderer.drawCard(g, theme, cx, cy, cw, ch, true);
         boolean isSaved = savedIps.contains(contextServer.ip().toLowerCase(Locale.ROOT));
+        String[] icons = {"ui_play", isSaved ? "ui_check" : "ui_plus", "ui_info"};
         String[] opts = {
-                vi ? "▶ Vào Server" : "▶ Join Server",
-                isSaved ? (vi ? "✓ Đã lưu" : "✓ Saved") : (vi ? "+ Lưu vào danh sách" : "+ Save To Your Servers"),
-                vi ? "i Thông tin Server" : "i Server Information"
+                com.aetherium.companion.core.i18n.AetherI18n.tr("discover.join"),
+                com.aetherium.companion.core.i18n.AetherI18n.tr(isSaved ? "discover.saved" : "discover.save_list"),
+                com.aetherium.companion.core.i18n.AetherI18n.tr("discover.info")
         };
         for (int i = 0; i < 3; i++) {
             int ry = cy + 6 + i * 20;
             boolean hov = AetherUiRenderer.hit(mx, my, cx + 4, ry, cw - 8, 19);
-            if (hov) AetherUiRenderer.drawRoundedBox(g, cx + 4, ry, cw - 8, 19, 5, 0x22FFFFFF, 0);
-            g.text(font, opts[i], cx + 10, ry + 5, i == 0 && hov ? theme.success : 0xFFF3F5F8, false);
+            if (hov) AetherUiRenderer.drawSharpBox(g, cx + 4, ry, cw - 8, 19, theme.hover, theme.border);
+            int iconCol = i == 0 ? (hov ? theme.success : 0xFF86EFAC)
+                    : (i == 1 && isSaved ? theme.success : (hov ? theme.accent : theme.textSecondary));
+            AetheriumIconAtlas.drawIcon(g, icons[i], cx + 10, ry + 5, 9, iconCol);
+            g.text(font, opts[i], cx + 24, AetherUiRenderer.centerTextY(font, ry, 19),
+                    i == 0 && hov ? theme.success : theme.textPrimary, false);
         }
     }
 

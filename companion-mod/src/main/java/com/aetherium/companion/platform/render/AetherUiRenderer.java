@@ -6,101 +6,75 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
 
 /**
- * Vector-sharp batched 9-slice & 1:1 UI renderer backed by the 4x Hi-DPI linear SDF atlas.
- * Fixed source-UV corners prevent arc distortion on small pills, toggles, sliders, and swatches.
+ * Razor-sharp 0px square UI & HUD renderer with crisp non-overlapping 1px borders.
+ * All panels, buttons, pills, toggles, sliders, and swatches use clean sharp geometry.
  */
 public final class AetherUiRenderer {
     private AetherUiRenderer() {}
 
+    /**
+     * Core sharp-cornered rectangle with exact non-overlapping 1px edges.
+     */
+    public static void drawSharpBox(GuiGraphicsExtractor g, int x, int y, int w, int h, int fillArgb, int borderArgb) {
+        if (w <= 0 || h <= 0) return;
+        if ((fillArgb >>> 24) > 0) {
+            g.fill(x, y, x + w, y + h, fillArgb);
+        }
+        if ((borderArgb >>> 24) > 0) {
+            g.fill(x, y, x + w, y + 1, borderArgb);
+            if (h > 1) {
+                g.fill(x, y + h - 1, x + w, y + h, borderArgb);
+            }
+            if (h > 2) {
+                g.fill(x, y + 1, x + 1, y + h - 1, borderArgb);
+                if (w > 1) {
+                    g.fill(x + w - 1, y + 1, x + w, y + h - 1, borderArgb);
+                }
+            }
+        }
+    }
+
     public static void drawCard(GuiGraphicsExtractor g, AetherTheme theme, int x, int y, int w, int h, boolean elevated) {
-        AetheriumSdfAtlas.ensureInitialized();
         if (theme.hardShadow) {
             g.fill(x + 2, y + 2, x + w + 2, y + h + 2, 0x99000000);
-            drawNineSlice(g, AetheriumSdfAtlas.SHARP_FILL, x, y, w, h, elevated ? theme.elevated : theme.surface);
-            drawNineSlice(g, AetheriumSdfAtlas.SHARP_BORDER, x, y, w, h, theme.borderStrong);
         } else {
-            drawNineSlice(g, AetheriumSdfAtlas.SOFT_SHADOW, x - 6, y - 4, w + 12, h + 12, 0x99000000);
-            AetheriumSdfAtlas.Region fill = theme.radiusCard <= 6 ? AetheriumSdfAtlas.R6_FILL : AetheriumSdfAtlas.PANEL_FILL;
-            AetheriumSdfAtlas.Region border = theme.radiusCard <= 6 ? AetheriumSdfAtlas.R6_BORDER : AetheriumSdfAtlas.PANEL_BORDER;
-            int base = elevated ? theme.elevated : theme.surface;
-            drawNineSlice(g, fill, x, y, w, h, base);
-            drawNineSlice(g, border, x, y, w, h, theme.borderStrong);
+            // Subtle crisp outer dark frame for depth without blurry rounded glow
+            drawSharpBox(g, x - 1, y - 1, w + 2, h + 2, 0, 0x66000000);
+        }
+        int base = elevated ? theme.elevated : theme.surface;
+        drawSharpBox(g, x, y, w, h, base, theme.borderStrong);
+        if (!theme.hardShadow && w > 4) {
+            g.fill(x + 1, y + 1, x + w - 1, y + 2, theme.isLight ? 0x55FFFFFF : 0x22FFFFFF);
         }
     }
 
     public static void drawControl(GuiGraphicsExtractor g, AetherTheme theme, int x, int y, int w, int h, int fillArgb, int borderArgb) {
-        AetheriumSdfAtlas.ensureInitialized();
-        AetheriumSdfAtlas.Region fill = theme.radiusControl <= 4 ? AetheriumSdfAtlas.R3_FILL : AetheriumSdfAtlas.CONTROL_FILL;
-        AetheriumSdfAtlas.Region border = theme.radiusControl <= 4 ? AetheriumSdfAtlas.R3_BORDER : AetheriumSdfAtlas.CONTROL_BORDER;
-        drawNineSlice(g, fill, x, y, w, h, fillArgb);
-        if ((borderArgb >>> 24) > 0) {
-            drawNineSlice(g, border, x, y, w, h, borderArgb);
-        }
+        drawSharpBox(g, x, y, w, h, fillArgb, borderArgb);
     }
 
     /**
-     * Draws a rounded rectangle with pixel-accurate cornerRadius (0px sharp square up to 14px pill).
+     * Kept for call-site compatibility; renders 100% crisp 0px sharp square geometry.
      */
     public static void drawRoundedBox(GuiGraphicsExtractor g, int x, int y, int w, int h, int radiusPx, int fillArgb, int borderArgb) {
-        if (w <= 0 || h <= 0) return;
-        int r = Math.max(0, Math.min(14, radiusPx));
-        if (r == 0) {
-            if ((fillArgb >>> 24) > 0) {
-                g.fill(x, y, x + w, y + h, fillArgb);
-            }
-            if ((borderArgb >>> 24) > 0) {
-                g.fill(x, y, x + w, y + 1, borderArgb);
-                g.fill(x, y + h - 1, x + w, y + h, borderArgb);
-                g.fill(x, y + 1, x + 1, y + h - 1, borderArgb);
-                g.fill(x + w - 1, y + 1, x + w, y + h - 1, borderArgb);
-            }
-            return;
-        }
-        AetheriumSdfAtlas.ensureInitialized();
-        AetheriumSdfAtlas.Region fill;
-        AetheriumSdfAtlas.Region border;
-        if (r <= 4) {
-            fill = AetheriumSdfAtlas.R3_FILL;
-            border = AetheriumSdfAtlas.R3_BORDER;
-        } else if (r <= 8) {
-            fill = AetheriumSdfAtlas.R6_FILL;
-            border = AetheriumSdfAtlas.R6_BORDER;
-        } else if (r <= 11) {
-            fill = AetheriumSdfAtlas.PANEL_FILL;
-            border = AetheriumSdfAtlas.PANEL_BORDER;
-        } else {
-            fill = AetheriumSdfAtlas.R14_FILL;
-            border = AetheriumSdfAtlas.R14_BORDER;
-        }
-        int dstC = Math.min(r + 2, Math.min(w / 2, h / 2));
-        if ((fillArgb >>> 24) > 0) {
-            drawNineSlice(g, fill, x, y, w, h, dstC, fillArgb);
-        }
-        if ((borderArgb >>> 24) > 0) {
-            drawNineSlice(g, border, x, y, w, h, dstC, borderArgb);
-        }
+        drawSharpBox(g, x, y, w, h, fillArgb, borderArgb);
     }
 
     public static void drawPill(GuiGraphicsExtractor g, int x, int y, int w, int h, int argb) {
-        AetheriumSdfAtlas.ensureInitialized();
-        drawNineSlice(g, AetheriumSdfAtlas.PILL_FILL, x, y, w, h, argb);
+        drawSharpBox(g, x, y, w, h, argb, 0);
     }
 
     public static void drawPillOutline(GuiGraphicsExtractor g, int x, int y, int w, int h, int argb) {
-        AetheriumSdfAtlas.ensureInitialized();
-        drawNineSlice(g, AetheriumSdfAtlas.PILL_BORDER, x, y, w, h, argb);
+        drawSharpBox(g, x, y, w, h, 0, argb);
     }
 
     public static void drawCircle(GuiGraphicsExtractor g, int x, int y, int size, int argb) {
         if (size <= 0 || (argb >>> 24) == 0) return;
-        AetheriumSdfAtlas.ensureInitialized();
-        blitRegion(g, AetheriumSdfAtlas.CIRCLE, x, y, size, size, argb);
+        drawSharpBox(g, x, y, size, size, argb, 0);
     }
 
     public static void drawCircleRing(GuiGraphicsExtractor g, int x, int y, int size, int argb) {
         if (size <= 0 || (argb >>> 24) == 0) return;
-        AetheriumSdfAtlas.ensureInitialized();
-        blitRegion(g, AetheriumSdfAtlas.CIRCLE_RING, x, y, size, size, argb);
+        drawSharpBox(g, x, y, size, size, 0, argb);
     }
 
     public static void drawGlow(GuiGraphicsExtractor g, int x, int y, int w, int h, int argb) {
@@ -110,74 +84,68 @@ public final class AetherUiRenderer {
     }
 
     /**
-     * Exact 1:1 Apple/Lunar stadium toggle switch (34x18).
+     * Crisp sharp-square toggle switch (34x18).
      */
     public static void drawToggle(GuiGraphicsExtractor g, AetherTheme theme, int x, int y, boolean checked, float animProgress) {
         drawToggle(g, theme, x, y, checked, animProgress, false);
     }
 
     public static void drawToggle(GuiGraphicsExtractor g, AetherTheme theme, int x, int y, boolean checked, float animProgress, boolean hovered) {
-        AetheriumSdfAtlas.ensureInitialized();
         int w = 34;
         int h = 18;
-        int offCol = theme.isLight ? (hovered ? 0x480F172A : 0x360F172A) : (hovered ? 0x4DFFFFFF : 0x36FFFFFF);
+        int offCol = theme.isLight ? (hovered ? 0x480F172A : 0x360F172A) : (hovered ? 0x4DFFFFFF : 0x30FFFFFF);
         int onCol = hovered ? theme.accentHover : theme.accent;
         int trackCol = AetherTheme.lerpColor(offCol, onCol, animProgress);
-        blitRegion(g, AetheriumSdfAtlas.TOGGLE_TRACK, x, y, w, h, trackCol);
-        int borderCol = checked ? 0x2EFFFFFF : (hovered ? theme.borderStrong : theme.border);
-        blitRegion(g, AetheriumSdfAtlas.TOGGLE_BORDER, x, y, w, h, borderCol);
+        int borderCol = checked ? AetherTheme.withAlpha(theme.accent, 0xFF) : (hovered ? theme.borderStrong : theme.border);
+        drawSharpBox(g, x, y, w, h, trackCol, borderCol);
 
         int tx = Math.round(x + 2 + 16f * animProgress);
         int ty = y + 2;
-        drawCircle(g, tx, ty + 1, 14, 0x3B000000);
-        drawCircle(g, tx, ty, 14, 0xFFFFFFFF);
+        g.fill(tx, ty + 1, tx + 14, ty + 15, 0x38000000);
+        drawSharpBox(g, tx, ty, 14, 14, 0xFFFFFFFF, checked ? AetherTheme.withAlpha(theme.accent, 0xAA) : 0x44000000);
     }
 
     /**
-     * Sleek minimalist slider centered inside a 16px-tall hitbox.
+     * Crisp minimalist square slider centered inside a 16px-tall hitbox.
      */
     public static void drawSlider(GuiGraphicsExtractor g, AetherTheme theme, int x, int y, int w, float ratio) {
         drawSlider(g, theme, x, y, w, ratio, false);
     }
 
     public static void drawSlider(GuiGraphicsExtractor g, AetherTheme theme, int x, int y, int w, float ratio, boolean activeOrHovered) {
-        AetheriumSdfAtlas.ensureInitialized();
         ratio = Math.max(0f, Math.min(1f, ratio));
         int trackH = 4;
         int ty = y + 6;
         int railCol = theme.isLight ? 0x360F172A : 0x3DFFFFFF;
-        drawNineSlice(g, AetheriumSdfAtlas.SLIDER_TRACK, x, ty, w, trackH, 2, railCol);
-        int fillW = Math.max(4, Math.round(w * ratio));
-        drawNineSlice(g, AetheriumSdfAtlas.SLIDER_TRACK, x, ty, Math.min(w, fillW), trackH, 2,
-                activeOrHovered ? theme.accentHover : theme.accent);
+        drawSharpBox(g, x, ty, w, trackH, railCol, 0x22FFFFFF);
+        int fillW = Math.max(2, Math.round(w * ratio));
+        g.fill(x, ty, x + Math.min(w, fillW), ty + trackH, activeOrHovered ? theme.accentHover : theme.accent);
 
         int cx = x + Math.round(w * ratio);
         int cy = y + 8;
-        if (activeOrHovered) {
-            drawCircle(g, cx - 9, cy - 9, 18, AetherTheme.withAlpha(theme.accent, 0x38));
-        }
-        drawCircle(g, cx - 6, cy - 5, 12, 0x44000000);
-        drawCircle(g, cx - 6, cy - 6, 12, 0xFFFFFFFF);
-        drawCircleRing(g, cx - 6, cy - 6, 12, AetherTheme.withAlpha(theme.accent, activeOrHovered ? 0xFF : 0xB8));
+        int thumb = activeOrHovered ? 12 : 10;
+        int half = thumb / 2;
+        drawSharpBox(g, cx - half, cy - half, thumb, thumb, 0xFFFFFFFF,
+                AetherTheme.withAlpha(theme.accent, activeOrHovered ? 0xFF : 0xCC));
     }
 
     /**
-     * True circular color swatch with crisp selection/hover ring.
+     * Crisp square color swatch with sharp 1px selection/hover frame.
      */
     public static void drawColorSwatch(GuiGraphicsExtractor g, AetherTheme theme, int x, int y, int size, String hex, boolean selected, boolean hovered) {
         if ("auto".equalsIgnoreCase(hex)) {
-            drawCircle(g, x, y, size, theme.textPrimary);
+            drawSharpBox(g, x, y, size, size, theme.textPrimary, theme.border);
             int inner = Math.max(4, size / 2 - 1);
-            drawCircle(g, x + (size - inner) / 2, y + (size - inner) / 2, inner, theme.accent);
+            g.fill(x + (size - inner) / 2, y + (size - inner) / 2, x + (size + inner) / 2, y + (size + inner) / 2, theme.accent);
         } else {
             int col = AetherTheme.parseCssColor(hex, 0xFFFFFFFF);
-            drawCircle(g, x, y, size, col);
+            drawSharpBox(g, x, y, size, size, col, 0x33000000);
         }
         if (selected) {
             int ringCol = isCloseColor(AetherTheme.parseCssColor(hex, theme.textPrimary), theme.accent) ? 0xFFFFFFFF : theme.accent;
-            drawCircleRing(g, x - 2, y - 2, size + 4, ringCol);
+            drawSharpBox(g, x - 2, y - 2, size + 4, size + 4, 0, ringCol);
         } else if (hovered) {
-            drawCircleRing(g, x - 2, y - 2, size + 4, 0x66FFFFFF);
+            drawSharpBox(g, x - 2, y - 2, size + 4, size + 4, 0, 0x88FFFFFF);
         }
     }
 
@@ -188,9 +156,6 @@ public final class AetherUiRenderer {
         return (dr + dg + db) < 48;
     }
 
-    /**
-     * Razor-sharp 4x Hi-DPI SDF vector icons (single tinted blit per icon).
-     */
     public static void drawModuleIcon(GuiGraphicsExtractor g, AetherTheme theme, String moduleId, int x, int y, int size, boolean active) {
         int col = active ? theme.accent : theme.textSecondary;
         AetheriumIconAtlas.drawIcon(g, moduleId, x, y, size, col);
@@ -213,7 +178,7 @@ public final class AetherUiRenderer {
         int h = font.lineHeight + padY * 2;
         int w = tw + padX * 2;
         if (showBg) {
-            drawRoundedBox(g, x, y, w, h, 6, AetherTheme.withAlpha(theme.surface, 0xCC), theme.border);
+            drawSharpBox(g, x, y, w, h, AetherTheme.withAlpha(theme.surface, 0xCC), theme.border);
         }
         int color = chroma ? chromaColor() : theme.textPrimary;
         g.text(font, text, x + padX, y + padY, color, !theme.isLight);
@@ -224,16 +189,15 @@ public final class AetherUiRenderer {
         return java.awt.Color.HSBtoRGB(hue, 0.65f, 1.0f);
     }
 
-    /**
-     * MC's font cap-height is 7px inside a 9px lineHeight; (h - 7) / 2 centers text optically.
-     */
     public static int centerTextY(int y, int h) {
         return y + (h - 7) / 2;
     }
 
-    /**
-     * Horizontally and vertically centers an SDF vector icon + label pair inside a button rect.
-     */
+    public static int centerTextY(Font font, int y, int h) {
+        if (font == null) return y + (h - 7) / 2;
+        return y + (h - font.lineHeight) / 2 + 1;
+    }
+
     public static void drawCenteredIconLabel(GuiGraphicsExtractor g, Font font, String iconId,
                                              int iconSize, int gap, String label,
                                              int x, int y, int w, int h,
@@ -246,7 +210,7 @@ public final class AetherUiRenderer {
             AetheriumIconAtlas.drawIcon(g, iconId, sx, y + (h - iconSize) / 2, iconSize, iconColor);
             sx += iconSize + gap;
         }
-        g.text(font, label, sx, centerTextY(y, h), textColor, false);
+        g.text(font, label, sx, centerTextY(font, y, h), textColor, false);
     }
 
     public static boolean hit(double mx, double my, int x, int y, int w, int h) {
@@ -264,51 +228,8 @@ public final class AetherUiRenderer {
         drawNineSlice(g, r, x, y, w, h, 0, argb);
     }
 
-    /**
-     * Fixed 9-slice renderer: source UV corner stays locked at r.corner() * SCALE
-     * so quarter-circle arcs never get sliced into pointy diamonds/lemons on small boxes.
-     */
     public static void drawNineSlice(GuiGraphicsExtractor g, AetheriumSdfAtlas.Region r, int x, int y, int w, int h, int dstCornerOverride, int argb) {
         if (w <= 0 || h <= 0 || (argb >>> 24) == 0) return;
-        int srcC = r.corner();
-        int dstC = Math.min(dstCornerOverride > 0 ? dstCornerOverride : srcC, Math.min(w / 2, h / 2));
-        if (srcC <= 0 || dstC <= 0) {
-            blitRegion(g, r, x, y, w, h, argb);
-            return;
-        }
-        int S = AetheriumSdfAtlas.ATLAS_SIZE;
-        int SC = AetheriumSdfAtlas.SCALE;
-
-        int u0 = r.u() * SC;
-        int u1 = (r.u() + srcC) * SC;
-        int u2 = (r.u() + r.w() - srcC) * SC;
-        int v0 = r.v() * SC;
-        int v1 = (r.v() + srcC) * SC;
-        int v2 = (r.v() + r.h() - srcC) * SC;
-        int sc = srcC * SC;
-        int smw = (r.w() - srcC * 2) * SC;
-        int smh = (r.h() - srcC * 2) * SC;
-        int mw = w - dstC * 2;
-        int mh = h - dstC * 2;
-
-        // 4 intact linear-filtered quarter-circle corners
-        g.blit(RenderPipelines.GUI_TEXTURED, AetheriumSdfAtlas.ATLAS_ID, x, y, u0, v0, dstC, dstC, sc, sc, S, S, argb);
-        g.blit(RenderPipelines.GUI_TEXTURED, AetheriumSdfAtlas.ATLAS_ID, x + w - dstC, y, u2, v0, dstC, dstC, sc, sc, S, S, argb);
-        g.blit(RenderPipelines.GUI_TEXTURED, AetheriumSdfAtlas.ATLAS_ID, x, y + h - dstC, u0, v2, dstC, dstC, sc, sc, S, S, argb);
-        g.blit(RenderPipelines.GUI_TEXTURED, AetheriumSdfAtlas.ATLAS_ID, x + w - dstC, y + h - dstC, u2, v2, dstC, dstC, sc, sc, S, S, argb);
-
-        // edges
-        if (mw > 0 && smw > 0) {
-            g.blit(RenderPipelines.GUI_TEXTURED, AetheriumSdfAtlas.ATLAS_ID, x + dstC, y, u1, v0, mw, dstC, smw, sc, S, S, argb);
-            g.blit(RenderPipelines.GUI_TEXTURED, AetheriumSdfAtlas.ATLAS_ID, x + dstC, y + h - dstC, u1, v2, mw, dstC, smw, sc, S, S, argb);
-        }
-        if (mh > 0 && smh > 0) {
-            g.blit(RenderPipelines.GUI_TEXTURED, AetheriumSdfAtlas.ATLAS_ID, x, y + dstC, u0, v1, dstC, mh, sc, smh, S, S, argb);
-            g.blit(RenderPipelines.GUI_TEXTURED, AetheriumSdfAtlas.ATLAS_ID, x + w - dstC, y + dstC, u2, v1, dstC, mh, sc, smh, S, S, argb);
-        }
-        // center
-        if (mw > 0 && mh > 0 && smw > 0 && smh > 0) {
-            g.blit(RenderPipelines.GUI_TEXTURED, AetheriumSdfAtlas.ATLAS_ID, x + dstC, y + dstC, u1, v1, mw, mh, smw, smh, S, S, argb);
-        }
+        blitRegion(g, r, x, y, w, h, argb);
     }
 }

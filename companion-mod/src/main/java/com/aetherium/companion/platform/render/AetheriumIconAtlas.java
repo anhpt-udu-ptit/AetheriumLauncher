@@ -19,13 +19,13 @@ import java.util.function.Supplier;
  */
 public final class AetheriumIconAtlas {
     public static final int GRID_COLS = 8;
-    public static final int GRID_ROWS = 6;
+    public static final int GRID_ROWS = 8;
     public static final int TILE = 64;
     public static final int ATLAS_W = GRID_COLS * TILE; // 512
-    public static final int ATLAS_H = GRID_ROWS * TILE; // 384
+    public static final int ATLAS_H = GRID_ROWS * TILE; // 512
 
     public static final Identifier ICONS_ID = Identifier.fromNamespaceAndPath(
-            AetheriumCompanionClient.MOD_ID, "ui_icons_hd_v3"
+            AetheriumCompanionClient.MOD_ID, "ui_icons_hd_v4"
     );
 
     private static final Map<String, Integer> INDEX_MAP = Map.ofEntries(
@@ -77,7 +77,19 @@ public final class AetheriumIconAtlas {
             Map.entry("ui_play", 43),
             Map.entry("ui_flip", 44),
             Map.entry("ui_sliders", 45),
-            Map.entry("ui_bookmark", 46)
+            Map.entry("ui_bookmark", 46),
+            Map.entry("ui_more", 47),
+            Map.entry("ui_check", 48),
+            Map.entry("ui_plus", 49),
+            Map.entry("ui_info", 50),
+            Map.entry("ui_back", 51),
+            Map.entry("ui_search", 52),
+            Map.entry("ui_folder", 53),
+            Map.entry("ui_font", 54),
+            Map.entry("ui_image", 55),
+            Map.entry("ui_trash", 56),
+            Map.entry("ui_refresh", 57),
+            Map.entry("ui_arrow_up", 58)
     );
 
     private static boolean initialized = false;
@@ -217,6 +229,18 @@ public final class AetheriumIconAtlas {
             case 44 -> uiFlip(x, y);
             case 45 -> uiSliders(x, y);
             case 46 -> uiBookmark(x, y);
+            case 47 -> uiMore(x, y);
+            case 48 -> uiCheck(x, y);
+            case 49 -> uiPlus(x, y);
+            case 50 -> uiInfo(x, y);
+            case 51 -> uiBack(x, y);
+            case 52 -> uiSearch(x, y);
+            case 53 -> uiFolder(x, y);
+            case 54 -> uiFont(x, y);
+            case 55 -> uiImage(x, y);
+            case 56 -> uiTrash(x, y);
+            case 57 -> uiRefresh(x, y);
+            case 58 -> uiArrowUp(x, y);
             default -> sdRing(x, y, 0f, 0f, 0.55f, 0.10f);
         };
     }
@@ -305,7 +329,7 @@ public final class AetheriumIconAtlas {
 
     private static float iconEye(float x, float y) {
         float ay = Math.abs(y);
-        float d = sdArc(x, ay - 0.50f, 0.88f, (float) Math.toRadians(-146), (float) Math.toRadians(-34), 0.09f);
+        float d = sdArc(x, ay + 0.52f, 0.90f, (float) Math.toRadians(36), (float) Math.toRadians(144), 0.085f);
         return min(min(d, sdRing(x, y, 0f, 0f, 0.25f, 0.08f)), sdCircle(x, y, 0.10f));
     }
 
@@ -536,15 +560,104 @@ public final class AetheriumIconAtlas {
 
     private static float uiEye(float x, float y) {
         float ay = Math.abs(y);
-        float lid = sdArc(x, ay - 0.46f, 0.88f, (float) Math.toRadians(-142), (float) Math.toRadians(-38), 0.085f);
+        float lid = sdArc(x, ay + 0.52f, 0.90f, (float) Math.toRadians(36), (float) Math.toRadians(144), 0.085f);
         float iris = sdRing(x, y, 0f, 0f, 0.27f, 0.08f);
         float pupil = sdCircle(x, y, 0.11f);
         return min(min(lid, iris), pupil);
     }
 
     private static float uiPlay(float x, float y) {
-        // Smooth anti-aliased rounded equilateral play triangle (shifted slightly right for optical center)
-        return sdEquilateralTriangleRounded(x - 0.08f, y, 0.58f, 0.11f);
+        // Pointing strictly RIGHT (+X), optically centered
+        return sdEquilateralTriangleRounded(x + 0.12f, y, 0.58f, 0.08f);
+    }
+
+    public static float evalPlaySdfForTest(float x, float y) {
+        return uiPlay(x, y);
+    }
+
+    public static float evalEyeSdfForTest(float x, float y) {
+        return uiEye(x, y);
+    }
+
+    private static float uiMore(float x, float y) {
+        float d = sdCircle(x + 0.52f, y, 0.14f);
+        d = min(d, sdCircle(x, y, 0.14f));
+        return min(d, sdCircle(x - 0.52f, y, 0.14f));
+    }
+
+    private static float uiCheck(float x, float y) {
+        return min(sdSegment(x, y, -0.58f, 0.04f, -0.14f, 0.46f, 0.11f),
+                sdSegment(x, y, -0.14f, 0.46f, 0.62f, -0.44f, 0.11f));
+    }
+
+    private static float uiPlus(float x, float y) {
+        return min(sdSegment(x, y, -0.54f, 0f, 0.54f, 0f, 0.105f),
+                sdSegment(x, y, 0f, -0.54f, 0f, 0.54f, 0.105f));
+    }
+
+    private static float uiInfo(float x, float y) {
+        float ring = sdRing(x, y, 0f, 0f, 0.68f, 0.085f);
+        float dot = sdCircle(x, y + 0.30f, 0.095f);
+        float stem = sdSegment(x, y, 0f, -0.02f, 0f, 0.40f, 0.09f);
+        return min(ring, min(dot, stem));
+    }
+
+    private static float uiBack(float x, float y) {
+        float shaft = sdSegment(x, y, -0.56f, 0f, 0.58f, 0f, 0.095f);
+        float top = sdSegment(x, y, -0.56f, 0f, -0.08f, -0.42f, 0.095f);
+        float bot = sdSegment(x, y, -0.56f, 0f, -0.08f, 0.42f, 0.095f);
+        return min(shaft, min(top, bot));
+    }
+
+    private static float uiSearch(float x, float y) {
+        return iconZoom(x, y);
+    }
+
+    private static float uiFolder(float x, float y) {
+        float d = sdSegment(x, y, -0.64f, -0.44f, -0.18f, -0.44f, 0.085f);
+        d = min(d, sdSegment(x, y, -0.18f, -0.44f, -0.02f, -0.24f, 0.085f));
+        d = min(d, sdSegment(x, y, -0.02f, -0.24f, 0.64f, -0.24f, 0.085f));
+        d = min(d, sdSegment(x, y, 0.64f, -0.24f, 0.64f, 0.50f, 0.085f));
+        d = min(d, sdSegment(x, y, 0.64f, 0.50f, -0.64f, 0.50f, 0.085f));
+        return min(d, sdSegment(x, y, -0.64f, 0.50f, -0.64f, -0.44f, 0.085f));
+    }
+
+    private static float uiFont(float x, float y) {
+        float ax = Math.abs(x);
+        float d = sdSegment(ax, y, 0f, -0.62f, 0.52f, 0.60f, 0.095f);
+        return min(d, sdSegment(x, y, -0.32f, 0.14f, 0.32f, 0.14f, 0.09f));
+    }
+
+    private static float uiImage(float x, float y) {
+        float frame = sdRoundedBoxOutline(x, y, 0.64f, 0.52f, 0.02f, 0.08f);
+        float sun = sdCircle(x - 0.28f, y + 0.18f, 0.13f);
+        float m1 = sdSegment(x, y, -0.54f, 0.38f, -0.12f, -0.12f, 0.085f);
+        float m2 = sdSegment(x, y, -0.12f, -0.12f, 0.18f, 0.22f, 0.085f);
+        float m3 = sdSegment(x, y, 0.18f, 0.22f, 0.54f, -0.02f, 0.085f);
+        return min(min(frame, sun), min(m1, min(m2, m3)));
+    }
+
+    private static float uiTrash(float x, float y) {
+        float d = sdSegment(x, y, -0.58f, -0.36f, 0.58f, -0.36f, 0.085f);
+        d = min(d, sdSegment(x, y, -0.22f, -0.58f, 0.22f, -0.58f, 0.085f));
+        d = min(d, sdSegment(x, y, -0.42f, -0.36f, -0.34f, 0.60f, 0.085f));
+        d = min(d, sdSegment(x, y, 0.42f, -0.36f, 0.34f, 0.60f, 0.085f));
+        d = min(d, sdSegment(x, y, -0.34f, 0.60f, 0.34f, 0.60f, 0.085f));
+        return min(d, sdSegment(x, y, 0f, -0.12f, 0f, 0.36f, 0.075f));
+    }
+
+    private static float uiRefresh(float x, float y) {
+        float arc = sdArc(x, y, 0.54f, (float) Math.toRadians(20), (float) Math.toRadians(315), 0.09f);
+        float h1 = sdSegment(x, y, 0.40f, -0.38f, 0.58f, -0.08f, 0.085f);
+        float h2 = sdSegment(x, y, 0.40f, -0.38f, 0.14f, -0.28f, 0.085f);
+        return min(arc, min(h1, h2));
+    }
+
+    private static float uiArrowUp(float x, float y) {
+        float shaft = sdSegment(x, y, 0f, -0.56f, 0f, 0.58f, 0.095f);
+        float l = sdSegment(x, y, 0f, -0.56f, -0.42f, -0.08f, 0.095f);
+        float r = sdSegment(x, y, 0f, -0.56f, 0.42f, -0.08f, 0.095f);
+        return min(shaft, min(l, r));
     }
 
     private static float uiFlip(float x, float y) {
@@ -576,9 +689,9 @@ public final class AetheriumIconAtlas {
     }
 
     private static float sdEquilateralTriangleRounded(float px, float py, float r, float cornerR) {
-        // Pointing right (+X): rotate coordinates by -90 deg
+        // Pointing strictly RIGHT (+X): rotate coordinates by +90 deg (x = py, y = px)
         float x = py;
-        float y = -px;
+        float y = px;
         float k = 1.7320508f; // sqrt(3)
         x = Math.abs(x) - r;
         y = y + r / k;

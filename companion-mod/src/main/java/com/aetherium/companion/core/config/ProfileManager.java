@@ -26,12 +26,19 @@ public final class ProfileManager {
         public boolean snapGrid = true;
         public boolean showVanillaHudBoxes = true;
         public boolean customTitleScreen = true;
-        public boolean blurTitleWallpaper = true;
+        public boolean blurTitleWallpaper = false;
+        public boolean syncThemeWithWallpaper = true;
+        public int wallpaperDim = 28;
+        public String wallpaperFit = "cover";
         public int titleWallpaper = 0;
-        public String wallpaperId = "lunar_citadel";
+        public String wallpaperId = "cobalt_wave";
+        public String hudFontId = "noto_sans";
+        public String uiFontId = "noto_sans";
+        public String minecraftFontId = "minecraft";
+        public float fontSize = 10.5f;
         public int hudDefaultsVersion = 0;
         public int uiRevampVersion = 0;
-        public String languageOverride = ""; // empty = follow launcher_bridge.json
+        public String languageOverride = ""; // empty = follow Minecraft language (145 langs)
 
         // Aetherium Turbo Performance Engine
         public boolean turboBoost = true;
@@ -82,17 +89,27 @@ public final class ProfileManager {
                 state.activeProfile = "Default";
             }
             if (state.wallpaperId == null || state.wallpaperId.isBlank()) {
-                state.wallpaperId = "lunar_citadel";
+                state.wallpaperId = "cobalt_wave";
             }
-            if (state.uiRevampVersion < 1) {
+            if (state.wallpaperFit == null || state.wallpaperFit.isBlank()) {
+                state.wallpaperFit = "cover";
+            }
+            if (state.hudFontId == null || state.hudFontId.isBlank()) state.hudFontId = "noto_sans";
+            if (state.uiFontId == null || state.uiFontId.isBlank()) state.uiFontId = "noto_sans";
+            if (state.minecraftFontId == null || state.minecraftFontId.isBlank()) state.minecraftFontId = "minecraft";
+            if (state.fontSize < 8.5f || state.fontSize > 14.0f) state.fontSize = 10.5f;
+
+            if (state.uiRevampVersion < 2) {
                 state.customTitleScreen = true;
+                state.blurTitleWallpaper = false;
+                state.syncThemeWithWallpaper = true;
+                state.languageOverride = "";
                 state.wallpaperId = switch (state.wallpaperId) {
-                    case "anime_night" -> "anime_starlight";
-                    case "anime_sunset" -> "anime_sakura";
-                    case "aether_aurora", "cyber_horizon", "emerald_mist" -> "lunar_citadel";
+                    case "anime_night", "anime_starlight", "anime_sunset", "anime_sakura",
+                         "aether_aurora", "cyber_horizon", "emerald_mist", "lunar_citadel", "cyber_aurora" -> "cobalt_wave";
                     default -> state.wallpaperId;
                 };
-                state.uiRevampVersion = 1;
+                state.uiRevampVersion = 2;
                 saveState();
             }
             activeConfig = loadProfile(state.activeProfile);

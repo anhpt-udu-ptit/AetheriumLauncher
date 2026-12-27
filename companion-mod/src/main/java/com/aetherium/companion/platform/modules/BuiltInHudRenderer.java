@@ -146,7 +146,8 @@ public final class BuiltInHudRenderer {
         refreshCoordsIfMoved(mc, cfg);
 
         AetherTheme theme = client.activeTheme();
-        Font font = mc.font;
+        Font font = com.aetherium.companion.platform.render.AetheriumFontManager.hudFont(mc);
+        if (font == null) font = mc.font;
         editorRects.clear();
 
         drawTextModule(g, font, theme, cfg, "fps", fpsText, 0);
@@ -390,7 +391,8 @@ public final class BuiltInHudRenderer {
             refreshCoordsIfMoved(mc, cfg);
         }
         AetherTheme theme = client.activeTheme();
-        Font font = mc.font;
+        Font font = com.aetherium.companion.platform.render.AetheriumFontManager.hudFont(mc);
+        if (font == null) font = mc.font;
         editorRects.clear();
 
         drawTextModule(g, font, theme, cfg, "fps", fpsText, 0);
@@ -730,7 +732,8 @@ public final class BuiltInHudRenderer {
         if (live == null) return;
 
         AetherTheme theme = client.activeTheme();
-        Font font = mc.font;
+        Font font = com.aetherium.companion.platform.render.AetheriumFontManager.hudFont(mc);
+        if (font == null) font = mc.font;
 
         int[] size = measurePreviewSize(mc, font, live, moduleId);
         int baseW = Math.max(12, size[0]);
@@ -1333,8 +1336,7 @@ public final class BuiltInHudRenderer {
         }
         int fg = down ? theme.accentContrast : (m.chromaText ? AetherUiRenderer.chromaColor() : m.resolveTextColor(theme.textPrimary));
         if ((bg >>> 24) > 0 || (border >>> 24) > 0) {
-            int r = Math.min(m.cornerRadius(), Math.min(w, h) / 2);
-            AetherUiRenderer.drawRoundedBox(g, x, y, w, h, r, bg, border);
+            AetherUiRenderer.drawSharpBox(g, x, y, w, h, bg, border);
         }
         boolean sh = !down && m.textShadow() && !theme.isLight;
         if (sub == null) {

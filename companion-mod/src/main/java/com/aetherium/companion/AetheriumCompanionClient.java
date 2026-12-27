@@ -83,10 +83,14 @@ public final class AetheriumCompanionClient implements ClientModInitializer {
 
     public AetherTheme activeTheme() {
         String override = profiles.state().themeOverride;
-        if (override != null && !override.isBlank()) {
-            return AetherTheme.byId(override);
+        AetherTheme base = (override != null && !override.isBlank())
+                ? AetherTheme.byId(override)
+                : bridge.resolveTheme();
+        if (profiles.state().syncThemeWithWallpaper) {
+            return com.aetherium.companion.platform.render.AetheriumWallpaperManager
+                    .applyWallpaperColors(base, profiles.state().wallpaperId);
         }
-        return bridge.resolveTheme();
+        return base;
     }
 
     @Override
@@ -96,6 +100,10 @@ public final class AetheriumCompanionClient implements ClientModInitializer {
         bridge = LauncherBridgeConfig.load(configDir.resolve("launcher_bridge.json"));
         profiles = new ProfileManager(configDir);
         profiles.load();
+        com.aetherium.companion.core.i18n.AetherI18n.setMcTranslator(
+                key -> net.minecraft.client.resources.language.I18n.get(key)
+        );
+        com.aetherium.companion.core.i18n.AetherI18n.setOverride(profiles.state().languageOverride);
         cosmetics = new CosmeticManager(configDir);
         cosmetics.load();
         recentServers = new RecentServersStore(configDir.resolve("recent_servers.json"));
@@ -117,6 +125,9 @@ public final class AetheriumCompanionClient implements ClientModInitializer {
             AetheriumHudInterceptor.wrapAllDiscoveredLayers();
             ExternalHudAdapterRegistry.ensureInitialized();
             com.aetherium.companion.platform.cosmetics.PublicCapeProvider.requestLocalPlayerCape(mc, cosmetics);
+            var st = profiles.state();
+            com.aetherium.companion.platform.render.AetheriumFontManager.applyConfiguredFonts(
+                    mc, st.hudFontId, st.uiFontId, st.minecraftFontId, st.fontSize);
             LOGGER.info("Aetherium Companion initialized (theme={}, ipc={}, layers={})",
                     activeTheme().id, ipcClient.isConnected(), AetheriumHudInterceptor.getKnownLayerIdStrings().size());
         });

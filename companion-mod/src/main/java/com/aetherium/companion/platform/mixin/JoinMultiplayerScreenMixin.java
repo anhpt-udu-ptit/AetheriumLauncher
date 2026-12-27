@@ -39,15 +39,17 @@ public abstract class JoinMultiplayerScreenMixin extends Screen {
             return;
         }
         AetherTheme theme = client.activeTheme();
+        var st = client.profiles().state();
         boolean custom = AetheriumWallpaperManager.renderWallpaper(
-                g, this.width, this.height, theme, client.profiles().state().wallpaperId);
+                g, this.width, this.height, theme, st.wallpaperId, st.wallpaperFit);
         if (!custom) {
             this.extractPanorama(g, delta);
         }
-        if (client.profiles().state().enableBlur) {
+        if (st.enableBlur) {
             try { g.blurBeforeThisStratum(); } catch (IllegalStateException ignored) {}
         }
-        g.fill(0, 0, this.width, this.height, AetherTheme.withAlpha(theme.canvas, 0xA8));
+        int dimA = AetheriumWallpaperManager.getEffectiveDimAlpha(st.wallpaperId, Math.max(45, st.wallpaperDim));
+        g.fill(0, 0, this.width, this.height, AetherTheme.withAlpha(theme.canvas, dimA));
     }
 
     @Override
@@ -56,46 +58,43 @@ public abstract class JoinMultiplayerScreenMixin extends Screen {
         AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
         if (client == null) return;
         AetherTheme theme = client.activeTheme();
-        String lang = client.profiles().state().languageOverride;
-        if (lang == null || lang.isBlank()) lang = client.bridge().language;
-        boolean vi = lang == null || lang.toLowerCase(java.util.Locale.ROOT).startsWith("vi");
+        net.minecraft.client.gui.Font f = com.aetherium.companion.platform.render.AetheriumFontManager.uiFont(minecraft);
+        if (f == null) f = this.font;
 
-        // Sleek frosted theme header bar cleanly covering vanilla's "Play Multiplayer" title
         int headerH = 32;
         g.fill(0, 0, this.width, headerH, AetherTheme.withAlpha(theme.surface, 0xEE));
         g.fill(0, headerH, this.width, headerH + 1, theme.border);
         g.fill(0, this.height - 64, this.width, this.height - 63, AetherTheme.withAlpha(theme.border, 0xAA));
 
-        // Left logo + label
         AetherUiRenderer.drawLogo(g, 14, 7, 18);
-        g.text(font, vi ? "Chơi mạng" : "Multiplayer", 37, AetherUiRenderer.centerTextY(0, headerH), theme.textPrimary, false);
+        g.text(f, com.aetherium.companion.core.i18n.AetherI18n.tr("mp.title"), 37,
+                AetherUiRenderer.centerTextY(f, 0, headerH), theme.textPrimary, false);
 
-        // Centered [ Your Servers | Discover ] pill synced to theme
-        int pw = 196;
+        int pw = 204;
         int ph = 22;
         int px = (this.width - pw) / 2;
         int py = 5;
-        AetherUiRenderer.drawRoundedBox(g, px, py, pw, ph, 7, AetherTheme.withAlpha(theme.rail, 0xE6), theme.borderStrong);
+        AetherUiRenderer.drawSharpBox(g, px, py, pw, ph, AetherTheme.withAlpha(theme.rail, 0xE6), theme.borderStrong);
 
         int half = pw / 2 - 2;
-        AetherUiRenderer.drawRoundedBox(g, px + 2, py + 2, half, ph - 4, 5, theme.accent, 0);
-        String left = vi ? "Server của bạn" : "Your Servers";
-        g.text(font, left, px + 2 + (half - font.width(left)) / 2, AetherUiRenderer.centerTextY(py + 2, ph - 4), theme.accentContrast, false);
+        AetherUiRenderer.drawSharpBox(g, px + 2, py + 2, half, ph - 4, theme.accent, 0);
+        String left = com.aetherium.companion.core.i18n.AetherI18n.tr("mp.your_servers");
+        g.text(f, left, px + 2 + (half - f.width(left)) / 2, AetherUiRenderer.centerTextY(f, py + 2, ph - 4), theme.accentContrast, false);
 
         int rx = px + pw / 2;
         boolean hov = AetherUiRenderer.hit(mouseX, mouseY, rx, py + 2, half, ph - 4);
         if (hov) {
-            AetherUiRenderer.drawRoundedBox(g, rx, py + 2, half, ph - 4, 5, theme.hover, 0);
+            AetherUiRenderer.drawSharpBox(g, rx, py + 2, half, ph - 4, theme.hover, 0);
         }
-        String right = vi ? "Khám phá" : "Discover";
-        g.text(font, right, rx + (half - font.width(right)) / 2, AetherUiRenderer.centerTextY(py + 2, ph - 4),
+        String right = com.aetherium.companion.core.i18n.AetherI18n.tr("mp.discover");
+        g.text(f, right, rx + (half - f.width(right)) / 2, AetherUiRenderer.centerTextY(f, py + 2, ph - 4),
                 hov ? theme.accent : theme.textSecondary, false);
     }
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean isDouble) {
         if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
-            int pw = 196;
+            int pw = 204;
             int ph = 22;
             int px = (this.width - pw) / 2;
             int py = 5;

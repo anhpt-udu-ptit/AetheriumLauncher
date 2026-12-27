@@ -29,7 +29,10 @@
     "GameRendererHurtCamMixin",
     "ScreenEffectRendererMixin",
     "FogRendererMixin",
-    "TntRendererMixin"
+    "TntRendererMixin",
+    "FontManagerMixin",
+    "FontSetMixin",
+    "FontAccessorMixin"
   ],
   "injectors": {
     "defaultRequire": 1

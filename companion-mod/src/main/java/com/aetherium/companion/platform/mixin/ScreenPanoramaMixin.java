@@ -24,7 +24,8 @@ public abstract class ScreenPanoramaMixin {
         AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
         if (client == null) return;
         String wpId = client.profiles().state().wallpaperId;
-        if (AetheriumWallpaperManager.renderWallpaper(g, this.width, this.height, client.activeTheme(), wpId)) {
+        String fit = client.profiles().state().wallpaperFit;
+        if (AetheriumWallpaperManager.renderWallpaper(g, this.width, this.height, client.activeTheme(), wpId, fit)) {
             ci.cancel();
         }
     }

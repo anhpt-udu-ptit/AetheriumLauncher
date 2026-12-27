@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
-use std::io::Read;
+use std::io::{Cursor, Read, Seek};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -47,84 +47,194 @@ const BUILTIN_IGNORE_DEPS: &[&str] = &[
     "neoforge",
     "fml",
     "fabric",
+    "mixinextras",
 ];
 
-fn extract_mod_metadata_from_jar(path: &Path, file_name: &str) -> Option<ScannedModMetadata> {
-    const MAX_MOD_META_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_MOD_META_BYTES: u64 = 2 * 1024 * 1024;
+const MAX_NESTED_JAR_BYTES: u64 = 32 * 1024 * 1024;
+const MAX_NESTED_JARS_PER_ARCHIVE: usize = 64;
+const MAX_NESTED_DEPTH: usize = 3;
+
+fn read_zip_text<R: Read + Seek>(archive: &mut ZipArchive<R>, name: &str) -> Option<String> {
+    let entry = archive.by_name(name).ok()?;
+    let mut raw = String::new();
+    let read = entry.take(MAX_MOD_META_BYTES + 1).read_to_string(&mut raw).ok()?;
+    if (read as u64) <= MAX_MOD_META_BYTES {
+        Some(raw)
+    } else {
+        None
+    }
+}
+
+fn collect_provides_from_fabric_json(val: &serde_json::Value, out_ids: &mut HashSet<String>) {
+    if let Some(arr) = val.get("provides").and_then(|v| v.as_array()) {
+        for item in arr {
+            if let Some(alias) = item.as_str() {
+                if !alias.is_empty() {
+                    out_ids.insert(alias.to_ascii_lowercase());
+                }
+            }
+        }
+    }
+}
+
+fn collect_nested_jar_ids<R: Read + Seek>(
+    archive: &mut ZipArchive<R>,
+    declared_jars: &[String],
+    depth: usize,
+    out_ids: &mut HashSet<String>,
+) {
+    if depth >= MAX_NESTED_DEPTH {
+        return;
+    }
+
+    let jar_paths: Vec<String> = if !declared_jars.is_empty() {
+        declared_jars
+            .iter()
+            .take(MAX_NESTED_JARS_PER_ARCHIVE)
+            .cloned()
+            .collect()
+    } else {
+        let mut found = Vec::new();
+        for i in 0..archive.len() {
+            if found.len() >= MAX_NESTED_JARS_PER_ARCHIVE {
+                break;
+            }
+            if let Ok(entry) = archive.by_index(i) {
+                let name = entry.name();
+                if name.starts_with("META-INF/jars/")
+                    && name.to_ascii_lowercase().ends_with(".jar")
+                {
+                    found.push(name.to_string());
+                }
+            }
+        }
+        found
+    };
+
+    for jar_path in jar_paths {
+        let mut buf = Vec::new();
+        let read_ok = match archive.by_name(&jar_path) {
+            Ok(entry) => {
+                if entry.size() > MAX_NESTED_JAR_BYTES {
+                    continue;
+                }
+                entry
+                    .take(MAX_NESTED_JAR_BYTES + 1)
+                    .read_to_end(&mut buf)
+                    .is_ok_and(|n| (n as u64) <= MAX_NESTED_JAR_BYTES)
+            }
+            Err(_) => continue,
+        };
+        if !read_ok || buf.is_empty() {
+            continue;
+        }
+        let Ok(mut nested) = ZipArchive::new(Cursor::new(buf)) else {
+            continue;
+        };
+        let mut next_declared = Vec::new();
+        if let Some(raw) = read_zip_text(&mut nested, "fabric.mod.json") {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                if let Some(id) = val.get("id").and_then(|v| v.as_str()) {
+                    out_ids.insert(id.to_ascii_lowercase());
+                }
+                collect_provides_from_fabric_json(&val, out_ids);
+                if let Some(arr) = val.get("jars").and_then(|v| v.as_array()) {
+                    for item in arr {
+                        if let Some(f) = item.get("file").and_then(|v| v.as_str()) {
+                            next_declared.push(f.to_string());
+                        }
+                    }
+                }
+            }
+        } else if let Some(raw) = read_zip_text(&mut nested, "quilt.mod.json") {
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+                let ql = val.get("quilt_loader").unwrap_or(&val);
+                if let Some(id) = ql.get("id").and_then(|v| v.as_str()) {
+                    out_ids.insert(id.to_ascii_lowercase());
+                }
+            }
+        }
+        collect_nested_jar_ids(&mut nested, &next_declared, depth + 1, out_ids);
+    }
+}
+
+fn extract_mod_metadata_from_jar(
+    path: &Path,
+    file_name: &str,
+    provided_ids: &mut HashSet<String>,
+) -> Option<ScannedModMetadata> {
     let file = File::open(path).ok()?;
     let mut archive = ZipArchive::new(file).ok()?;
 
     // 1. Fabric: fabric.mod.json
-    if let Ok(entry) = archive.by_name("fabric.mod.json") {
-        let mut raw = String::new();
-        if entry
-            .take(MAX_MOD_META_BYTES + 1)
-            .read_to_string(&mut raw)
-            .is_ok_and(|n| (n as u64) <= MAX_MOD_META_BYTES)
-        {
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
-                let mod_id = val.get("id").and_then(|v| v.as_str())?.to_string();
-                let name = val
-                    .get("name")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or(&mod_id)
-                    .to_string();
-                let version = val
-                    .get("version")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("0.0.0")
-                    .to_string();
-                let mut depends = Vec::new();
-                if let Some(obj) = val.get("depends").and_then(|v| v.as_object()) {
-                    for k in obj.keys() {
-                        if !BUILTIN_IGNORE_DEPS.contains(&k.as_str()) {
-                            depends.push(k.clone());
-                        }
+    if let Some(raw) = read_zip_text(&mut archive, "fabric.mod.json") {
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+            let mod_id = val.get("id").and_then(|v| v.as_str())?.to_string();
+            let name = val
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or(&mod_id)
+                .to_string();
+            let version = val
+                .get("version")
+                .and_then(|v| v.as_str())
+                .unwrap_or("0.0.0")
+                .to_string();
+            let mut depends = Vec::new();
+            if let Some(obj) = val.get("depends").and_then(|v| v.as_object()) {
+                for k in obj.keys() {
+                    if !BUILTIN_IGNORE_DEPS.contains(&k.as_str()) {
+                        depends.push(k.clone());
                     }
                 }
-                return Some(ScannedModMetadata {
-                    file_name: file_name.to_string(),
-                    mod_id,
-                    name,
-                    version,
-                    loader: "Fabric".to_string(),
-                    depends,
-                });
             }
+            collect_provides_from_fabric_json(&val, provided_ids);
+            let mut declared_jars = Vec::new();
+            if let Some(arr) = val.get("jars").and_then(|v| v.as_array()) {
+                for item in arr {
+                    if let Some(f) = item.get("file").and_then(|v| v.as_str()) {
+                        declared_jars.push(f.to_string());
+                    }
+                }
+            }
+            collect_nested_jar_ids(&mut archive, &declared_jars, 0, provided_ids);
+            return Some(ScannedModMetadata {
+                file_name: file_name.to_string(),
+                mod_id,
+                name,
+                version,
+                loader: "Fabric".to_string(),
+                depends,
+            });
         }
     }
 
     // 2. Quilt: quilt.mod.json
-    if let Ok(entry) = archive.by_name("quilt.mod.json") {
-        let mut raw = String::new();
-        if entry
-            .take(MAX_MOD_META_BYTES + 1)
-            .read_to_string(&mut raw)
-            .is_ok_and(|n| (n as u64) <= MAX_MOD_META_BYTES)
-        {
-            if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
-                let ql = val.get("quilt_loader").unwrap_or(&val);
-                if let Some(mod_id) = ql.get("id").and_then(|v| v.as_str()) {
-                    let meta = ql.get("metadata");
-                    let name = meta
-                        .and_then(|m| m.get("name"))
-                        .and_then(|v| v.as_str())
-                        .unwrap_or(mod_id)
-                        .to_string();
-                    let version = ql
-                        .get("version")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("0.0.0")
-                        .to_string();
-                    return Some(ScannedModMetadata {
-                        file_name: file_name.to_string(),
-                        mod_id: mod_id.to_string(),
-                        name,
-                        version,
-                        loader: "Quilt".to_string(),
-                        depends: Vec::new(),
-                    });
-                }
+    if let Some(raw) = read_zip_text(&mut archive, "quilt.mod.json") {
+        if let Ok(val) = serde_json::from_str::<serde_json::Value>(&raw) {
+            let ql = val.get("quilt_loader").unwrap_or(&val);
+            if let Some(mod_id) = ql.get("id").and_then(|v| v.as_str()) {
+                let meta = ql.get("metadata");
+                let name = meta
+                    .and_then(|m| m.get("name"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or(mod_id)
+                    .to_string();
+                let version = ql
+                    .get("version")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("0.0.0")
+                    .to_string();
+                collect_nested_jar_ids(&mut archive, &[], 0, provided_ids);
+                return Some(ScannedModMetadata {
+                    file_name: file_name.to_string(),
+                    mod_id: mod_id.to_string(),
+                    name,
+                    version,
+                    loader: "Quilt".to_string(),
+                    depends: Vec::new(),
+                });
             }
         }
     }
@@ -134,56 +244,54 @@ fn extract_mod_metadata_from_jar(path: &Path, file_name: &str) -> Option<Scanned
         ("META-INF/neoforge.mods.toml", "NeoForge"),
         ("META-INF/mods.toml", "Forge"),
     ] {
-        if let Ok(entry) = archive.by_name(toml_path) {
-            let mut raw = String::new();
-            if entry
-                .take(MAX_MOD_META_BYTES + 1)
-                .read_to_string(&mut raw)
-                .is_ok_and(|n| (n as u64) <= MAX_MOD_META_BYTES)
-            {
-                if let Ok(parsed) = raw.parse::<toml::Value>() {
-                    if let Some(mods_arr) = parsed.get("mods").and_then(|v| v.as_array()) {
-                        if let Some(first) = mods_arr.first() {
-                            if let Some(mod_id) = first.get("modId").and_then(|v| v.as_str()) {
-                                let name = first
-                                    .get("displayName")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or(mod_id)
-                                    .to_string();
-                                let version = first
-                                    .get("version")
-                                    .and_then(|v| v.as_str())
-                                    .unwrap_or("0.0.0")
-                                    .to_string();
+        if let Some(raw) = read_zip_text(&mut archive, toml_path) {
+            if let Ok(parsed) = raw.parse::<toml::Value>() {
+                if let Some(mods_arr) = parsed.get("mods").and_then(|v| v.as_array()) {
+                    if let Some(first) = mods_arr.first() {
+                        if let Some(mod_id) = first.get("modId").and_then(|v| v.as_str()) {
+                            let name = first
+                                .get("displayName")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or(mod_id)
+                                .to_string();
+                            let version = first
+                                .get("version")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("0.0.0")
+                                .to_string();
 
-                                let mut depends = Vec::new();
-                                if let Some(dep_table) =
-                                    parsed.get("dependencies").and_then(|v| v.get(mod_id)).and_then(|v| v.as_array())
-                                {
-                                    for d in dep_table {
-                                        let mandatory = d
-                                            .get("mandatory")
-                                            .and_then(|v| v.as_bool())
-                                            .unwrap_or(false);
-                                        if mandatory {
-                                            if let Some(dep_id) = d.get("modId").and_then(|v| v.as_str()) {
-                                                if !BUILTIN_IGNORE_DEPS.contains(&dep_id) {
-                                                    depends.push(dep_id.to_string());
-                                                }
+                            let mut depends = Vec::new();
+                            if let Some(dep_table) = parsed
+                                .get("dependencies")
+                                .and_then(|v| v.get(mod_id))
+                                .and_then(|v| v.as_array())
+                            {
+                                for d in dep_table {
+                                    let mandatory = d
+                                        .get("mandatory")
+                                        .and_then(|v| v.as_bool())
+                                        .unwrap_or(false);
+                                    if mandatory {
+                                        if let Some(dep_id) =
+                                            d.get("modId").and_then(|v| v.as_str())
+                                        {
+                                            if !BUILTIN_IGNORE_DEPS.contains(&dep_id) {
+                                                depends.push(dep_id.to_string());
                                             }
                                         }
                                     }
                                 }
-
-                                return Some(ScannedModMetadata {
-                                    file_name: file_name.to_string(),
-                                    mod_id: mod_id.to_string(),
-                                    name,
-                                    version,
-                                    loader: loader_label.to_string(),
-                                    depends,
-                                });
                             }
+                            collect_nested_jar_ids(&mut archive, &[], 0, provided_ids);
+
+                            return Some(ScannedModMetadata {
+                                file_name: file_name.to_string(),
+                                mod_id: mod_id.to_string(),
+                                name,
+                                version,
+                                loader: loader_label.to_string(),
+                                depends,
+                            });
                         }
                     }
                 }
@@ -210,6 +318,7 @@ pub fn scan_instance_mods(
     }
 
     let mut scanned_mods = Vec::new();
+    let mut provided_ids: HashSet<String> = HashSet::new();
     for entry in std::fs::read_dir(&mods_dir)? {
         let entry = entry?;
         let path = entry.path();
@@ -220,13 +329,13 @@ pub fn scan_instance_mods(
         if !file_name.to_ascii_lowercase().ends_with(".jar") {
             continue;
         }
-        if let Some(meta) = extract_mod_metadata_from_jar(&path, &file_name) {
+        if let Some(meta) = extract_mod_metadata_from_jar(&path, &file_name, &mut provided_ids) {
             scanned_mods.push(meta);
         }
     }
 
     let mut by_id: HashMap<String, Vec<String>> = HashMap::new();
-    let mut present_ids: HashSet<String> = HashSet::new();
+    let mut present_ids: HashSet<String> = provided_ids;
     for m in &scanned_mods {
         present_ids.insert(m.mod_id.to_ascii_lowercase());
         by_id
@@ -369,6 +478,76 @@ mod tests {
             .issues
             .iter()
             .any(|i| i.issue_type == "MissingDependency" && i.missing_dep.as_deref() == Some("fabric-api")));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    fn build_fabric_jar_bytes(json_body: &str, nested: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut cursor = Cursor::new(Vec::new());
+        {
+            let mut w = zip::ZipWriter::new(&mut cursor);
+            w.start_file("fabric.mod.json", SimpleFileOptions::default())
+                .unwrap();
+            w.write_all(json_body.as_bytes()).unwrap();
+            for (path, bytes) in nested {
+                w.start_file(*path, SimpleFileOptions::default()).unwrap();
+                w.write_all(bytes).unwrap();
+            }
+            w.finish().unwrap();
+        }
+        cursor.into_inner()
+    }
+
+    #[test]
+    fn test_scan_resolves_jij_provides_and_mixinextras() {
+        let root = std::env::temp_dir().join(format!("mc_scan_jij_{}", uuid::Uuid::new_v4().simple()));
+        let mods_dir = root.join(".minecraft").join("mods");
+        std::fs::create_dir_all(&mods_dir).unwrap();
+
+        // 2-level nested JiJ: fabric-api -> nested-wrapper -> fabric-resource-loader-v0
+        let level2 = build_fabric_jar_bytes(
+            r#"{"id":"fabric-resource-loader-v0","name":"Resource Loader","version":"1.0","provides":["res-alias"]}"#,
+            &[],
+        );
+        let shared_lib = build_fabric_jar_bytes(
+            r#"{"id":"render-chest","name":"Render Chest","version":"2.0"}"#,
+            &[],
+        );
+        let level1 = build_fabric_jar_bytes(
+            r#"{"id":"nested-wrapper","version":"1.0","jars":[{"file":"META-INF/jars/res.jar"}]}"#,
+            &[("META-INF/jars/res.jar", &level2)],
+        );
+        let fapi = build_fabric_jar_bytes(
+            r#"{"id":"fabric-api","name":"Fabric API","version":"0.170.0","jars":[{"file":"META-INF/jars/wrap.jar"}]}"#,
+            &[("META-INF/jars/wrap.jar", &level1)],
+        );
+        std::fs::write(mods_dir.join("fabric-api.jar"), fapi).unwrap();
+
+        // Two top-level mods bundling the same JiJ library must NOT trigger DuplicateModId
+        let mod_a = build_fabric_jar_bytes(
+            r#"{"id":"skyblocker","name":"Skyblocker","version":"6.12","depends":{"fabric-api":"*","render-chest":"*","res-alias":"*"},"jars":[{"file":"META-INF/jars/rc.jar"}]}"#,
+            &[("META-INF/jars/rc.jar", &shared_lib)],
+        );
+        let mod_b = build_fabric_jar_bytes(
+            r#"{"id":"skyhanni","name":"SkyHanni","version":"9.10","depends":{"fabric-api":"*","render-chest":"*"},"jars":[{"file":"META-INF/jars/rc.jar"}]}"#,
+            &[("META-INF/jars/rc.jar", &shared_lib)],
+        );
+        std::fs::write(mods_dir.join("skyblocker.jar"), mod_a).unwrap();
+        std::fs::write(mods_dir.join("skyhanni.jar"), mod_b).unwrap();
+
+        // Lithium depending on bundled mixinextras
+        write_test_fabric_jar(
+            &mods_dir.join("lithium.jar"),
+            r#"{"id":"lithium","name":"Lithium","version":"0.26","depends":{"mixinextras":"*"}}"#,
+        );
+
+        let report = scan_instance_mods(&root, &ModLoaderType::Fabric).unwrap();
+        assert_eq!(report.total_mods, 4);
+        assert!(
+            report.issues.is_empty(),
+            "Expected zero issues, got: {:?}",
+            report.issues
+        );
 
         let _ = std::fs::remove_dir_all(&root);
     }

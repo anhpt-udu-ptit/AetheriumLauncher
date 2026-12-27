@@ -11,6 +11,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import net.minecraft.resources.Identifier;
+import org.lwjgl.PointerBuffer;
 import org.w3c.dom.NamedNodeMap;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
@@ -26,8 +27,10 @@ import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
+import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Iterator;
@@ -37,15 +40,18 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 
 /**
- * Real-image & animated GIF Wallpaper Engine for Aetherium Companion.
- * Loads 4 bundled 1280x720 HD artworks from mod resources, optional Vanilla panorama,
- * and arbitrary user-supplied PNG/JPG/JPEG/GIF wallpapers from config/aetherium/wallpapers/.
+ * Full-HD (2048x1152) Wallpaper & Animated GIF Engine for Aetherium Companion.
+ * Bundles the 8 curated 2000x1125 wallpapers, dynamic dominant-color extraction for custom
+ * PNG/JPG/GIF images, cover/contain/stretch fit modes, and native OS file picker import.
  */
 public final class AetheriumWallpaperManager {
+    public record WallpaperPalette(int accent, int accentHover, int canvasRgb, int surfaceRgb, int suggestedDim) {}
+
     public record WallpaperEntry(
             String id,
             String nameEn,
@@ -54,7 +60,8 @@ public final class AetheriumWallpaperManager {
             boolean animated,
             Path filePath,
             int swatch1,
-            int swatch2
+            int swatch2,
+            WallpaperPalette palette
     ) {
         public String name(boolean vi) { return vi ? nameVi : nameEn; }
     }
@@ -101,18 +108,39 @@ public final class AetheriumWallpaperManager {
         }
     }
 
-    private static final int MAX_STATIC_W = 1280;
-    private static final int MAX_STATIC_H = 720;
+    private static final int MAX_STATIC_W = 2048;
+    private static final int MAX_STATIC_H = 1152;
     private static final int MAX_GIF_W = 960;
     private static final int MAX_GIF_H = 540;
     private static final int MAX_GIF_FRAMES = 64;
 
     private static final List<WallpaperEntry> BUILT_IN = List.of(
-            new WallpaperEntry("lunar_citadel", "Lunar Citadel", "Thành Trì Ánh Trăng", false, false, null, 0xFF0F172A, 0xFF38BDF8),
-            new WallpaperEntry("anime_starlight", "Anime Starlight", "Bầu Trời Anime", false, false, null, 0xFF1E1B4B, 0xFF60A5FA),
-            new WallpaperEntry("anime_sakura", "Sakura Shrine", "Đền Hoa Anh Đào", false, false, null, 0xFF831843, 0xFFFDBA74),
-            new WallpaperEntry("cyber_aurora", "Alpine Aurora", "Cực Quang Đêm", false, false, null, 0xFF064E3B, 0xFF22D3EE),
-            new WallpaperEntry("vanilla", "Vanilla Panorama", "Nền Mặc Định MC", false, false, null, 0xFF3F3F46, 0xFFA1A1AA)
+            new WallpaperEntry("cobalt_wave", "Cobalt Wave", "Sóng Xanh Cobalt", false, false, null,
+                    0xFF06154A, 0xFF3B82F6,
+                    new WallpaperPalette(0xFF4F8CFF, 0xFF7FA9FF, 0x050A1F, 0x0A1230, 20)),
+            new WallpaperEntry("spider_neon", "Spider Neon", "Nhện Đỏ Tím", false, false, null,
+                    0xFF1A071C, 0xFFEC228F,
+                    new WallpaperPalette(0xFFE11D48, 0xFFF43F5E, 0x09050F, 0x130A1E, 14)),
+            new WallpaperEntry("mist_blade", "Mist Blade", "Kiếm Sương Mù", false, false, null,
+                    0xFF475569, 0xFFCBD5E1,
+                    new WallpaperPalette(0xFF93C5FD, 0xFFBFDBFE, 0x0B111C, 0x141D2C, 46)),
+            new WallpaperEntry("ultra_instinct", "Ultra Instinct", "Bản Năng Vô Cực", false, false, null,
+                    0xFF070A0F, 0xFFCBD5E1,
+                    new WallpaperPalette(0xFFE2E8F0, 0xFFFFFFFF, 0x06080C, 0x0E1219, 14)),
+            new WallpaperEntry("straw_hat", "Straw Hat", "Mũ Rơm Rực Lửa", false, false, null,
+                    0xFF7F1D1D, 0xFFEF4444,
+                    new WallpaperPalette(0xFFEF4444, 0xFFF87171, 0x120608, 0x1F0C0F, 34)),
+            new WallpaperEntry("fuji_maple", "Fuji Maple", "Phú Sĩ Lá Đỏ", false, false, null,
+                    0xFF991B1B, 0xFFF8FAFC,
+                    new WallpaperPalette(0xFFDC2626, 0xFFEF4444, 0x12080A, 0x1E1013, 46)),
+            new WallpaperEntry("ice_cavern", "Ice Cavern", "Hang Băng Minecraft", false, false, null,
+                    0xFF0C4A6E, 0xFF38BDF8,
+                    new WallpaperPalette(0xFF38BDF8, 0xFF7DD3FC, 0x051120, 0x0B1E36, 28)),
+            new WallpaperEntry("crimson_curtain", "Crimson Curtain", "Rèm Đỏ Ánh Trăng", false, false, null,
+                    0xFF450A0A, 0xFFFF2D2D,
+                    new WallpaperPalette(0xFFFF2D2D, 0xFFFF6B6B, 0x110305, 0x1C080B, 22)),
+            new WallpaperEntry("vanilla", "Vanilla Panorama", "Nền Mặc Định MC", false, false, null,
+                    0xFF3F3F46, 0xFFA1A1AA, null)
     );
 
     private static final ExecutorService LOADER = Executors.newSingleThreadExecutor(r -> {
@@ -124,8 +152,15 @@ public final class AetheriumWallpaperManager {
     private static final List<WallpaperEntry> CUSTOM_ENTRIES = new ArrayList<>();
     private static final Map<String, StaticTex> STATIC_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, AnimatedTex> GIF_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, WallpaperPalette> DYNAMIC_PALETTES = new ConcurrentHashMap<>();
     private static final Map<String, Boolean> LOADING = new ConcurrentHashMap<>();
     private static volatile boolean scannedOnce = false;
+
+    // Zero-alloc theme color sync cache
+    private static AetherTheme cachedBaseTheme = null;
+    private static String cachedWpKey = null;
+    private static WallpaperPalette cachedPalRef = null;
+    private static AetherTheme cachedSyncedTheme = null;
 
     private AetheriumWallpaperManager() {}
 
@@ -172,10 +207,13 @@ public final class AetheriumWallpaperManager {
                                 boolean isGif = lower.endsWith(".gif");
                                 int dot = fn.lastIndexOf('.');
                                 String base = dot > 0 ? fn.substring(0, dot) : fn;
+                                String id = "custom:" + fn;
+                                WallpaperPalette pal = DYNAMIC_PALETTES.get(id);
                                 CUSTOM_ENTRIES.add(new WallpaperEntry(
-                                        "custom:" + fn, base, base, true, isGif, p,
-                                        isGif ? 0xFF4C1D95 : 0xFF1E293B,
-                                        isGif ? 0xFFF472B6 : 0xFF38BDF8
+                                        id, base, base, true, isGif, p,
+                                        pal != null ? (pal.surfaceRgb() | 0xFF000000) : (isGif ? 0xFF4C1D95 : 0xFF1E293B),
+                                        pal != null ? (pal.accent() | 0xFF000000) : (isGif ? 0xFFF472B6 : 0xFF38BDF8),
+                                        pal
                                 ));
                             });
                 }
@@ -199,6 +237,71 @@ public final class AetheriumWallpaperManager {
         } catch (Throwable ignored) {}
     }
 
+    public static void pickAndImportWallpaper(Consumer<String> onImported) {
+        LOADER.submit(() -> {
+            String selected = openNativeImageDialog();
+            if (selected == null || selected.isBlank()) return;
+            try {
+                Path src = Path.of(selected.trim());
+                if (!Files.isRegularFile(src)) return;
+                String fn = src.getFileName().toString();
+                String lower = fn.toLowerCase(Locale.ROOT);
+                if (!(lower.endsWith(".png") || lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".gif"))) {
+                    return;
+                }
+                Path dir = wallpapersDir();
+                Files.createDirectories(dir);
+                Path dest = dir.resolve(fn);
+                Files.copy(src, dest, StandardCopyOption.REPLACE_EXISTING);
+                String id = "custom:" + fn;
+                // Evict stale texture if same filename was re-imported
+                STATIC_CACHE.remove(id);
+                GIF_CACHE.remove(id);
+                DYNAMIC_PALETTES.remove(id);
+                rescanCustomWallpapers();
+                Minecraft mc = Minecraft.getInstance();
+                if (mc != null && onImported != null) {
+                    mc.execute(() -> onImported.accept(id));
+                }
+            } catch (Throwable ignored) {}
+        });
+    }
+
+    private static String openNativeImageDialog() {
+        try {
+            Class<?> cls = Class.forName("org.lwjgl.util.tinyfd.TinyFileDialogs");
+            Method m = cls.getMethod("tinyfd_openFileDialog", CharSequence.class, CharSequence.class,
+                    PointerBuffer.class, CharSequence.class, boolean.class);
+            Object res = m.invoke(null, "Select Wallpaper (PNG/JPG/GIF)", wallpapersDir().toAbsolutePath().toString(),
+                    null, "Image Files (*.png;*.jpg;*.jpeg;*.gif)", false);
+            if (res instanceof String s && !s.isBlank()) return s;
+        } catch (Throwable ignored) {}
+
+        String os = System.getProperty("os.name", "").toLowerCase(Locale.ROOT);
+        try {
+            Process p;
+            if (os.contains("win")) {
+                String ps = "Add-Type -AssemblyName System.Windows.Forms; "
+                        + "$d = New-Object System.Windows.Forms.OpenFileDialog; "
+                        + "$d.Filter = 'Images (*.png;*.jpg;*.jpeg;*.gif)|*.png;*.jpg;*.jpeg;*.gif'; "
+                        + "$d.Title = 'Select Wallpaper'; "
+                        + "if ($d.ShowDialog() -eq 'OK') { [Console]::Write($d.FileName) }";
+                p = new ProcessBuilder("powershell.exe", "-NoProfile", "-STA", "-Command", ps).start();
+            } else if (os.contains("mac")) {
+                p = new ProcessBuilder("osascript", "-e",
+                        "POSIX path of (choose file of type {\"png\",\"jpg\",\"jpeg\",\"gif\"} with prompt \"Select Wallpaper\")").start();
+            } else {
+                p = new ProcessBuilder("zenity", "--file-selection", "--title=Select Wallpaper",
+                        "--file-filter=Images | *.png *.jpg *.jpeg *.gif").start();
+            }
+            String out = new String(p.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).trim();
+            p.waitFor();
+            return out.isBlank() ? null : out;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
     public static List<WallpaperEntry> listAll() {
         if (!scannedOnce) rescanCustomWallpapers();
         List<WallpaperEntry> out = new ArrayList<>(BUILT_IN);
@@ -216,6 +319,38 @@ public final class AetheriumWallpaperManager {
         return BUILT_IN.get(0);
     }
 
+    public static WallpaperPalette getPalette(String wallpaperId) {
+        WallpaperEntry entry = findById(wallpaperId);
+        if (entry.palette() != null) return entry.palette();
+        return DYNAMIC_PALETTES.get(entry.id());
+    }
+
+    public static AetherTheme applyWallpaperColors(AetherTheme base, String wallpaperId) {
+        if (base == null || "vanilla".equalsIgnoreCase(wallpaperId)) return base;
+        WallpaperPalette pal = getPalette(wallpaperId);
+        if (pal == null) return base;
+        if (base == cachedBaseTheme && wallpaperId.equals(cachedWpKey) && pal == cachedPalRef && cachedSyncedTheme != null) {
+            return cachedSyncedTheme;
+        }
+        AetherTheme synced = base.withWallpaperPalette(pal.accent(), pal.accentHover(), pal.canvasRgb(), pal.surfaceRgb());
+        cachedBaseTheme = base;
+        cachedWpKey = wallpaperId;
+        cachedPalRef = pal;
+        cachedSyncedTheme = synced;
+        return synced;
+    }
+
+    public static int getEffectiveDimAlpha(String wallpaperId, int userDimPercent) {
+        int clamped = Math.max(0, Math.min(80, userDimPercent));
+        WallpaperPalette pal = getPalette(wallpaperId);
+        int effectivePct = clamped;
+        if (pal != null && pal.suggestedDim() >= 40) {
+            // Subtle floor on very bright wallpapers so white text stays crisp
+            effectivePct = Math.max(clamped, 30);
+        }
+        return Math.round(effectivePct * 2.55f);
+    }
+
     public static String cycleNext(String currentId) {
         List<WallpaperEntry> all = listAll();
         for (int i = 0; i < all.size(); i++) {
@@ -226,30 +361,12 @@ public final class AetheriumWallpaperManager {
         return all.get(0).id();
     }
 
-    public static void releaseUnusedExcept(String activeId) {
-        Minecraft mc = Minecraft.getInstance();
-        if (mc == null || mc.getTextureManager() == null) return;
-        for (var it = STATIC_CACHE.entrySet().iterator(); it.hasNext(); ) {
-            var e = it.next();
-            if (!e.getKey().equals(activeId)) {
-                try { mc.getTextureManager().release(e.getValue().id()); } catch (Throwable ignored) {}
-                it.remove();
-            }
-        }
-        for (var it = GIF_CACHE.entrySet().iterator(); it.hasNext(); ) {
-            var e = it.next();
-            if (!e.getKey().equals(activeId)) {
-                try { mc.getTextureManager().release(e.getValue().id); } catch (Throwable ignored) {}
-                it.remove();
-            }
-        }
+    public static boolean renderWallpaper(GuiGraphicsExtractor g, int screenW, int screenH, AetherTheme theme, String wallpaperId) {
+        return renderWallpaper(g, screenW, screenH, theme, wallpaperId, "cover");
     }
 
-    /**
-     * Renders the active real image or animated GIF cover-fitted across the entire screen.
-     * Returns false only when set to "vanilla" so Minecraft renders its default panorama.
-     */
-    public static boolean renderWallpaper(GuiGraphicsExtractor g, int screenW, int screenH, AetherTheme theme, String wallpaperId) {
+    public static boolean renderWallpaper(GuiGraphicsExtractor g, int screenW, int screenH, AetherTheme theme,
+                                          String wallpaperId, String fitMode) {
         if ("vanilla".equalsIgnoreCase(wallpaperId)) return false;
         WallpaperEntry entry = findById(wallpaperId);
         if ("vanilla".equalsIgnoreCase(entry.id())) return false;
@@ -257,24 +374,46 @@ public final class AetheriumWallpaperManager {
         AnimatedTex gif = GIF_CACHE.get(entry.id());
         if (gif != null) {
             gif.tickAndUpload();
-            drawCoverFitted(g, gif.id, gif.width, gif.height, screenW, screenH);
+            drawFitted(g, gif.id, gif.width, gif.height, screenW, screenH, fitMode);
             return true;
         }
 
         StaticTex st = STATIC_CACHE.get(entry.id());
         if (st != null) {
-            drawCoverFitted(g, st.id(), st.width(), st.height(), screenW, screenH);
+            drawFitted(g, st.id(), st.width(), st.height(), screenW, screenH, fitMode);
             return true;
         }
 
-        // Kick off async background decode on daemon thread — zero main-thread stutter
         requestLoad(entry);
-        // Sleek solid dark fallback strictly during the first few milliseconds of decode
         g.fill(0, 0, screenW, screenH, theme.canvas | 0xFF000000);
         return true;
     }
 
-    private static void drawCoverFitted(GuiGraphicsExtractor g, Identifier texId, int texW, int texH, int screenW, int screenH) {
+    private static void drawFitted(GuiGraphicsExtractor g, Identifier texId, int texW, int texH,
+                                   int screenW, int screenH, String fitMode) {
+        String mode = fitMode == null ? "cover" : fitMode.toLowerCase(Locale.ROOT);
+        if ("stretch".equals(mode)) {
+            g.blit(RenderPipelines.GUI_TEXTURED, texId,
+                    0, 0, 0f, 0f, screenW, screenH, texW, texH, texW, texH, 0xFFFFFFFF);
+            return;
+        }
+        if ("contain".equals(mode)) {
+            g.fill(0, 0, screenW, screenH, 0xFF05070C);
+            float imgAspect = (float) texW / Math.max(1f, texH);
+            float scrAspect = (float) screenW / Math.max(1f, screenH);
+            int dw = screenW, dh = screenH, dx = 0, dy = 0;
+            if (scrAspect > imgAspect) {
+                dw = Math.round(screenH * imgAspect);
+                dx = (screenW - dw) / 2;
+            } else {
+                dh = Math.round(screenW / imgAspect);
+                dy = (screenH - dh) / 2;
+            }
+            g.blit(RenderPipelines.GUI_TEXTURED, texId,
+                    dx, dy, 0f, 0f, dw, dh, texW, texH, texW, texH, 0xFFFFFFFF);
+            return;
+        }
+        // Default: cover
         float imgAspect = (float) texW / Math.max(1f, texH);
         float scrAspect = (float) screenW / Math.max(1f, screenH);
         float u0 = 0f, v0 = 0f;
@@ -287,12 +426,9 @@ public final class AetheriumWallpaperManager {
             u0 = (texW - regW) * 0.5f;
         }
         g.blit(RenderPipelines.GUI_TEXTURED, texId,
-                0, 0,
-                u0, v0,
-                screenW, screenH,
+                0, 0, u0, v0, screenW, screenH,
                 Math.max(1, Math.round(regW)), Math.max(1, Math.round(regH)),
-                texW, texH,
-                0xFFFFFFFF);
+                texW, texH, 0xFFFFFFFF);
     }
 
     private static void requestLoad(WallpaperEntry entry) {
@@ -314,7 +450,7 @@ public final class AetheriumWallpaperManager {
                 if (entry.animated()) {
                     loadGifAsync(entry.id(), bytes);
                 } else {
-                    loadStaticAsync(entry.id(), bytes);
+                    loadStaticAsync(entry.id(), bytes, entry.custom());
                 }
             } catch (Throwable ignored) {
             } finally {
@@ -323,7 +459,7 @@ public final class AetheriumWallpaperManager {
         });
     }
 
-    private static void loadStaticAsync(String key, byte[] bytes) throws Exception {
+    private static void loadStaticAsync(String key, byte[] bytes, boolean extractPal) throws Exception {
         BufferedImage raw = ImageIO.read(new ByteArrayInputStream(bytes));
         if (raw == null) return;
         int tw = Math.min(MAX_STATIC_W, raw.getWidth());
@@ -335,7 +471,11 @@ public final class AetheriumWallpaperManager {
         tw = Math.max(64, tw);
         th = Math.max(64, th);
 
-        BufferedImage scaled = scaleImage(raw, tw, th);
+        BufferedImage scaled = (tw == raw.getWidth() && th == raw.getHeight()) ? raw : scaleImage(raw, tw, th);
+        if (extractPal) {
+            DYNAMIC_PALETTES.put(key, extractPalette(scaled));
+        }
+
         NativeImage img = new NativeImage(NativeImage.Format.RGBA, tw, th, true);
         for (int y = 0; y < th; y++) {
             for (int x = 0; x < tw; x++) {
@@ -355,7 +495,7 @@ public final class AetheriumWallpaperManager {
         try (ImageInputStream iis = ImageIO.createImageInputStream(new ByteArrayInputStream(bytes))) {
             Iterator<ImageReader> readers = ImageIO.getImageReadersByFormatName("gif");
             if (!readers.hasNext()) {
-                loadStaticAsync(key, bytes);
+                loadStaticAsync(key, bytes, true);
                 return;
             }
             ImageReader reader = readers.next();
@@ -364,7 +504,6 @@ public final class AetheriumWallpaperManager {
                 int total = reader.getNumImages(true);
                 if (total <= 0) return;
 
-                // Determine logical canvas size
                 int canvasW = 0, canvasH = 0;
                 IIOMetadata streamMeta = reader.getStreamMetadata();
                 if (streamMeta != null) {
@@ -379,6 +518,7 @@ public final class AetheriumWallpaperManager {
                 BufferedImage firstRaw = reader.read(0);
                 if (canvasW <= 0) canvasW = firstRaw.getWidth();
                 if (canvasH <= 0) canvasH = firstRaw.getHeight();
+                DYNAMIC_PALETTES.put(key, extractPalette(firstRaw));
 
                 int targetW = Math.min(MAX_GIF_W, canvasW);
                 int targetH = Math.round(canvasH * (targetW / (float) Math.max(1, canvasW)));
@@ -424,11 +564,7 @@ public final class AetheriumWallpaperManager {
                         }
                     }
 
-                    BufferedImage snapshot = null;
-                    if ("restoreToPrevious".equals(disposal)) {
-                        snapshot = copyImage(master);
-                    }
-
+                    BufferedImage snapshot = "restoreToPrevious".equals(disposal) ? copyImage(master) : null;
                     Graphics2D g2 = master.createGraphics();
                     g2.drawImage(frame, left, top, null);
                     g2.dispose();
@@ -469,8 +605,58 @@ public final class AetheriumWallpaperManager {
                 reader.dispose();
             }
         } catch (Throwable ignored) {
-            try { loadStaticAsync(key, bytes); } catch (Throwable ignored2) {}
+            try { loadStaticAsync(key, bytes, true); } catch (Throwable ignored2) {}
         }
+    }
+
+    private static WallpaperPalette extractPalette(BufferedImage img) {
+        int stepX = Math.max(1, img.getWidth() / 48);
+        int stepY = Math.max(1, img.getHeight() / 48);
+        long rSum = 0, gSum = 0, bSum = 0, count = 0;
+        long lumaSum = 0;
+        float[] hsb = new float[3];
+        int[] hueBins = new int[12];
+        float[] hueSat = new float[12];
+
+        for (int y = 0; y < img.getHeight(); y += stepY) {
+            for (int x = 0; x < img.getWidth(); x += stepX) {
+                int rgb = img.getRGB(x, y);
+                int r = (rgb >>> 16) & 0xFF, g = (rgb >>> 8) & 0xFF, b = rgb & 0xFF;
+                rSum += r; gSum += g; bSum += b;
+                lumaSum += Math.round(0.299f * r + 0.587f * g + 0.114f * b);
+                count++;
+                Color.RGBtoHSB(r, g, b, hsb);
+                if (hsb[1] > 0.25f && hsb[2] > 0.22f) {
+                    int bin = Math.min(11, (int) (hsb[0] * 12f));
+                    hueBins[bin]++;
+                    hueSat[bin] += hsb[1] * hsb[2];
+                }
+            }
+        }
+        int bestBin = -1;
+        float bestScore = 0f;
+        for (int i = 0; i < 12; i++) {
+            float score = hueBins[i] * 0.4f + hueSat[i];
+            if (score > bestScore) { bestScore = score; bestBin = i; }
+        }
+        int accent;
+        int accentHover;
+        if (bestBin >= 0) {
+            float h = (bestBin + 0.5f) / 12f;
+            accent = Color.HSBtoRGB(h, 0.72f, 0.96f);
+            accentHover = Color.HSBtoRGB(h, 0.58f, 1.0f);
+        } else {
+            accent = 0xFFE2E8F0;
+            accentHover = 0xFFFFFFFF;
+        }
+        int avgR = (int) (rSum / Math.max(1, count));
+        int avgG = (int) (gSum / Math.max(1, count));
+        int avgB = (int) (bSum / Math.max(1, count));
+        int canvasRgb = ((avgR / 10 + 4) << 16) | ((avgG / 10 + 5) << 8) | (avgB / 10 + 8);
+        int surfaceRgb = ((avgR / 7 + 8) << 16) | ((avgG / 7 + 10) << 8) | (avgB / 7 + 14);
+        int avgLuma = (int) (lumaSum / Math.max(1, count));
+        int suggestedDim = avgLuma > 140 ? 44 : (avgLuma > 95 ? 30 : 20);
+        return new WallpaperPalette(accent, accentHover, canvasRgb, surfaceRgb, suggestedDim);
     }
 
     private static void registerStaticTexture(String key, NativeImage img, int w, int h) {
@@ -509,7 +695,8 @@ public final class AetheriumWallpaperManager {
     private static BufferedImage scaleImage(BufferedImage src, int tw, int th) {
         BufferedImage dst = new BufferedImage(tw, th, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g2 = dst.createGraphics();
-        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
+        g2.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g2.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
         g2.drawImage(src, 0, 0, tw, th, null);
         g2.dispose();
         return dst;

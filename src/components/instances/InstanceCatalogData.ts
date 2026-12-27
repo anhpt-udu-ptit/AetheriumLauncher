@@ -1,363 +1,230 @@
-import type { ContentItem, ModLoaderType } from '../../types';
+import mc26Banner from '../../assets/mc-eras/mc-26.webp';
+import mc121Banner from '../../assets/mc-eras/mc-1.21.webp';
+import mc120Banner from '../../assets/mc-eras/mc-1.20.webp';
+import mc119Banner from '../../assets/mc-eras/mc-1.19.webp';
+import mc118Banner from '../../assets/mc-eras/mc-1.18.webp';
+import mc117Banner from '../../assets/mc-eras/mc-1.17.webp';
+import mc116Banner from '../../assets/mc-eras/mc-1.16.webp';
+import mc112Banner from '../../assets/mc-eras/mc-1.12.webp';
+import mc18Banner from '../../assets/mc-eras/mc-1.8.webp';
+import mc17Banner from '../../assets/mc-eras/mc-1.7.webp';
 
 export type InstanceCatalogMode = 'aetherium' | 'modpacks' | 'vanilla';
 
 export interface CatalogVersionEntry {
   id: string;
+  branchLabel: string;
+  branchPrefix: string;
   mcVersion: string;
+  versions: string[];
   title: string;
   era: string;
-  defaultLoader: ModLoaderType;
+  defaultLoader: 'Vanilla';
   recommendedRamMb: number;
   descriptionVi: string;
   descriptionEn: string;
+  bannerUrl: string;
   gradient: string;
   glow: string;
 }
-
-export interface CuratedModpackEntry {
-  id: string;
-  slug: string;
-  title: string;
-  author: string;
-  mcVersion: string;
-  loader: ModLoaderType;
-  descriptionVi: string;
-  descriptionEn: string;
-  gradient: string;
-  glow: string;
-  accent: string;
-  iconUrl?: string | null;
-  downloads?: number;
-  contentItem?: ContentItem;
-}
-
-export const AETHERIUM_ERAS: CatalogVersionEntry[] = [
-  {
-    id: 'ae-1.21.4',
-    mcVersion: '1.21.4',
-    title: 'Aetherium 1.21',
-    era: 'TRICKY TRIALS',
-    defaultLoader: 'Fabric',
-    recommendedRamMb: 4096,
-    descriptionVi:
-      'Phiên bản Fabric tối ưu FPS cao, hỗ trợ shader Iris, mod PvP/SMP hiện đại và giao diện Aetherium.',
-    descriptionEn:
-      'High-FPS Fabric profile with modern shader, PvP/SMP mod support, and Aetherium tuning.',
-    gradient: 'linear-gradient(155deg, #1E3A4C 0%, #0F2D36 45%, #7C3F1E 100%)',
-    glow: 'rgba(56, 189, 248, 0.30)',
-  },
-  {
-    id: 'ae-1.21.1',
-    mcVersion: '1.21.1',
-    title: 'Aetherium 1.21.1',
-    era: 'TRICKY TRIALS',
-    defaultLoader: 'Fabric',
-    recommendedRamMb: 4096,
-    descriptionVi:
-      'Bản ổn định nhất cho hệ sinh thái mod 1.21 (Sodium, Create, Hypixel SkyBlock, Cobblemon).',
-    descriptionEn:
-      'Most stable 1.21 release for popular mods (Sodium, Create, Hypixel SkyBlock, Cobblemon).',
-    gradient: 'linear-gradient(155deg, #164E63 0%, #134E4A 50%, #0F172A 100%)',
-    glow: 'rgba(45, 212, 191, 0.28)',
-  },
-  {
-    id: 'ae-1.20.4',
-    mcVersion: '1.20.4',
-    title: 'Aetherium 1.20',
-    era: 'TRAILS & TALES',
-    defaultLoader: 'Fabric',
-    recommendedRamMb: 4096,
-    descriptionVi:
-      'Tối ưu cho máy chủ SMP và cộng đồng Việt Nam, nhẹ nhàng với bộ cờ JVM AikarG1GC.',
-    descriptionEn:
-      'Optimized for SMP servers with balanced memory allocation and smooth frame pacing.',
-    gradient: 'linear-gradient(155deg, #4C1D42 0%, #2A1B3D 48%, #8A4F2B 100%)',
-    glow: 'rgba(244, 114, 182, 0.28)',
-  },
-  {
-    id: 'ae-1.20.1',
-    mcVersion: '1.20.1',
-    title: 'Aetherium 1.20.1',
-    era: 'MODDED CLASSIC',
-    defaultLoader: 'Fabric',
-    recommendedRamMb: 6144,
-    descriptionVi:
-      'Phiên bản vàng của modpack hiện đại với hàng nghìn mod tối ưu và nội dung phong phú.',
-    descriptionEn:
-      'Golden era for modern modpacks with thousands of community mods and shaders.',
-    gradient: 'linear-gradient(155deg, #581C87 0%, #312E81 52%, #0F172A 100%)',
-    glow: 'rgba(167, 139, 250, 0.28)',
-  },
-  {
-    id: 'ae-1.19.4',
-    mcVersion: '1.19.4',
-    title: 'Aetherium 1.19',
-    era: 'WILD UPDATE',
-    defaultLoader: 'Fabric',
-    recommendedRamMb: 4096,
-    descriptionVi: 'Khám phá Deep Dark, Warden và Ancient City với hiệu năng mượt mà.',
-    descriptionEn: 'Explore the Deep Dark and Ancient Cities with crisp performance.',
-    gradient: 'linear-gradient(155deg, #0D2F2C 0%, #0C232B 50%, #1F4A32 100%)',
-    glow: 'rgba(52, 211, 153, 0.26)',
-  },
-  {
-    id: 'ae-1.18.2',
-    mcVersion: '1.18.2',
-    title: 'Aetherium 1.18',
-    era: 'CAVES & CLIFFS II',
-    defaultLoader: 'Fabric',
-    recommendedRamMb: 4096,
-    descriptionVi: 'Địa hình núi cao và hang động khổng lồ với tốc độ tải chunk nhanh.',
-    descriptionEn: 'Dramatic mountain ranges and cavernous generation with fast chunk loading.',
-    gradient: 'linear-gradient(155deg, #27224C 0%, #19263D 50%, #134E4A 100%)',
-    glow: 'rgba(129, 140, 248, 0.28)',
-  },
-  {
-    id: 'ae-1.16.5',
-    mcVersion: '1.16.5',
-    title: 'Aetherium 1.16',
-    era: 'NETHER UPDATE',
-    defaultLoader: 'Fabric',
-    recommendedRamMb: 4096,
-    descriptionVi: 'Bản Nether huyền thoại, phù hợp Speedrun và PvP thế hệ mới.',
-    descriptionEn: 'Iconic Nether Update release tailored for speedrunning and SMP.',
-    gradient: 'linear-gradient(155deg, #4C131C 0%, #250D1A 52%, #9A3412 100%)',
-    glow: 'rgba(251, 146, 60, 0.28)',
-  },
-  {
-    id: 'ae-1.12.2',
-    mcVersion: '1.12.2',
-    title: 'Aetherium 1.12',
-    era: 'WORLD OF COLOR',
-    defaultLoader: 'Forge',
-    recommendedRamMb: 4096,
-    descriptionVi: 'Kỷ nguyên modpack Forge cổ điển (RLCraft, SkyFactory, Pixelmon).',
-    descriptionEn: 'Classic Forge modpack era (RLCraft, SkyFactory, Pixelmon).',
-    gradient: 'linear-gradient(155deg, #1E3A8A 0%, #312E81 52%, #7E22CE 100%)',
-    glow: 'rgba(96, 165, 250, 0.28)',
-  },
-  {
-    id: 'ae-1.8.9',
-    mcVersion: '1.8.9',
-    title: 'Aetherium 1.8',
-    era: 'BOUNTIFUL PvP',
-    defaultLoader: 'Forge',
-    recommendedRamMb: 3072,
-    descriptionVi: 'Chuẩn PvP BedWars / SkyWars / Duels độ trễ thấp cho Hypixel & Minemen.',
-    descriptionEn: 'Low-latency BedWars, SkyWars, and Duels setup for competitive PvP.',
-    gradient: 'linear-gradient(155deg, #0C4A6E 0%, #134E4A 55%, #166534 100%)',
-    glow: 'rgba(52, 211, 153, 0.30)',
-  },
-];
 
 export const VANILLA_ERAS: CatalogVersionEntry[] = [
   {
-    id: 'va-1.21.4',
-    mcVersion: '1.21.4',
-    title: 'Vanilla 1.21.4',
-    era: 'GARDEN AWAKENS',
+    id: 'va-26',
+    branchLabel: '26.x',
+    branchPrefix: '26.',
+    mcVersion: '26.4.1',
+    versions: ['26.4.1', '26.4', '26.3', '26.2', '26.1.2', '26.1.1', '26.1'],
+    title: 'Vanilla 26.x',
+    era: 'CHAOS CUBED',
     defaultLoader: 'Vanilla',
     recommendedRamMb: 4096,
-    descriptionVi: 'Minecraft gốc nguyên bản từ Mojang, không mod, tương thích mọi server Vanilla.',
-    descriptionEn: 'Pure official Mojang release with zero modifications.',
-    gradient: 'linear-gradient(155deg, #14532D 0%, #0F2D36 55%, #3F6212 100%)',
-    glow: 'rgba(74, 222, 128, 0.28)',
+    descriptionVi:
+      'Các bản phát hành Minecraft 26.x mới nhất từ Mojang, giữ nguyên trải nghiệm gốc và hỗ trợ đầy đủ Java 25.',
+    descriptionEn:
+      'Latest Minecraft 26.x official Mojang releases with pure gameplay and full Java 25 support.',
+    bannerUrl: mc26Banner,
+    gradient: 'linear-gradient(155deg, #3B1D5E 0%, #1E293B 52%, #0F766E 100%)',
+    glow: 'rgba(56, 189, 248, 0.28)',
   },
   {
-    id: 'va-1.21.1',
-    mcVersion: '1.21.1',
-    title: 'Vanilla 1.21.1',
+    id: 'va-1.21',
+    branchLabel: '1.21.x',
+    branchPrefix: '1.21',
+    mcVersion: '1.21.11',
+    versions: [
+      '1.21.11',
+      '1.21.10',
+      '1.21.9',
+      '1.21.8',
+      '1.21.7',
+      '1.21.6',
+      '1.21.5',
+      '1.21.4',
+      '1.21.3',
+      '1.21.2',
+      '1.21.1',
+      '1.21',
+    ],
+    title: 'Vanilla 1.21.x',
     era: 'TRICKY TRIALS',
     defaultLoader: 'Vanilla',
     recommendedRamMb: 4096,
-    descriptionVi: 'Thử thách Trial Chambers, Breeze và Mace nguyên bản.',
-    descriptionEn: 'Official Tricky Trials update with Trial Chambers and the Mace.',
+    descriptionVi:
+      'Nhánh 1.21 nguyên bản với Trial Chambers, Breeze, Mace, Pale Garden và các bản cập nhật Game Drops.',
+    descriptionEn:
+      'Official 1.21.x series featuring Trial Chambers, the Mace, Pale Garden, and Game Drops.',
+    bannerUrl: mc121Banner,
     gradient: 'linear-gradient(155deg, #1E3A4C 0%, #0F2D36 50%, #7C3F1E 100%)',
     glow: 'rgba(56, 189, 248, 0.25)',
   },
   {
-    id: 'va-1.20.4',
-    mcVersion: '1.20.4',
-    title: 'Vanilla 1.20.4',
+    id: 'va-1.20',
+    branchLabel: '1.20.x',
+    branchPrefix: '1.20',
+    mcVersion: '1.20.6',
+    versions: ['1.20.6', '1.20.5', '1.20.4', '1.20.3', '1.20.2', '1.20.1', '1.20'],
+    title: 'Vanilla 1.20.x',
     era: 'TRAILS & TALES',
     defaultLoader: 'Vanilla',
     recommendedRamMb: 4096,
-    descriptionVi: 'Rừng anh đào Cherry Blossom, khảo cổ học và lạc đà nguyên bản.',
-    descriptionEn: 'Cherry Grove biomes, archaeology, and camels in pure Vanilla.',
+    descriptionVi:
+      'Rừng anh đào Cherry Grove, khảo cổ học, lạc đà và Sniffer nguyên bản ổn định cho mọi máy chủ.',
+    descriptionEn:
+      'Cherry Grove biomes, archaeology, camels, and the Sniffer across the 1.20.x releases.',
+    bannerUrl: mc120Banner,
     gradient: 'linear-gradient(155deg, #4C1D42 0%, #2A1B3D 50%, #8A4F2B 100%)',
     glow: 'rgba(244, 114, 182, 0.26)',
   },
   {
-    id: 'va-1.20.1',
-    mcVersion: '1.20.1',
-    title: 'Vanilla 1.20.1',
-    era: 'TRAILS & TALES',
-    defaultLoader: 'Vanilla',
-    recommendedRamMb: 4096,
-    descriptionVi: 'Phiên bản ổn định được nhiều máy chủ sinh tồn và cộng đồng tin dùng.',
-    descriptionEn: 'Widely supported survival release across multiplayer servers.',
-    gradient: 'linear-gradient(155deg, #581C87 0%, #312E81 52%, #0F172A 100%)',
-    glow: 'rgba(167, 139, 250, 0.25)',
-  },
-  {
-    id: 'va-1.19.4',
+    id: 'va-1.19',
+    branchLabel: '1.19.x',
+    branchPrefix: '1.19',
     mcVersion: '1.19.4',
-    title: 'Vanilla 1.19.4',
-    era: 'WILD UPDATE',
+    versions: ['1.19.4', '1.19.3', '1.19.2', '1.19.1', '1.19'],
+    title: 'Vanilla 1.19.x',
+    era: 'THE WILD UPDATE',
     defaultLoader: 'Vanilla',
     recommendedRamMb: 4096,
-    descriptionVi: 'Đầm lầy ngập mặn, Allay và Deep Dark cổ đại nguyên bản.',
-    descriptionEn: 'Mangrove swamps, Allays, and the ancient Deep Dark.',
+    descriptionVi: 'Đầm lầy ngập mặn, Allay, ếch và Deep Dark cổ đại với Warden nguyên bản.',
+    descriptionEn: 'Mangrove swamps, Allays, frogs, and the ancient Deep Dark with the Warden.',
+    bannerUrl: mc119Banner,
     gradient: 'linear-gradient(155deg, #0D2F2C 0%, #0C232B 50%, #1F4A32 100%)',
     glow: 'rgba(45, 212, 191, 0.24)',
   },
   {
-    id: 'va-1.18.2',
+    id: 'va-1.18',
+    branchLabel: '1.18.x',
+    branchPrefix: '1.18',
     mcVersion: '1.18.2',
-    title: 'Vanilla 1.18.2',
+    versions: ['1.18.2', '1.18.1', '1.18'],
+    title: 'Vanilla 1.18.x',
     era: 'CAVES & CLIFFS II',
     defaultLoader: 'Vanilla',
     recommendedRamMb: 4096,
-    descriptionVi: 'Độ cao thế giới mở rộng từ Y -64 đến 320 cùng hang Lush & Dripstone.',
-    descriptionEn: 'Expanded world height with lush and dripstone caves.',
+    descriptionVi: 'Độ cao thế giới mở rộng từ Y -64 đến 320 cùng hang Lush & Dripstone hùng vĩ.',
+    descriptionEn: 'Expanded world height from Y -64 to 320 with lush and dripstone caves.',
+    bannerUrl: mc118Banner,
     gradient: 'linear-gradient(155deg, #27224C 0%, #19263D 50%, #134E4A 100%)',
     glow: 'rgba(167, 139, 250, 0.25)',
   },
   {
-    id: 'va-1.17.1',
+    id: 'va-1.17',
+    branchLabel: '1.17.x',
+    branchPrefix: '1.17',
     mcVersion: '1.17.1',
-    title: 'Vanilla 1.17.1',
+    versions: ['1.17.1', '1.17'],
+    title: 'Vanilla 1.17.x',
     era: 'CAVES & CLIFFS I',
     defaultLoader: 'Vanilla',
     recommendedRamMb: 4096,
     descriptionVi: 'Axolotl, dê núi, quặng đồng và tinh thể Amethyst nguyên bản.',
     descriptionEn: 'Axolotls, goats, copper, and amethyst geodes.',
+    bannerUrl: mc117Banner,
     gradient: 'linear-gradient(155deg, #312E81 0%, #1E293B 52%, #0E7490 100%)',
     glow: 'rgba(96, 165, 250, 0.26)',
   },
   {
-    id: 'va-1.16.5',
+    id: 'va-1.16',
+    branchLabel: '1.16.x',
+    branchPrefix: '1.16',
     mcVersion: '1.16.5',
-    title: 'Vanilla 1.16.5',
+    versions: ['1.16.5', '1.16.4', '1.16.3', '1.16.2', '1.16.1', '1.16'],
+    title: 'Vanilla 1.16.x',
     era: 'NETHER UPDATE',
     defaultLoader: 'Vanilla',
     recommendedRamMb: 3072,
-    descriptionVi: 'Trang bị Netherite, Piglin và 4 quần xã Nether mới.',
-    descriptionEn: 'Netherite gear, Piglins, and four new Nether biomes.',
+    descriptionVi: 'Trang bị Netherite, Piglin và 4 quần xã Nether hoàn toàn mới.',
+    descriptionEn: 'Netherite gear, Piglins, and four overhauled Nether biomes.',
+    bannerUrl: mc116Banner,
     gradient: 'linear-gradient(155deg, #4C131C 0%, #250D1A 52%, #9A3412 100%)',
     glow: 'rgba(251, 146, 60, 0.26)',
   },
   {
-    id: 'va-1.12.2',
+    id: 'va-1.12',
+    branchLabel: '1.12.x',
+    branchPrefix: '1.12',
     mcVersion: '1.12.2',
-    title: 'Vanilla 1.12.2',
+    versions: ['1.12.2', '1.12.1', '1.12'],
+    title: 'Vanilla 1.12.x',
     era: 'WORLD OF COLOR',
     defaultLoader: 'Vanilla',
     recommendedRamMb: 2048,
     descriptionVi: 'Bê tông rực rỡ, vẹt và trải nghiệm sinh tồn cổ điển siêu nhẹ.',
     descriptionEn: 'Vibrant concrete blocks, parrots, and ultra-lightweight survival.',
+    bannerUrl: mc112Banner,
     gradient: 'linear-gradient(155deg, #1E3A8A 0%, #312E81 52%, #7E22CE 100%)',
     glow: 'rgba(96, 165, 250, 0.26)',
   },
   {
-    id: 'va-1.8.9',
+    id: 'va-1.8',
+    branchLabel: '1.8.x',
+    branchPrefix: '1.8',
     mcVersion: '1.8.9',
-    title: 'Vanilla 1.8.9',
+    versions: ['1.8.9', '1.8.8', '1.8.7', '1.8.6', '1.8.5', '1.8.4', '1.8.3', '1.8.2', '1.8.1', '1.8'],
+    title: 'Vanilla 1.8.x',
     era: 'BOUNTIFUL UPDATE',
     defaultLoader: 'Vanilla',
     recommendedRamMb: 2048,
-    descriptionVi: 'Cơ chế chiến đấu 1.8 cổ điển nguyên bản cho PvP.',
-    descriptionEn: 'Classic 1.8 combat mechanics in pure Vanilla.',
+    descriptionVi: 'Cơ chế chiến đấu 1.8 cổ điển nguyên bản cho PvP độ trễ thấp.',
+    descriptionEn: 'Classic 1.8 combat mechanics in pure Vanilla for low-latency PvP.',
+    bannerUrl: mc18Banner,
     gradient: 'linear-gradient(155deg, #0C4A6E 0%, #134E4A 55%, #166534 100%)',
     glow: 'rgba(52, 211, 153, 0.26)',
   },
-];
-
-export const CURATED_MODPACKS: CuratedModpackEntry[] = [
   {
-    id: '1KVo5zza',
-    slug: 'fabulously-optimized',
-    title: 'Fabulously Optimized',
-    author: 'robotkoer',
-    mcVersion: '1.21.4',
-    loader: 'Fabric',
-    descriptionVi: 'Gói mod tối ưu FPS & đồ họa thay thế OptiFine nhẹ nhất, giữ nguyên cảm giác Vanilla.',
-    descriptionEn: 'Lightweight FPS & shader pack designed as a modern OptiFine replacement.',
-    gradient: 'linear-gradient(155deg, #1E3A8A 0%, #0F2D36 55%, #065F46 100%)',
-    glow: 'rgba(52, 211, 153, 0.30)',
-    accent: '#34D399',
-  },
-  {
-    id: 'BYfVnHa7',
-    slug: 'simply-optimized',
-    title: 'Simply Optimized',
-    author: 'HyperSoop',
-    mcVersion: '1.21.4',
-    loader: 'Fabric',
-    descriptionVi: 'Tập trung 100% vào FPS tối đa và giảm giật lag cho máy cấu hình thấp.',
-    descriptionEn: 'Pure performance-focused pack maximizing FPS and reducing stutter.',
-    gradient: 'linear-gradient(155deg, #0F172A 0%, #1E293B 55%, #0284C7 100%)',
-    glow: 'rgba(56, 189, 248, 0.30)',
-    accent: '#38BDF8',
-  },
-  {
-    id: 'k2ZPuTBm',
-    slug: 'skyblocker-modpack',
-    title: 'Hypixel SkyBlock Enhanced',
-    author: 'Skyblocker Team',
-    mcVersion: '1.21.4',
-    loader: 'Fabric',
-    descriptionVi: 'Gói mod chuyên dụng cho Hypixel SkyBlock: UI gọn, Dungeons, Slayer, Auction helper.',
-    descriptionEn: 'Tailor-made list of popular mods for playing Hypixel SkyBlock.',
-    gradient: 'linear-gradient(155deg, #450A0A 0%, #7F1D1D 52%, #B45309 100%)',
-    glow: 'rgba(251, 191, 36, 0.30)',
-    accent: '#FBBF24',
-  },
-  {
-    id: 'b1fMg6sH',
-    slug: 'additive',
-    title: 'Additive',
-    author: 'skywardmc',
-    mcVersion: '1.21.4',
-    loader: 'Fabric',
-    descriptionVi: 'Bản cân bằng tuyệt vời giữa tốc độ, shader và tiện ích chơi sinh tồn.',
-    descriptionEn: 'Balanced Fabric pack combining speed, shaders, and survival QoL.',
-    gradient: 'linear-gradient(155deg, #312E81 0%, #4C1D95 55%, #0F172A 100%)',
-    glow: 'rgba(167, 139, 250, 0.30)',
-    accent: '#A78BFA',
-  },
-  {
-    id: '5FFgwNNP',
-    slug: 'cobblemon-fabric',
-    title: 'Cobblemon Official',
-    author: 'Cobblemon',
-    mcVersion: '1.21.1',
-    loader: 'Fabric',
-    descriptionVi: 'Thế giới Pokémon 3D phong cách Minecraft chính thức trên nền Fabric.',
-    descriptionEn: 'Official Fabric modpack for the Cobblemon 3D Pokémon experience.',
-    gradient: 'linear-gradient(155deg, #064E3B 0%, #15803D 52%, #CA8A04 100%)',
-    glow: 'rgba(250, 204, 21, 0.28)',
-    accent: '#FACC15',
-  },
-  {
-    id: 'OO581d6r',
-    slug: 'adrenaline',
-    title: 'Adrenaline',
-    author: 'intergrav',
-    mcVersion: '1.21.4',
-    loader: 'Fabric',
-    descriptionVi: 'Gói mod tối ưu cực mạnh cho PvP và server đông người chơi.',
-    descriptionEn: 'Ultra-responsive optimization pack tuned for PvP and crowded servers.',
-    gradient: 'linear-gradient(155deg, #7C2D12 0%, #EA580C 52%, #431407 100%)',
-    glow: 'rgba(251, 146, 60, 0.30)',
-    accent: '#FB923C',
+    id: 'va-1.7',
+    branchLabel: '1.7.x',
+    branchPrefix: '1.7',
+    mcVersion: '1.7.10',
+    versions: ['1.7.10', '1.7.9', '1.7.8', '1.7.5', '1.7.4', '1.7.2'],
+    title: 'Vanilla 1.7.x',
+    era: 'CHANGED THE WORLD',
+    defaultLoader: 'Vanilla',
+    recommendedRamMb: 2048,
+    descriptionVi: 'Cập nhật địa hình kinh điển với Badlands, Savanna, Dark Forest và hệ thống câu cá mới.',
+    descriptionEn: 'Iconic worldgen update introducing Badlands, Savanna, Dark Forest, and fishing.',
+    bannerUrl: mc17Banner,
+    gradient: 'linear-gradient(155deg, #7C2D12 0%, #431407 55%, #1E293B 100%)',
+    glow: 'rgba(251, 146, 60, 0.26)',
   },
 ];
 
-export function formatDownloads(n?: number): string {
-  if (!n || n <= 0) return '';
-  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-  if (n >= 1_000) return `${(n / 1_000).toFixed(0)}K`;
-  return String(n);
+export function matchesEraBranch(version: string, branchPrefix: string): boolean {
+  if (branchPrefix.endsWith('.')) {
+    return version.startsWith(branchPrefix);
+  }
+  return version === branchPrefix || version.startsWith(`${branchPrefix}.`);
+}
+
+export function findVanillaEraForVersion(version: string): CatalogVersionEntry | null {
+  return VANILLA_ERAS.find((era) => matchesEraBranch(version, era.branchPrefix)) ?? null;
+}
+
+export function getVersionsForEra(
+  era: CatalogVersionEntry,
+  liveReleaseVersions: string[],
+): string[] {
+  const liveMatches = liveReleaseVersions.filter((v) => matchesEraBranch(v, era.branchPrefix));
+  return liveMatches.length > 0 ? liveMatches : era.versions;
 }

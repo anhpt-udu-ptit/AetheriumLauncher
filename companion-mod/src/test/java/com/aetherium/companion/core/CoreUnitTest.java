@@ -203,8 +203,9 @@ class CoreUnitTest {
         assertTrue(st.turboBoost);
         assertTrue(st.turboEntities);
         assertTrue(st.fastReloadScreen);
-        assertEquals("lunar_citadel", st.wallpaperId);
-        assertTrue(st.blurTitleWallpaper);
+        assertEquals("cobalt_wave", st.wallpaperId);
+        assertFalse(st.blurTitleWallpaper);
+        assertTrue(st.syncThemeWithWallpaper);
         assertEquals("false", cfg.modules.get("fps").getParam("showFrametime", "true"));
         assertEquals("false", cfg.modules.get("fps").getParam("showOnePercentLow", "true"));
     }
@@ -212,11 +213,107 @@ class CoreUnitTest {
     @Test
     void testUiRevampMigration(@TempDir Path tempDir) throws Exception {
         java.nio.file.Files.writeString(tempDir.resolve("state.json"),
-                "{\"activeProfile\":\"Default\",\"customTitleScreen\":false,\"wallpaperId\":\"anime_night\",\"uiRevampVersion\":0}");
+                "{\"activeProfile\":\"Default\",\"customTitleScreen\":false,\"wallpaperId\":\"anime_night\",\"blurTitleWallpaper\":true,\"uiRevampVersion\":0}");
         ProfileManager pm = new ProfileManager(tempDir);
         pm.load();
         assertTrue(pm.state().customTitleScreen);
-        assertEquals("anime_starlight", pm.state().wallpaperId);
-        assertEquals(1, pm.state().uiRevampVersion);
+        assertFalse(pm.state().blurTitleWallpaper);
+        assertTrue(pm.state().syncThemeWithWallpaper);
+        assertEquals("", pm.state().languageOverride);
+        assertEquals("cobalt_wave", pm.state().wallpaperId);
+        assertEquals(2, pm.state().uiRevampVersion);
+    }
+
+    @Test
+    void testIconAtlasPlayAndEyeOrientation() {
+        // ui_play must point strictly RIGHT (+X): right tip near x=+0.45 is inside, far left tip is outside
+        float insideCenter = com.aetherium.companion.platform.render.AetheriumIconAtlas.evalPlaySdfForTest(0.10f, 0.0f);
+        float rightTip = com.aetherium.companion.platform.render.AetheriumIconAtlas.evalPlaySdfForTest(0.45f, 0.0f);
+        float leftOutside = com.aetherium.companion.platform.render.AetheriumIconAtlas.evalPlaySdfForTest(-0.62f, 0.0f);
+        assertTrue(insideCenter < 0f, "Play center should be inside triangle");
+        assertTrue(rightTip < 0f, "Play triangle MUST point RIGHT (+X)");
+        assertTrue(leftOutside > 0f, "Play triangle MUST NOT point LEFT (-X)");
+
+        // ui_eye must have visible eyelids at top/bottom center (0, ±0.38)
+        float upperLid = com.aetherium.companion.platform.render.AetheriumIconAtlas.evalEyeSdfForTest(0.0f, -0.38f);
+        float lowerLid = com.aetherium.companion.platform.render.AetheriumIconAtlas.evalEyeSdfForTest(0.0f, 0.38f);
+        assertTrue(upperLid < 0.06f, "Upper eyelid should be near (0, -0.38), got " + upperLid);
+        assertTrue(lowerLid < 0.06f, "Lower eyelid should be near (0, +0.38), got " + lowerLid);
+    }
+
+    @Test
+    void testSharpThemeAndWallpaperPaletteSync() {
+        for (AetherTheme t : AetherTheme.PRESETS.values()) {
+            assertEquals(0, t.radiusCard, "Theme must be sharp square: " + t.id);
+            assertEquals(0, t.radiusControl, "Theme controls must be sharp square: " + t.id);
+        }
+        AetherTheme base = AetherTheme.byId("aether-prismatic");
+        AetherTheme syncedDark = base.withWallpaperPalette(0xFF4F8CFF, 0xFF7FA9FF, 0x050A1F, 0x0A1230);
+        assertEquals(0xFF4F8CFF, syncedDark.accent);
+        assertEquals(0, syncedDark.radiusCard);
+        AetherTheme syncedLight = base.withWallpaperPalette(0xFFF8FAFC, 0xFFFFFFFF, 0x06080C, 0x0E1219);
+        assertEquals(0xFF090C12, syncedLight.accentContrast, "Bright accent must use dark text contrast");
+    }
+
+    @Test
+    void testAll145LanguageFilesValidAndComplete() throws Exception {
+        Path langDir = Path.of("src/main/resources/assets/aetherium_companion/lang");
+        assertTrue(java.nio.file.Files.isDirectory(langDir));
+        var gson = new com.google.gson.Gson();
+        var type = new com.google.gson.reflect.TypeToken<Map<String, String>>() {}.getType();
+        Map<String, String> enMap = gson.fromJson(java.nio.file.Files.readString(langDir.resolve("en_us.json")), type);
+        assertTrue(enMap.size() >= 100);
+
+        List<Path> files;
+        try (var s = java.nio.file.Files.list(langDir)) {
+            files = s.filter(p -> p.toString().endsWith(".json")).toList();
+        }
+        assertTrue(files.size() >= 144, "Expected >=144 MC language files, found " + files.size());
+        for (Path f : files) {
+            Map<String, String> m = gson.fromJson(java.nio.file.Files.readString(f), type);
+            assertNotNull(m, "Failed to parse " + f.getFileName());
+            for (String key : enMap.keySet()) {
+                assertTrue(m.containsKey(key), "Missing key " + key + " in " + f.getFileName());
+            }
+        }
+    }
+
+    @Test
+    void testBundledWallpapersPresent() {
+        Path wpDir = Path.of("src/main/resources/assets/aetherium_companion/textures/wallpapers");
+        for (String name : List.of(
+                "cobalt_wave.jpg", "spider_neon.jpg", "mist_blade.jpg", "ultra_instinct.jpg",
+                "straw_hat.jpg", "fuji_maple.jpg", "ice_cavern.jpg", "crimson_curtain.jpg")) {
+            assertTrue(java.nio.file.Files.isRegularFile(wpDir.resolve(name)), "Missing wallpaper: " + name);
+        }
+    }
+
+    @Test
+    void testMixinStaticSafetyAndNoDirectImports() throws Exception {
+        Path srcRoot = Path.of("src/main/java/com/aetherium/companion");
+        Path mixinDir = srcRoot.resolve("platform/mixin");
+        assertTrue(java.nio.file.Files.isDirectory(mixinDir), "Mixin directory missing: " + mixinDir);
+
+        try (var stream = java.nio.file.Files.walk(mixinDir)) {
+            for (Path file : stream.filter(p -> p.toString().endsWith(".java")).toList()) {
+                for (String raw : java.nio.file.Files.readAllLines(file)) {
+                    String line = raw.trim();
+                    assertFalse(
+                            line.matches("^(public|protected)\\s+static\\b.*") || line.startsWith("static "),
+                            "Non-private static member in Mixin " + file.getFileName() + ": " + line
+                    );
+                }
+            }
+        }
+
+        try (var stream = java.nio.file.Files.walk(srcRoot)) {
+            for (Path file : stream.filter(p -> p.toString().endsWith(".java") && !p.startsWith(mixinDir)).toList()) {
+                String content = java.nio.file.Files.readString(file);
+                assertFalse(
+                        content.contains("com.aetherium.companion.platform.mixin."),
+                        "Direct import/reference to platform.mixin in non-Mixin class: " + file.getFileName()
+                );
+            }
+        }
     }
 }

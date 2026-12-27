@@ -41,6 +41,7 @@ public final class AetheriumLockerScreen extends Screen {
     private enum NavTab { ALL, CLOAK, HEADWEAR, BODYWEAR, AURA, PET, OUTFITS }
 
     private final Screen parent;
+    private net.minecraft.client.gui.Font font;
     private NavTab activeTab = NavTab.ALL;
     private String searchQuery = "";
     private boolean searchFocused = false;
@@ -139,6 +140,8 @@ public final class AetheriumLockerScreen extends Screen {
 
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
+        net.minecraft.client.gui.Font uf = com.aetherium.companion.platform.render.AetheriumFontManager.uiFont(minecraft);
+        this.font = uf != null ? uf : super.font;
         AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
         if (client == null) return;
         AetherTheme theme = client.activeTheme();
