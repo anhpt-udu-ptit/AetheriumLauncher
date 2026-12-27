@@ -8,17 +8,19 @@
       name="description"
       content="Aetherium Launcher is a free, open-source, ad-free Minecraft launcher for Windows built with Tauri v2 and React 19."
     />
+    <link rel="icon" type="image/png" href="assets/icon.png" />
     <link rel="stylesheet" href="style.css" />
   </head>
   <body>
     <header>
       <div class="container nav">
         <a class="brand" href="index.html">
-          <span class="brand-mark">A</span>
+          <img class="brand-icon" src="assets/icon.png" alt="Aetherium Launcher" width="28" height="28" />
           <span>Aetherium Launcher</span>
         </a>
         <nav class="nav-links" aria-label="Main navigation">
           <a href="#features">Features</a>
+          <a href="#servers">Server Directory</a>
           <a href="#download">Download</a>
           <a href="#code-signing-policy">Code signing policy</a>
           <a href="privacy.html">Privacy</a>
@@ -38,9 +40,10 @@
           </div>
           <h1>Aetherium Launcher</h1>
           <p>
-            A modern, open-source, ad-free Minecraft launcher built with Tauri v2 and React 19.
+            A free, open-source, ad-free Minecraft launcher for Windows built with Tauri v2 and React 19.
             Manage isolated instances across five mod platforms, tune JVM flags for your hardware,
-            customize skins in 3D, and keep your data strictly on your own device.
+            customize skins in 3D, browse 1,500+ global servers with live ping, and keep your data
+            strictly on your own device.
           </p>
           <div class="cta-row">
             <a
@@ -59,7 +62,7 @@
           <div class="screenshot-wrap">
             <img
               src="assets/dashboard.png"
-              alt="Aetherium Launcher Dashboard in Obsidian Dark theme"
+              alt="Aetherium Launcher v1.0.0 Launchpad"
               loading="eager"
             />
           </div>
@@ -70,78 +73,117 @@
         <div class="container">
           <h2>Features</h2>
           <p class="section-lead">
-            Designed for clarity, low overhead, and full control over every Minecraft instance.
+            Every feature below is built and verified directly in Aetherium Launcher v1.0.0.
           </p>
           <div class="grid">
             <article class="card">
-              <h3>Obsidian Dark, Custom Hero &amp; Media UI</h3>
+              <h3>Obsidian Dark, Pearl Light &amp; Media UI</h3>
               <p>
-                Viewport-fit layout with 35 custom adaptive icons, custom image/video Hero
-                backgrounds, blurred now-playing album art backdrop, auto 4-season ambient effects,
-                and built-in Windows Media Controls.
+                Two high-contrast themes with 40 custom adaptive icons, custom image/video Hero
+                backgrounds, blurred now-playing album art backdrop, auto 4-season ambient effects
+                that pause in-game, and built-in Windows Media Controls.
               </p>
             </article>
             <article class="card">
-              <h3>Microsoft OAuth2 &amp; Multi-Account</h3>
+              <h3>Microsoft OAuth2 &amp; Offline Accounts</h3>
               <p>
-                Official Microsoft sign-in with quick session switching, per-account playtime
-                streaks, and a 53-week GitHub-style activity heatmap stored locally.
+                Official Microsoft sign-in (popup or device code fallback) plus offline accounts,
+                fast session switching, playtime streaks, and a 53-week local activity heatmap per
+                account UUID.
               </p>
             </article>
             <article class="card">
               <h3>3D Skin &amp; Cape Studio</h3>
               <p>
-                Preview characters in 3D with studio lighting, search skins by username or URL,
-                upload PNG textures, manage capes, and save custom appearance presets.
+                Interactive 3D character preview powered by <code>skinview3d</code>, username skin
+                lookup, custom PNG uploads, cape management, and validated atomic outfit saving.
               </p>
             </article>
             <article class="card">
               <h3>Isolated Instances &amp; 5 Mod Sources</h3>
               <p>
-                Install mods and modpacks from Modrinth, CurseForge, FTB, Technic, and ATLauncher
-                with a visual <code>options.txt</code> editor, live running-instance pill, and
-                automatic Crash Fix assistant.
-              </p>
-            </article>
-            <article class="card">
-              <h3>Optional Companion Mod (Fabric 26.3)</h3>
-              <p>
-                Lightweight pure-Java companion mod with theme sync, draggable zero-overhead HUD
-                modules, and local authenticated Fast Relaunch IPC for toggling JAR mods.
+                Install mods and modpacks from Modrinth, CurseForge (via Cloudflare Worker proxy),
+                FTB, Technic, and ATLauncher. Includes <code>.mrpack</code>/<code>.zip</code>
+                import &amp; export, visual <code>options.txt</code> editing, live PID/RAM tracking,
+                mod conflict scanning, and automatic crash analysis.
               </p>
             </article>
             <article class="card">
               <h3>Hardware-Aware JVM Optimizer</h3>
               <p>
-                Auto-detects CPU, RAM, and discrete GPU to suggest memory and GC presets (PvP
-                Low-Latency, Aikar, Generational ZGC, Shenandoah) for Java 8–25 and MC 26.x.
+                Auto-detects CPU, RAM, and discrete GPU with 3 quick Auto-Tune presets (Potato,
+                Balanced, Competitive PvP), GC profiles (PvP Low-Latency, Aikar, Generational ZGC,
+                Shenandoah), managed Java 8–25 installs, and MC 26.x native support.
               </p>
             </article>
             <article class="card">
               <h3>Automatic Mod &amp; Quest Translation</h3>
               <p>
-                Translates mod language files, KubeJS assets, Patchouli books, advancements, and
-                quest packs (FTB Quests, BetterQuesting, Heracles, HQM, Bountiful) with safe
-                backups.
+                Translates mod language files inside <code>.jar</code>, KubeJS assets, Patchouli
+                books, advancements, and quest mods (FTB Quests, BetterQuesting/GTNH, Heracles, HQM,
+                Bountiful) into Vietnamese while preserving formatting codes and safe backups.
               </p>
             </article>
             <article class="card">
-              <h3>Global Server Directory (1,500+) &amp; Stats</h3>
+              <h3>Optional Companion Mod (Fabric 26.3)</h3>
               <p>
-                Curated popularity ranking for iconic servers (Hypixel, DonutSMP, Wynncraft,
-                CubeCraft, PikaNetwork, 2b2t, HeroMC), chunked live ping with 90s caching, smooth
-                region/gamemode/Crossplay/Online filters, and keyless player stats.
+                Pure-Java optional companion mod offering in-game Dashboard, Discover, and Locker
+                screens, local 3D cosmetics/capes, HUD modules, and Fast Relaunch via authenticated
+                loopback IPC (<code>127.0.0.1</code>).
               </p>
             </article>
             <article class="card">
               <h3>Hardened v1.0.0 Security</h3>
               <p>
-                Cloudflare Worker proxy for CurseForge (no embedded API keys), Windows DPAPI token
-                encryption, atomic config writes, strict <code>data_root</code> &amp; Zip Bomb/Slip
-                guards (<code>zip 9.x</code>), and 0 known vulnerabilities across <code>npm audit</code>
-                and <code>cargo audit</code>.
+                No embedded CurseForge API keys (Cloudflare Worker proxy), Windows DPAPI token
+                encryption, atomic config writes, strict <code>data_root</code> &amp; Zip Slip/Bomb
+                guards (<code>zip 9.10.1</code>), and 0 known vulnerabilities in
+                <code>npm audit</code> and <code>cargo audit</code>.
               </p>
             </article>
+          </div>
+        </div>
+      </section>
+
+      <section id="servers">
+        <div class="container">
+          <h2>Global Server Directory (1,500+ Servers)</h2>
+          <p class="section-lead">
+            Explore global and Vietnam networks with live ping, artwork banners, smooth filtering,
+            and one-click Quick Play launching.
+          </p>
+          <div class="grid">
+            <article class="card">
+              <h3>Curated Popular Ranking</h3>
+              <p>
+                Ranks major networks including Hypixel, DonutSMP, Wynncraft, CubeCraft, PikaNetwork,
+                2b2t, and HeroMC at the top of the Popular feed, with exact/prefix relevance boost
+                during search.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Chunked Live Ping &amp; 90s Cache</h3>
+              <p>
+                Pings servers in batches of 8 with short timeouts and an in-memory 90-second cache
+                so real-time player counts, max slots, latency, and MOTD appear progressively without
+                stalling the UI.
+              </p>
+            </article>
+            <article class="card">
+              <h3>Full Filters &amp; NBT Sync</h3>
+              <p>
+                Filter by region, gamemode, <strong>Crossplay</strong> (server-side before
+                pagination), and <strong>Online</strong> status. Saved servers sync automatically to
+                <code>.minecraft/servers.dat</code> (NBT) and support keyless player stats lookup.
+              </p>
+            </article>
+          </div>
+          <div class="screenshot-wrap" style="margin-top: 28px">
+            <img
+              src="assets/servers.png"
+              alt="Aetherium Launcher Global Server Directory"
+              loading="lazy"
+            />
           </div>
         </div>
       </section>

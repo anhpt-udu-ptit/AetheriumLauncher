@@ -1,89 +1,77 @@
 # Aetherium Launcher
 
+**English** · [Tiếng Việt](README.vi.md)
+
 ![Version](https://img.shields.io/badge/version-1.0.0-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-informational)
 
 [Homepage](https://anhpt-udu-ptit.github.io/AetheriumLauncher/) · [Download](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/latest) · [Code signing policy](CODE_SIGNING_POLICY.md) · [Privacy policy](PRIVACY.md) · [Security](SECURITY.md)
 
-Aetherium Launcher là trình khởi chạy Minecraft mã nguồn mở hiện đại được xây dựng trên nền tảng Tauri v2 và React 19 — không quảng cáo, giao diện tối giản **Obsidian Dark / Pearl Light** kèm bộ 35 icon tùy chỉnh và hiệu ứng 4 mùa mượt mà, điều khiển nhạc hệ thống, cô lập từng hồ sơ (instance), hỗ trợ 5 kho mod/modpack, mod đồng hành **Aetherium Companion (Fabric 26.3)**, tự động Việt hóa mod & quest, theo dõi chuỗi ngày chơi & thống kê máy chủ và tự động cập nhật an toàn.
+Aetherium Launcher is a free, open-source, ad-free Minecraft launcher for Windows built with Tauri v2 and React 19. It combines isolated instance management across five mod platforms, hardware-aware JVM optimization, a 3D Skin & Cape Studio, a global server directory with live ping, automatic mod & quest Vietnamese translation, and an optional Fabric 26.3 companion mod.
 
-## Demo
+## Screenshots
 
-- **Homepage & Tài liệu**: [https://anhpt-udu-ptit.github.io/AetheriumLauncher/](https://anhpt-udu-ptit.github.io/AetheriumLauncher/)
-- **Hình ảnh minh họa**: ![Giao diện Aetherium Launcher](docs/assets/dashboard.png)
+| Launchpad (Dashboard) | Global Server Directory |
+| :---: | :---: |
+| ![Aetherium Launcher Launchpad](docs/assets/dashboard.png) | ![Aetherium Launcher Server Directory](docs/assets/servers.png) |
 
-## Tính năng nổi bật
+## Features
 
-- **Giao diện gọn gàng, 4 mùa, Nền Hero & Điều khiển nhạc hệ thống**: Hỗ trợ 2 chế độ **Obsidian Dark** và **Pearl Light** tương phản sắc nét với bộ 35 icon tùy chỉnh đồng bộ theo theme, hỗ trợ **ảnh/video nền Hero tùy chỉnh**, hiệu ứng **mờ ảnh bìa nhạc đang phát** phía sau Launchpad & thanh Media, hiệu ứng nền động **Xuân (Hoa đào) / Hạ (Đom đóm) / Thu (Lá vàng) / Đông (Tuyết rơi)** tự động theo tháng và tự tạm dừng khi vào game hoặc ẩn cửa sổ, cùng **Windows Media Controls** ngay trong launcher.
-- **Đăng nhập Microsoft chính chủ & Đa tài khoản**: Xác thực Microsoft OAuth2 (cửa sổ popup trực tiếp hoặc device code dự phòng), hỗ trợ chuyển đổi nhanh giữa nhiều tài khoản trong phiên; hồ sơ người chơi hiển thị **biểu đồ nhiệt giờ chơi 53 tuần kiểu GitHub** và chuỗi ngày chơi lưu riêng theo UUID từng tài khoản.
-- **3D Skin & Cape Studio**: Xem trước nhân vật 3D với ánh sáng studio và bóng đổ chân thực, tra cứu skin theo tên/URL, tải file PNG, quản lý áo choàng & lưu bộ diện mạo.
-- **Quản lý Instance nâng cao & 5 nguồn Mod/Modpack**: Cô lập từng hồ sơ chơi riêng biệt; tìm kiếm và cài đặt trực tiếp từ **Modrinth, CurseForge, FTB, Technic và ATLauncher** (kèm `ModpackInstallModal`, kéo thả `.mrpack`/`.zip`), trình chỉnh sửa **`options.txt` trực quan**, thanh trạng thái phiên đang chạy (**Running Instances Pill** theo dõi PID & RAM), kiểm tra cập nhật hàng loạt, quét xung đột mod và **Crash Fix Modal** tự động phân tích & gợi ý sửa lỗi.
-- **Aetherium Companion Mod (Fabric 26.3, tùy chọn)**: Mod đồng hành thuần Java siêu nhẹ (mặc định bật cho instance Fabric 26.3 mới, có thể tắt/bật theo từng instance) — đồng bộ giao diện với launcher, HUD kéo thả tối ưu FPS và bật/tắt mod kèm **Fast Relaunch** qua IPC cục bộ (`127.0.0.1`) có xác thực.
-- **Tối ưu hiệu năng & Phần cứng**: Tự động nhận diện CPU/RAM/GPU rời, đề xuất bộ nhớ và cờ JVM/GC (PvP Low-Latency, Aikar, Generational ZGC, Shenandoah), hỗ trợ thư viện native đúng kiến trúc (bao gồm Minecraft 26.x / Java 25) cùng bảng Console & phân tích crash tự động.
-- **Tự động Việt hóa Mod & Quest**: Quét tệp ngôn ngữ `.jar`, `kubejs`, sách **Patchouli**, **Advancements** và các hệ thống nhiệm vụ (FTB Quests SNBT, BetterQuesting/GTNH, Heracles, HQM, Bountiful) kèm bảo toàn định dạng và sao lưu an toàn.
-- **Danh bạ Máy chủ toàn cầu (1.500+ server) & Rank/Stat**: Khám phá máy chủ toàn cầu với xếp hạng ưu tiên các mạng lớn (**Hypixel, DonutSMP, Wynncraft, CubeCraft, PikaNetwork, 2b2t, HeroMC...**), ping trực tiếp theo từng nhóm kèm cache 90 giây hiển thị số người chơi/MOTD thời gian thực, lọc mượt theo khu vực, chế độ chơi, **Crossplay** và **Online**, hỗ trợ Quick Play IP và xem thống kê người chơi không cần API key.
-- **Bảo mật v1.0.0**: Tích hợp **Cloudflare Worker Proxy** cho CurseForge (`cf-curseforge-proxy/`, không nhúng API key vào binary), mã hóa token bằng **Windows DPAPI**, kiểm soát đường dẫn `data_root`, chặn **path traversal / Zip Slip / Zip Bomb** (`zip 9.x`), ghi file cấu hình atomic và đạt **0 lỗ hổng** trên cả `npm audit` lẫn `cargo audit`.
+- **Obsidian Dark & Pearl Light UI**: Crisp dark and light themes with 40 custom adaptive icons, custom image/video Hero backgrounds, blurred now-playing album art backdrop behind the Launchpad and media pill, auto 4-season ambient effects (Spring cherry blossoms, Summer fireflies, Autumn leaves, Winter snow) that pause in-game or when minimized, and built-in **Windows Media Controls**.
+- **Microsoft OAuth2 & Offline Accounts**: Sign in with Microsoft (popup flow or device code fallback) or add offline accounts, switch quickly across multiple profiles, and track per-account playtime streaks with a 53-week GitHub-style activity heatmap stored locally.
+- **3D Skin & Cape Studio**: Preview models in 3D via `skinview3d`, look up skins by username, upload custom PNG skins, manage capes, and save custom outfits locally (validated and atomically saved).
+- **Isolated Instances & 5 Mod/Modpack Sources**: Keep mods, configs, worlds, and saves separated per instance. Browse and install directly from **Modrinth**, **CurseForge** (via Cloudflare Worker proxy with no embedded API keys), **FTB**, **Technic**, and **ATLauncher**. Supports `.mrpack`/`.zip` import & export, visual `options.txt` editing, live running-instance tracking (PID & RAM), mod conflict scanning, and automatic crash analysis.
+- **Global Server Directory (1,500+ Servers) & Stats**: Browse 1,500+ global servers (ServerMappings + curated Vietnam servers) with curated popularity ranking for major networks (**Hypixel, DonutSMP, Wynncraft, CubeCraft, PikaNetwork, 2b2t, HeroMC**), chunked live ping with 90-second caching, smooth filters for region, gamemode, **Crossplay**, and **Online**, automatic sync of saved servers to `.minecraft/servers.dat` (NBT), Quick Play IP launching, and keyless player stats (Hypixel, Wynncraft, Minehut, 2b2t).
+- **Hardware-Aware JVM Optimizer**: Auto-detects CPU, RAM, and discrete GPU; offers 3 quick Auto-Tune presets (**Potato / Balanced / Competitive PvP**); configures GC flags (PvP Low-Latency, Aikar, Generational ZGC, Shenandoah); auto-installs managed Java 8–25 (Temurin / Azul Zulu); and handles architecture-specific natives including Minecraft 26.x.
+- **Automatic Mod & Quest Vietnamese Translation**: Scans `.jar`, `kubejs`, **Patchouli** books, **Advancements**, and quest mods (**FTB Quests**, **BetterQuesting/GTNH**, **Heracles**, **HQM**, **Bountiful**) while preserving formatting codes and creating safe backups.
+- **Optional Companion Mod (Fabric 26.3)**: Pure-Java companion mod (optional per instance) providing in-game Dashboard/Discover/Locker screens, local 3D cosmetics/capes, HUD modules, and **Fast Relaunch** over authenticated loopback IPC (`127.0.0.1`).
+- **Hardened v1.0.0 Security**: Cloudflare Worker proxy (`cf-curseforge-proxy/`) keeps CurseForge API keys out of release binaries, tokens are encrypted on disk with **Windows DPAPI**, settings/outfits use atomic writes, `data_root` rejects roots/UNC/traversal/system paths, archive extraction enforces Zip Slip & Zip Bomb limits (`zip 9.10.1`), and both `npm audit` and `cargo audit` report **0 known vulnerabilities**.
 
-## Công nghệ sử dụng
+## Tech Stack
 
 - **Frontend**: React 19, TypeScript 5.7, Tailwind CSS 3.4, Vite 6, Zustand 5, `skinview3d`, Lucide React.
-- **Backend**: Rust 2021, Tauri v2.0 (hỗ trợ System Tray), Tokio, Reqwest, Serde, Image, Toml, Win32 APIs (`windows`, bao gồm `Media_Control`).
-- **Companion Mod (tùy chọn)**: Java 25, Fabric Loader 0.20.1, Fabric API (`companion-mod/`).
-- **Nền tảng hỗ trợ**: Windows 10/11 64-bit (Microsoft Edge WebView2).
+- **Backend**: Rust 2021, Tauri v2 (System Tray + scoped `assetProtocol`), Tokio, Reqwest, Serde, `zip 9`, Image, Toml, Win32 APIs (`windows`, `Media_Control`).
+- **Companion Mod (optional)**: Java 25, Fabric Loader, Fabric API (`companion-mod/`).
+- **CurseForge Proxy**: Cloudflare Workers (`cf-curseforge-proxy/`).
+- **Supported Platform**: Windows 10/11 64-bit (Microsoft Edge WebView2 Runtime).
 
-## Cài đặt và Khởi chạy
+## Download & Installation
 
-Yêu cầu hệ thống: Windows 10/11 64-bit, Node.js 20 trở lên, Rust 1.80+ (với `cargo` và toolchain MinGW-w64 hoặc MSVC), Microsoft Edge WebView2 Runtime và Java Runtime Environment (JRE/JDK 8, 17, 21 hoặc 25 tùy phiên bản Minecraft).
+Download the latest release from [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v1.0.0):
 
-Liên kết tải Release: Truy cập trang [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v1.0.0) để tải gói cài đặt phù hợp với hệ thống Windows x64:
-- `Aetherium-Launcher-v1.0.0-windows-x64-setup.exe`: Bộ cài đặt NSIS tiêu chuẩn tự động thiết lập và tạo shortcut.
-- `Aetherium-Launcher-v1.0.0-windows-x64.msi`: Gói cài đặt Windows Installer (`.msi`).
-- `Aetherium-Launcher-v1.0.0-windows-x64-portable.zip`: Gói chạy ngay dạng Portable không cần cài đặt.
+- `Aetherium-Launcher-v1.0.0-windows-x64-setup.exe` — Standard NSIS installer with shortcuts and uninstaller.
+- `Aetherium-Launcher-v1.0.0-windows-x64.msi` — Windows Installer package.
+- `Aetherium-Launcher-v1.0.0-windows-x64-portable.zip` — Extract and run without installing.
 
-Xác minh tính toàn vẹn gói tải xuống bằng mã băm SHA-256 (đối chiếu với `SHA256SUMS.txt`) và chữ ký số Authenticode:
+Verify file integrity against `SHA256SUMS.txt` and check Authenticode signature:
+
 ```powershell
 Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v1.0.0-windows-x64-setup.exe
 Get-AuthenticodeSignature .\Aetherium-Launcher-v1.0.0-windows-x64-setup.exe | Format-List Status, SignerCertificate
 ```
 
-### Gỡ cài đặt (Uninstallation)
+### Uninstallation
 
-Để gỡ cài đặt Aetherium Launcher, mở **Windows Settings → Apps → Installed apps**, chọn **Aetherium Launcher** và nhấn **Uninstall**. Nếu muốn xóa luôn toàn bộ dữ liệu cấu hình và bộ nhớ đệm cục bộ, xóa thư mục `%APPDATA%\mc-launcher`. Với bản Portable, chỉ cần xóa thư mục đã giải nén.
+Open **Windows Settings → Apps → Installed apps**, select **Aetherium Launcher**, and click **Uninstall**. To also delete local settings, accounts, and cached files, remove `%APPDATA%\mc-launcher`. For the portable build, delete the extracted folder.
 
-### Biên dịch từ mã nguồn
+## Build from Source
 
-1. Sao chép repository (ưu tiên đường dẫn không chứa khoảng trắng nếu dùng toolchain GNU `windres`):
+Requirements: Windows 10/11 64-bit, Node.js 20+, Rust 1.80+ (MinGW-w64 or MSVC), WebView2 Runtime, and Java 8/17/21/25 as needed for Minecraft.
+
 ```bash
 git clone https://github.com/anhpt-udu-ptit/AetheriumLauncher.git
-```
-
-2. Di chuyển vào thư mục và cài đặt dependency:
-```bash
 cd AetheriumLauncher
 npm ci
+npm run tauri dev      # Development
+npm run tauri build    # Production bundle
 ```
 
-3. Khởi chạy môi trường phát triển giao diện:
-```bash
-npm run dev
-```
+> Public builds set `$env:AETHERIUM_CURSEFORGE_PROXY_URL` pointing to `cf-curseforge-proxy/` so no CurseForge API key is embedded in the binary. For private local builds, you may optionally set `$env:AETHERIUM_CURSEFORGE_API_KEY` (use single quotes in PowerShell if the key contains `$`). Never commit secrets to Git.
 
-4. Khởi chạy ứng dụng đầy đủ cùng backend Tauri:
-```bash
-npm run tauri dev
-```
+## License
 
-5. Đóng gói bản phát hành độc lập:
-```bash
-npm run tauri build
-```
-
-> Lưu ý cho bản phát hành & build nội bộ: Bản build công khai sử dụng biến môi trường `$env:AETHERIUM_CURSEFORGE_PROXY_URL` trỏ tới **Cloudflare Worker Proxy** (`cf-curseforge-proxy/`) để không nhúng API key vào binary. Nếu build cá nhân/nội bộ muốn gọi thẳng CurseForge qua `option_env!`, có thể đặt `$env:AETHERIUM_CURSEFORGE_API_KEY` (dùng dấu nháy đơn `'...'` trong PowerShell nếu key chứa `$`) trước khi chạy `npm run tauri build`. Không đưa API key vào Git và không phát hành công khai bản nhị phân đã nhúng key.
-
-## Đóng góp và Giấy phép
-
-Mọi đóng góp qua Pull Request đều được hoan nghênh. Dự án được phân phối dưới giấy phép [MIT](LICENSE).
+Released under the [MIT License](LICENSE).
 
 ## Code signing policy
 
