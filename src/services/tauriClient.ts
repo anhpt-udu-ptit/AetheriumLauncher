@@ -2930,6 +2930,16 @@ export async function searchGlobalServers(params?: {
     for (const g of s.gamemodes) gmCounts.set(g, (gmCounts.get(g) ?? 0) + 1);
   }
 
+  const featuredRank = (id: string) => {
+    const order = [
+      'hypixel', 'donutsmp', 'wynncraft', 'cubecraft', 'mccisland', 'hoplite',
+      'complex', 'pikanetwork', 'jartexnetwork', '2b2t', 'blocksmc', 'minemen',
+      'pvplegacy', 'minehut', 'opblocks', 'gommehd',
+    ];
+    const idx = order.indexOf(id.toLowerCase());
+    return idx === -1 ? 0 : (order.length - idx) * 20000;
+  };
+
   const filtered = all
     .filter((s) => {
       if (onlyCrossplay && !s.crossplay) return false;
@@ -2948,8 +2958,8 @@ export async function searchGlobalServers(params?: {
     })
     .sort((a, b) => {
       if (sort === 'name') return a.name.localeCompare(b.name);
-      const sa = (a.background_url ? 10000 : 0) + (a.logo_url ? 2000 : 0) + (a.players_online ?? 0);
-      const sb = (b.background_url ? 10000 : 0) + (b.logo_url ? 2000 : 0) + (b.players_online ?? 0);
+      const sa = featuredRank(a.id) + (a.background_url ? 10000 : 0) + (a.logo_url ? 2000 : 0) + (a.players_online ?? 0);
+      const sb = featuredRank(b.id) + (b.background_url ? 10000 : 0) + (b.logo_url ? 2000 : 0) + (b.players_online ?? 0);
       return sb - sa || a.name.localeCompare(b.name);
     });
 
