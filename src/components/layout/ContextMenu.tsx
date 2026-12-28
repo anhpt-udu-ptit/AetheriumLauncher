@@ -6,6 +6,7 @@ import {
   Globe,
   Layers,
   Scissors,
+  Trash2,
 } from 'lucide-react';
 import { tauriClient } from '../../services/tauriClient';
 import { UIVERSE_KIT_PRESETS } from '../../services/themeEngine';
@@ -37,6 +38,7 @@ interface MenuItemDef {
   shortcut?: string;
   disabled?: boolean;
   accent?: boolean;
+  danger?: boolean;
   onClick: () => unknown;
 }
 
@@ -68,6 +70,7 @@ export const ContextMenu: React.FC = () => {
   const selectInstance = useLauncherStore((s) => s.selectInstance);
   const launchInstance = useLauncherStore((s) => s.launchInstance);
   const duplicateInstance = useLauncherStore((s) => s.duplicateInstance);
+  const deleteInstance = useLauncherStore((s) => s.deleteInstance);
   const accounts = useLauncherStore((s) => s.accounts);
   const activeAccountId = useLauncherStore((s) => s.activeAccountId);
   const checkForUpdate = useLauncherStore((s) => s.checkForUpdate);
@@ -311,6 +314,20 @@ export const ContextMenu: React.FC = () => {
         icon: <AetheriumIcon name="copy" className="h-3.5 w-3.5" />,
         onClick: () => duplicateInstance(targetInstance.id),
       });
+      instGroup.push({
+        id: 'delete-instance',
+        label: isVi ? 'Xóa Instance' : 'Delete Instance',
+        icon: <Trash2 className="h-3.5 w-3.5" />,
+        danger: true,
+        onClick: () => {
+          const ok = window.confirm(
+            isVi
+              ? `Bạn có chắc muốn xóa "${targetInstance.name}"? Hành động này không thể hoàn tác.`
+              : `Are you sure you want to delete "${targetInstance.name}"? This action cannot be undone.`,
+          );
+          if (ok) return deleteInstance(targetInstance.id);
+        },
+      });
     }
     groups.push(instGroup);
   }
@@ -406,12 +423,18 @@ export const ContextMenu: React.FC = () => {
                 className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs text-left transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                 style={{
                   borderRadius: 'var(--ui-radius-control)',
-                  color: item.accent ? 'var(--ui-accent)' : 'var(--ui-text-primary)',
-                  fontWeight: item.accent ? 600 : 500,
+                  color: item.danger
+                    ? 'var(--ui-danger)'
+                    : item.accent
+                      ? 'var(--ui-accent)'
+                      : 'var(--ui-text-primary)',
+                  fontWeight: item.accent || item.danger ? 600 : 500,
                 }}
                 onMouseEnter={(e) => {
                   if (!item.disabled) {
-                    e.currentTarget.style.background = 'var(--ui-bg-elevated)';
+                    e.currentTarget.style.background = item.danger
+                      ? 'rgba(239, 68, 68, 0.14)'
+                      : 'var(--ui-bg-elevated)';
                   }
                 }}
                 onMouseLeave={(e) => {
@@ -422,7 +445,11 @@ export const ContextMenu: React.FC = () => {
                   <span
                     className="shrink-0"
                     style={{
-                      color: item.accent ? 'var(--ui-accent)' : 'var(--ui-text-secondary)',
+                      color: item.danger
+                        ? 'var(--ui-danger)'
+                        : item.accent
+                          ? 'var(--ui-accent)'
+                          : 'var(--ui-text-secondary)',
                     }}
                   >
                     {item.icon}
