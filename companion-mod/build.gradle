@@ -25,11 +25,15 @@ dependencies {
 }
 
 processResources {
+    def mcBranch = project.minecraft_version.split('\\.').take(2).join('.')
+    def minecraftCompat = "~${mcBranch}"
+
     inputs.property 'version', project.version
     inputs.property 'minecraft_version', project.minecraft_version
+    inputs.property 'minecraft_compat', minecraftCompat
 
     filesMatching('fabric.mod.json') {
-        expand 'version': project.version, 'minecraft_version': project.minecraft_version
+        expand 'version': project.version, 'minecraft_version': project.minecraft_version, 'minecraft_compat': minecraftCompat
     }
 }
 

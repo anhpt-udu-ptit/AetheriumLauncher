@@ -185,6 +185,95 @@ fn collect_nested_jar_ids<R: Read + Seek>(
     }
 }
 
+fn compare_version_loose(a: &str, b: &str) -> std::cmp::Ordering {
+    let parse_nums = |s: &str| -> Vec<u64> {
+        let mut nums = Vec::new();
+        let mut cur: Option<u64> = None;
+        for ch in s.chars() {
+            if let Some(d) = ch.to_digit(10) {
+                cur = Some(cur.unwrap_or(0).saturating_mul(10).saturating_add(d as u64));
+            } else if let Some(n) = cur.take() {
+                nums.push(n);
+            }
+        }
+        if let Some(n) = cur {
+            nums.push(n);
+        }
+        nums
+    };
+    let na = parse_nums(a);
+    let nb = parse_nums(b);
+    for i in 0..na.len().max(nb.len()) {
+        let va = na.get(i).copied().unwrap_or(0);
+        let vb = nb.get(i).copied().unwrap_or(0);
+        if va != vb {
+            return va.cmp(&vb);
+        }
+    }
+    a.cmp(b)
+}
+
+/// Removes duplicate enabled mod JARs sharing the same `mod_id`, keeping the newest version.
+/// Prevents conflicts like `sodium-fabric-0.9.3.jar` alongside `sodium-fabric-0.9.4.jar`
+/// pulled in by transitive dependencies during concurrent modpack installs.
+pub fn dedupe_duplicate_mod_jars(mods_dir: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(mods_dir) else {
+        return Vec::new();
+    };
+    let mut by_id: HashMap<String, Vec<(std::path::PathBuf, String, String, u64)>> = HashMap::new();
+    let mut dummy_provided = HashSet::new();
+
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_file() {
+            continue;
+        }
+        let Some(file_name) = path.file_name().and_then(|s| s.to_str()).map(String::from) else {
+            continue;
+        };
+        if !file_name.to_ascii_lowercase().ends_with(".jar") {
+            continue;
+        }
+        let metas = extract_mods_metadata_from_jar(&path, &file_name, &mut dummy_provided);
+        let Some(first) = metas.first() else {
+            continue;
+        };
+        let mod_id = first.mod_id.trim().to_ascii_lowercase();
+        if mod_id.is_empty() {
+            continue;
+        }
+        let mtime = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        by_id
+            .entry(mod_id)
+            .or_default()
+            .push((path, file_name, first.version.clone(), mtime));
+    }
+
+    let mut removed = Vec::new();
+    for (_mod_id, mut group) in by_id {
+        if group.len() < 2 {
+            continue;
+        }
+        group.sort_by(|a, b| {
+            compare_version_loose(&b.2, &a.2)
+                .then_with(|| b.3.cmp(&a.3))
+                .then_with(|| b.1.cmp(&a.1))
+        });
+        for (dup_path, dup_name, _, _) in group.into_iter().skip(1) {
+            if std::fs::remove_file(&dup_path).is_ok() {
+                removed.push(dup_name);
+            }
+        }
+    }
+    removed
+}
+
 fn extract_mods_metadata_from_jar(
     path: &Path,
     file_name: &str,
@@ -599,6 +688,33 @@ mod tests {
             "Expected zero issues, got: {:?}",
             report.issues
         );
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_dedupe_duplicate_mod_jars_keeps_newest_version() {
+        let root = std::env::temp_dir().join(format!("ae_dedupe_{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&root).unwrap();
+
+        write_test_fabric_jar(
+            &root.join("sodium-fabric-0.9.3+mc26.3.jar"),
+            r#"{"id":"sodium","name":"Sodium","version":"0.9.3+mc26.3"}"#,
+        );
+        write_test_fabric_jar(
+            &root.join("sodium-fabric-0.9.4+mc26.3.jar"),
+            r#"{"id":"sodium","name":"Sodium","version":"0.9.4+mc26.3"}"#,
+        );
+        write_test_fabric_jar(
+            &root.join("lithium-fabric-0.26.6.jar"),
+            r#"{"id":"lithium","name":"Lithium","version":"0.26.6"}"#,
+        );
+
+        let removed = dedupe_duplicate_mod_jars(&root);
+        assert_eq!(removed, vec!["sodium-fabric-0.9.3+mc26.3.jar".to_string()]);
+        assert!(!root.join("sodium-fabric-0.9.3+mc26.3.jar").exists());
+        assert!(root.join("sodium-fabric-0.9.4+mc26.3.jar").exists());
+        assert!(root.join("lithium-fabric-0.26.6.jar").exists());
 
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -16,6 +16,9 @@ src-tauri/target/
 companion-mod/.gradle/
 companion-mod/build/
 companion-mod/run/
+companion-mod-26.4/.gradle/
+companion-mod-26.4/build/
+companion-mod-26.4/run/
 
 # Logs
 npm-debug.log*

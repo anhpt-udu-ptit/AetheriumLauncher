@@ -210,6 +210,32 @@ pub fn apply_options_fps_preset(
 }
 
 /// Reads `.minecraft/options.txt` into a structured `MinecraftOptionsSummary`.
+/// Ensures `.minecraft/options.txt` defaults `guiScale` to `default_scale` (e.g. `2`)
+/// when missing or set to Minecraft's Auto (`0`), without overriding an explicit user choice.
+pub fn ensure_default_gui_scale(instance_dir: &Path, default_scale: u32) -> AppResult<bool> {
+    let mc_dir = instance_dir.join(".minecraft");
+    std::fs::create_dir_all(&mc_dir)?;
+    let path = mc_dir.join("options.txt");
+    let mut map = if path.is_file() {
+        let raw = std::fs::read_to_string(&path).unwrap_or_default();
+        parse_options_map(&raw)
+    } else {
+        BTreeMap::new()
+    };
+
+    let current = map
+        .get("guiScale")
+        .and_then(|v| v.trim().parse::<u32>().ok())
+        .unwrap_or(0);
+    if current != 0 {
+        return Ok(false);
+    }
+
+    map.insert("guiScale".to_string(), default_scale.to_string());
+    std::fs::write(&path, serialize_options_map(&map))?;
+    Ok(true)
+}
+
 pub fn read_instance_options(instance_dir: &Path) -> AppResult<MinecraftOptionsSummary> {
     let path = instance_dir.join(".minecraft").join("options.txt");
     let map = if path.is_file() {
@@ -528,6 +554,32 @@ mod tests {
         );
         assert!(!summary.raw_entries.contains_key("bad:key"));
         assert!(!summary.raw_entries.contains_key("bad\nkey"));
+
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_ensure_default_gui_scale() {
+        let root = std::env::temp_dir().join(format!("ae_guiscale_{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&root).unwrap();
+
+        // 1. Missing options.txt -> creates with guiScale:2
+        assert!(ensure_default_gui_scale(&root, 2).unwrap());
+        let raw1 = std::fs::read_to_string(root.join(".minecraft").join("options.txt")).unwrap();
+        assert!(raw1.contains("guiScale:2"));
+
+        // 2. Existing guiScale:0 (Auto) -> updates to guiScale:2
+        std::fs::write(root.join(".minecraft").join("options.txt"), "fov:0.5\nguiScale:0\n").unwrap();
+        assert!(ensure_default_gui_scale(&root, 2).unwrap());
+        let raw2 = std::fs::read_to_string(root.join(".minecraft").join("options.txt")).unwrap();
+        assert!(raw2.contains("guiScale:2"));
+        assert!(raw2.contains("fov:0.5"));
+
+        // 3. Explicit guiScale:3 -> preserved unchanged
+        std::fs::write(root.join(".minecraft").join("options.txt"), "guiScale:3\n").unwrap();
+        assert!(!ensure_default_gui_scale(&root, 2).unwrap());
+        let raw3 = std::fs::read_to_string(root.join(".minecraft").join("options.txt")).unwrap();
+        assert!(raw3.contains("guiScale:3"));
 
         let _ = std::fs::remove_dir_all(&root);
     }

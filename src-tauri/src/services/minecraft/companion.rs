@@ -15,6 +15,7 @@ use crate::services::minecraft::launcher::QuickPlayTarget;
 /// Future Stonecutter targets (e.g. 1.21.11, 1.21.4, 1.21.1, 1.20.1) plug in here.
 pub const SUPPORTED_COMPANION_VERSIONS: &[(&str, &str)] = &[
     ("26.3", "aetherium-companion-mc26.3.jar"),
+    ("26.4", "aetherium-companion-mc26.4.jar"),
 ];
 
 pub fn companion_jar_filename(mc_version: &str) -> Option<&'static str> {
@@ -493,6 +494,8 @@ mod tests {
     #[test]
     fn test_supported_versions() {
         assert!(is_companion_supported(&ModLoaderType::Fabric, "26.3"));
+        assert!(is_companion_supported(&ModLoaderType::Fabric, "26.4"));
+        assert!(is_companion_supported(&ModLoaderType::Fabric, "26.4.1"));
         assert!(!is_companion_supported(&ModLoaderType::Forge, "26.3"));
         assert!(!is_companion_supported(&ModLoaderType::Fabric, "1.20.1"));
     }

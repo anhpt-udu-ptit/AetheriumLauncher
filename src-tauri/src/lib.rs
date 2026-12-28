@@ -1574,6 +1574,11 @@ async fn install_content_item(
             }
         };
 
+        let mods_dir = data_root.join("instances").join(&instance_id).join(".minecraft").join("mods");
+        if mods_dir.is_dir() {
+            let _ = crate::services::minecraft::mod_scanner::dedupe_duplicate_mod_jars(&mods_dir);
+        }
+
         if item.project_type.eq_ignore_ascii_case("modpack") {
             if item.icon_url.as_ref().is_some_and(|u| !u.trim().is_empty()) {
                 instance.icon = item.icon_url.clone();
@@ -1738,6 +1743,11 @@ async fn install_modpack_as_instance(
         if let Err(err) = install_res {
             let _ = std::fs::remove_dir_all(&inst_dir);
             return Err(err);
+        }
+
+        let mods_dir = inst_dir.join(".minecraft").join("mods");
+        if mods_dir.is_dir() {
+            let _ = crate::services::minecraft::mod_scanner::dedupe_duplicate_mod_jars(&mods_dir);
         }
 
         {

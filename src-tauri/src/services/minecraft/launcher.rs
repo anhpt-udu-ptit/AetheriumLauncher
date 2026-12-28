@@ -997,6 +997,25 @@ pub async fn prepare_and_launch_instance(
     )
     .await?;
 
+    // Default GUI Scale to x2 when unset or Auto (0), preserving explicit user choice
+    if let Ok(true) = crate::services::instance_io::options::ensure_default_gui_scale(&instance_dir, 2) {
+        emit_log("[Launcher] Defaulted GUI Scale to x2 (guiScale:2).");
+    }
+
+    // Auto-remove older duplicate mod JARs sharing the same mod_id before launch
+    let launch_mods_dir = game_dir.join("mods");
+    if launch_mods_dir.is_dir() {
+        let removed_dups =
+            crate::services::minecraft::mod_scanner::dedupe_duplicate_mod_jars(&launch_mods_dir);
+        if !removed_dups.is_empty() {
+            emit_log(&format!(
+                "[Mod Scanner] Removed {} older duplicate mod(s): {}",
+                removed_dups.len(),
+                removed_dups.join(", ")
+            ));
+        }
+    }
+
     // Built-in Aetherium Companion Mod sync & authenticated IPC bridge
     let mut companion_ipc: Option<crate::services::minecraft::companion::CompanionIpcHandle> = None;
     match crate::services::minecraft::companion::sync_companion_mod_for_instance(

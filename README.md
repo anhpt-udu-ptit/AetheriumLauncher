@@ -2,7 +2,7 @@
 
 **English** · [Tiếng Việt](README.vi.md)
 
-![Version](https://img.shields.io/badge/version-1.0.1-blue)
+![Version](https://img.shields.io/badge/version-1.0.2-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-informational)
 
@@ -39,17 +39,17 @@ Aetherium Launcher is a free, open-source, ad-free Minecraft launcher for Window
 
 ## Download & Installation
 
-Download the latest release from [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v1.0.1):
+Download the latest release from [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v1.0.2):
 
-- `Aetherium-Launcher-v1.0.1-windows-x64-setup.exe` — Standard NSIS installer with shortcuts and uninstaller.
-- `Aetherium-Launcher-v1.0.1-windows-x64.msi` — Windows Installer package.
-- `Aetherium-Launcher-v1.0.1-windows-x64-portable.zip` — Extract and run without installing.
+- `Aetherium-Launcher-v1.0.2-windows-x64-setup.exe` — Standard NSIS installer with shortcuts and uninstaller.
+- `Aetherium-Launcher-v1.0.2-windows-x64.msi` — Windows Installer package.
+- `Aetherium-Launcher-v1.0.2-windows-x64-portable.zip` — Extract and run without installing.
 
 Verify file integrity against `SHA256SUMS.txt` and check Authenticode signature:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v1.0.1-windows-x64-setup.exe
-Get-AuthenticodeSignature .\Aetherium-Launcher-v1.0.1-windows-x64-setup.exe | Format-List Status, SignerCertificate
+Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v1.0.2-windows-x64-setup.exe
+Get-AuthenticodeSignature .\Aetherium-Launcher-v1.0.2-windows-x64-setup.exe | Format-List Status, SignerCertificate
 ```
 
 ### Uninstallation

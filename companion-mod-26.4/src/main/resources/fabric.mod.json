@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "aetherium_companion",
+  "version": "${version}",
+  "name": "Aetherium Companion (Server Translator)",
+  "description": "Built-in async Server Translator for Minecraft 26.4.x Fabric (Wynncraft & global servers) bundled with Aetherium Launcher.",
+  "authors": [
+    "Aetherium Team"
+  ],
+  "contact": {
+    "homepage": "https://github.com/anhpt-udu-ptit/AetheriumLauncher"
+  },
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.aetherium.companion.AetheriumCompanionClient"
+    ]
+  },
+  "mixins": [
+    "aetherium_companion.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.20.0",
+    "minecraft": "${minecraft_compat}",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}
