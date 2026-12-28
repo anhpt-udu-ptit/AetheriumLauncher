@@ -76,6 +76,8 @@ export const ContextMenu: React.FC = () => {
   const checkForUpdate = useLauncherStore((s) => s.checkForUpdate);
 
   const [menu, setMenu] = useState<ContextTargetMeta | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const isVi = language === 'vi';
@@ -154,7 +156,107 @@ export const ContextMenu: React.FC = () => {
     };
   }, []);
 
-  if (!menu) return null;
+  useEffect(() => {
+    if (!pendingDelete) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !deleting) {
+        setPendingDelete(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [pendingDelete, deleting]);
+
+  if (!menu && !pendingDelete) return null;
+
+  const confirmModal = pendingDelete ? (
+    <div
+      className="fixed inset-0 z-[110] flex items-center justify-center p-4 animate-fadeIn"
+      style={{ background: 'rgba(0, 0, 0, 0.55)', backdropFilter: 'blur(4px)' }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !deleting) {
+          setPendingDelete(null);
+        }
+      }}
+    >
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="confirm-delete-title"
+        aria-describedby="confirm-delete-desc"
+        className="ui-popover-enter w-full max-w-[340px] p-4 flex flex-col gap-3"
+        style={{
+          background: 'var(--ui-bg-popover, var(--ui-bg-surface))',
+          backdropFilter: 'var(--ui-backdrop-blur)',
+          WebkitBackdropFilter: 'var(--ui-backdrop-blur)',
+          border: 'var(--ui-border-width) solid var(--ui-border-strong)',
+          borderRadius: 'var(--ui-radius-card)',
+          boxShadow: 'var(--ui-shadow-card), 0 18px 40px rgba(0, 0, 0, 0.45)',
+          color: 'var(--ui-text-primary)',
+        }}
+      >
+        <div className="flex items-center gap-2">
+          <span
+            className="flex h-7 w-7 shrink-0 items-center justify-center"
+            style={{
+              borderRadius: 'var(--ui-radius-control)',
+              background: 'rgba(239, 68, 68, 0.14)',
+              color: 'var(--ui-danger)',
+            }}
+          >
+            <Trash2 className="h-4 w-4" />
+          </span>
+          <h3 id="confirm-delete-title" className="text-sm font-semibold">
+            {isVi ? 'Xóa Instance' : 'Delete Instance'}
+          </h3>
+        </div>
+        <p
+          id="confirm-delete-desc"
+          className="text-xs leading-relaxed break-words"
+          style={{ color: 'var(--ui-text-secondary)' }}
+        >
+          {isVi
+            ? `Xóa "${pendingDelete.name}"? Hành động này không thể hoàn tác.`
+            : `Delete "${pendingDelete.name}"? This cannot be undone.`}
+        </p>
+        <div className="flex items-center justify-end gap-2 pt-1">
+          <button
+            type="button"
+            autoFocus
+            disabled={deleting}
+            onClick={() => setPendingDelete(null)}
+            className="ui-btn ui-btn-secondary h-8 px-3 text-xs"
+          >
+            {isVi ? 'Hủy' : 'Cancel'}
+          </button>
+          <button
+            type="button"
+            disabled={deleting}
+            onClick={async () => {
+              setDeleting(true);
+              try {
+                await deleteInstance(pendingDelete.id);
+              } finally {
+                setDeleting(false);
+                setPendingDelete(null);
+              }
+            }}
+            className="ui-btn ui-btn-danger h-8 px-3 text-xs"
+          >
+            {deleting
+              ? isVi
+                ? 'Đang xóa...'
+                : 'Deleting...'
+              : isVi
+                ? 'Xóa'
+                : 'Delete'}
+          </button>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
+  if (!menu) return confirmModal;
 
   const targetInstance = menu.instanceId
     ? instances.find((i) => i.id === menu.instanceId) ?? null
@@ -320,12 +422,7 @@ export const ContextMenu: React.FC = () => {
         icon: <Trash2 className="h-3.5 w-3.5" />,
         danger: true,
         onClick: () => {
-          const ok = window.confirm(
-            isVi
-              ? `Bạn có chắc muốn xóa "${targetInstance.name}"? Hành động này không thể hoàn tác.`
-              : `Are you sure you want to delete "${targetInstance.name}"? This action cannot be undone.`,
-          );
-          if (ok) return deleteInstance(targetInstance.id);
+          setPendingDelete({ id: targetInstance.id, name: targetInstance.name });
         },
       });
     }
@@ -384,10 +481,11 @@ export const ContextMenu: React.FC = () => {
   const clampedY = Math.max(8, Math.min(menu.y, window.innerHeight - estHeight - 10));
 
   return (
-    <div
-      ref={menuRef}
-      role="menu"
-      className="ui-popover-enter fixed z-[100] flex flex-col gap-1 p-1.5 overflow-y-auto"
+    <>
+      <div
+        ref={menuRef}
+        role="menu"
+        className="ui-popover-enter fixed z-[100] flex flex-col gap-1 p-1.5 overflow-y-auto"
       style={{
         left: clampedX,
         top: clampedY,
@@ -468,6 +566,8 @@ export const ContextMenu: React.FC = () => {
           </div>
         </React.Fragment>
       ))}
-    </div>
+      </div>
+      {confirmModal}
+    </>
   );
 };

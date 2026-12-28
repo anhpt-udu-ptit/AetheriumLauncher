@@ -55,8 +55,9 @@ jobs:
           java-version: '25'
 
       - name: Run Companion Mod unit tests
-        working-directory: companion-mod
-        run: ./gradlew.bat test --no-daemon
+        run: |
+          ./companion-mod/gradlew.bat -p companion-mod test --no-daemon
+          ./companion-mod-26.4/gradlew.bat -p companion-mod-26.4 test --no-daemon
 
       - name: Run Rust unit tests
         run: cargo test --manifest-path src-tauri/Cargo.toml --lib

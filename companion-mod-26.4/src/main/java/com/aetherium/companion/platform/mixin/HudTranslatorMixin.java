@@ -2,7 +2,6 @@ package com.aetherium.companion.platform.mixin;
 
 import com.aetherium.companion.AetheriumCompanionClient;
 import com.aetherium.companion.platform.translator.ServerTranslatorService;
-import net.minecraft.client.DeltaTracker;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.Hud;
 import net.minecraft.network.chat.Component;
@@ -25,7 +24,7 @@ public abstract class HudTranslatorMixin {
     @Unique private Component aetherium$origOverlay;
 
     @Inject(method = "extractTitle", at = @At("HEAD"))
-    private void aetherium$titleHead(GuiGraphicsExtractor g, DeltaTracker delta, CallbackInfo ci) {
+    private void aetherium$titleHead(GuiGraphicsExtractor g, CallbackInfo ci) {
         aetherium$origTitle = this.title;
         aetherium$origSubtitle = this.subtitle;
         if (!ServerTranslatorService.isSurfaceEnabled("translateHud")) return;
@@ -36,7 +35,7 @@ public abstract class HudTranslatorMixin {
     }
 
     @Inject(method = "extractTitle", at = @At("TAIL"))
-    private void aetherium$titleTail(GuiGraphicsExtractor g, DeltaTracker delta, CallbackInfo ci) {
+    private void aetherium$titleTail(GuiGraphicsExtractor g, CallbackInfo ci) {
         this.title = aetherium$origTitle;
         this.subtitle = aetherium$origSubtitle;
         aetherium$origTitle = null;
@@ -44,7 +43,7 @@ public abstract class HudTranslatorMixin {
     }
 
     @Inject(method = "extractOverlayMessage", at = @At("HEAD"))
-    private void aetherium$overlayHead(GuiGraphicsExtractor g, DeltaTracker delta, CallbackInfo ci) {
+    private void aetherium$overlayHead(GuiGraphicsExtractor g, CallbackInfo ci) {
         aetherium$origOverlay = this.overlayMessageString;
         if (!ServerTranslatorService.isSurfaceEnabled("translateHud")) return;
         AetheriumCompanionClient c = AetheriumCompanionClient.getInstance();
@@ -55,13 +54,13 @@ public abstract class HudTranslatorMixin {
     }
 
     @Inject(method = "extractOverlayMessage", at = @At("TAIL"))
-    private void aetherium$overlayTail(GuiGraphicsExtractor g, DeltaTracker delta, CallbackInfo ci) {
+    private void aetherium$overlayTail(GuiGraphicsExtractor g, CallbackInfo ci) {
         this.overlayMessageString = aetherium$origOverlay;
         aetherium$origOverlay = null;
     }
 
     @ModifyArg(
-            method = "extractScoreboardSidebar",
+            method = "displayScoreboardSidebar",
             at = @At(
                     value = "INVOKE",
                     target = "Lnet/minecraft/client/gui/GuiGraphicsExtractor;text(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Component;IIIZ)V"
