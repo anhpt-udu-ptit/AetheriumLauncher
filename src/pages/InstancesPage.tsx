@@ -1722,7 +1722,7 @@ export const InstancesPage: React.FC = () => {
                                 selectInstance(installed.id);
                                 launchInstance(installed.id);
                               } else {
-                                void handleInstallAetheriumPack(pack, true);
+                                void handleInstallAetheriumPack(pack, false);
                               }
                             }}
                             aria-label={
@@ -1730,7 +1730,7 @@ export const InstancesPage: React.FC = () => {
                                 ? `Stop ${pack.name}`
                                 : installed
                                   ? `Play ${pack.name}`
-                                  : `Download and play ${pack.name}`
+                                  : `Download ${pack.name}`
                             }
                             title={
                               isRunningThis
@@ -1738,8 +1738,8 @@ export const InstancesPage: React.FC = () => {
                                 : installed
                                   ? 'Play'
                                   : language === 'vi'
-                                    ? 'Tải về & chơi'
-                                    : 'Download & Play'
+                                    ? 'Tải về'
+                                    : 'Download'
                             }
                             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition-all disabled:opacity-35 hover:scale-105"
                             style={
@@ -1760,8 +1760,10 @@ export const InstancesPage: React.FC = () => {
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
                             ) : isRunningThis ? (
                               <AetheriumIcon name="stop" tone="cta" className="h-3 w-3" />
-                            ) : (
+                            ) : installed ? (
                               <AetheriumIcon name="play" tone="cta" className="h-3.5 w-3.5" />
+                            ) : (
+                              <AetheriumIcon name="download" tone="cta" className="h-3.5 w-3.5" />
                             )}
                           </button>
                         </div>
