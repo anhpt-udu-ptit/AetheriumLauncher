@@ -2,7 +2,7 @@
 
 [English](README.md) · **Tiếng Việt**
 
-![Version](https://img.shields.io/badge/version-1.0.2-blue)
+![Version](https://img.shields.io/badge/version-1.0.3-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-informational)
 
@@ -39,17 +39,17 @@ Aetherium Launcher là trình khởi chạy Minecraft mã nguồn mở, miễn p
 
 ## Tải xuống & Cài đặt
 
-Tải bản phát hành mới nhất tại [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v1.0.2):
+Tải bản phát hành mới nhất tại [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v1.0.3):
 
-- `Aetherium-Launcher-v1.0.2-windows-x64-setup.exe` — Bộ cài NSIS tiêu chuẩn (tạo shortcut và mục gỡ cài đặt).
-- `Aetherium-Launcher-v1.0.2-windows-x64.msi` — Gói Windows Installer (`.msi`).
-- `Aetherium-Launcher-v1.0.2-windows-x64-portable.zip` — Bản Portable giải nén chạy ngay.
+- `Aetherium-Launcher-v1.0.3-windows-x64-setup.exe` — Bộ cài NSIS tiêu chuẩn (tạo shortcut và mục gỡ cài đặt).
+- `Aetherium-Launcher-v1.0.3-windows-x64.msi` — Gói Windows Installer (`.msi`).
+- `Aetherium-Launcher-v1.0.3-windows-x64-portable.zip` — Bản Portable giải nén chạy ngay.
 
 Xác minh mã băm SHA-256 (đối chiếu với `SHA256SUMS.txt`) và chữ ký số Authenticode:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v1.0.2-windows-x64-setup.exe
-Get-AuthenticodeSignature .\Aetherium-Launcher-v1.0.2-windows-x64-setup.exe | Format-List Status, SignerCertificate
+Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v1.0.3-windows-x64-setup.exe
+Get-AuthenticodeSignature .\Aetherium-Launcher-v1.0.3-windows-x64-setup.exe | Format-List Status, SignerCertificate
 ```
 
 ### Gỡ cài đặt

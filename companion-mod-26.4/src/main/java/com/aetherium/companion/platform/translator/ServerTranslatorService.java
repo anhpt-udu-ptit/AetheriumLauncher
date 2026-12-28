@@ -200,13 +200,7 @@ public final class ServerTranslatorService {
         String provider = (providerOverride != null && !providerOverride.isBlank())
                 ? providerOverride : cfg.getParam("provider", "free");
 
-        List<Segment> segs = new ArrayList<>();
-        input.visit((style, text) -> {
-            if (text != null && !text.isEmpty()) {
-                segs.add(new Segment(style, text));
-            }
-            return null;
-        }, null, Style.EMPTY);
+        List<Segment> segs = extractSegments(input);
         if (segs.isEmpty()) return input;
 
         boolean anyChanged = false;
@@ -356,7 +350,19 @@ public final class ServerTranslatorService {
         return out;
     }
 
-    private record Segment(Style style, String text) {}
+    static record Segment(Style style, String text) {}
+
+    static List<Segment> extractSegments(Component input) {
+        List<Segment> segs = new ArrayList<>();
+        if (input == null) return segs;
+        input.visitWithoutResult((style, text) -> {
+            if (text != null && !text.isEmpty()) {
+                segs.add(new Segment(style, text));
+            }
+            return Optional.empty();
+        }, Style.EMPTY);
+        return segs;
+    }
 
     private void enqueue(String targetLang, String templateText, String provider, boolean bypassAllowance, Runnable onReady) {
         String key = TranslationCache.makeKey(targetLang, templateText);
