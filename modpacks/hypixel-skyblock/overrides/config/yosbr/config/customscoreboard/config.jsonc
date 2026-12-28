@@ -1,0 +1,18 @@
+{
+  "enabled": true,
+  "useCustomScoreboard": true,
+  "hideVanillaScoreboard": true,
+  "useCustomLines": true,
+  "updateOnTick": false,
+  "appearance": {
+    "textShadow": true,
+    "lineSpacing": 10,
+    "backgroundColor": -1442840576,
+    "roundedCorner": 4,
+    "padding": 5
+  },
+  "titleAndFooter": {
+    "useCustomTitle": true,
+    "useCustomFooter": true
+  }
+}

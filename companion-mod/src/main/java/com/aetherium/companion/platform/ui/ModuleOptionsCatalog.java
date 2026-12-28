@@ -194,6 +194,33 @@ public final class ModuleOptionsCatalog {
                 list.add(floatSlider("fireOffset", "module", "Fire Lower Offset", "Hạ thấp lửa màn hình", 0.0f, 0.55f, 0.05f, "", cfg, 0.30f));
                 list.add(boolParam("hideWater", "module", "Hide Underwater Overlay", "Ẩn lớp phủ dưới nước", cfg, false));
             }
+            case "server_translator" -> {
+                list.add(boolParam("translateChat", "module", "Translate Chat & NPC", "Dịch Chat & Hội thoại NPC", cfg, true));
+                list.add(choice("chatMode", "module", "Chat Mode", "Chế độ Chat",
+                        new String[]{"button", "auto"},
+                        new String[]{"[TR] Button", "Auto"},
+                        new String[]{"Nút [Dịch]", "Tự động"},
+                        cfg, "auto"));
+                list.add(boolParam("npcServerOnly", "module", "NPC / Server Only", "Chỉ dịch NPC/Server (bỏ chat người chơi)", cfg, false));
+                list.add(boolParam("translateGui", "module", "Translate GUI Titles", "Dịch tiêu đề Menu / Rương / Shop", cfg, true));
+                list.add(boolParam("translateTooltips", "module", "Translate Item Tooltips", "Dịch Tên & Lore vật phẩm", cfg, true));
+                list.add(choice("tooltipMode", "module", "Tooltip Mode", "Chế độ Tooltip",
+                        new String[]{"hotkey", "auto"},
+                        new String[]{"Keys G/X/V", "Auto"},
+                        new String[]{"Phím G/X/V", "Tự động"},
+                        cfg, "auto"));
+                list.add(boolParam("translateHud", "module", "Translate Title / ActionBar / Scoreboard", "Dịch Title, ActionBar, BossBar & Scoreboard", cfg, true));
+                list.add(choice("targetLang", "module", "Target Language", "Ngôn ngữ đích",
+                        new String[]{"auto", "vi", "en", "ja", "ko", "zh-CN"},
+                        new String[]{"Auto", "VI", "EN", "JA", "KO", "ZH"},
+                        new String[]{"Tự động", "VI", "EN", "JA", "KO", "ZH"},
+                        cfg, "auto"));
+                list.add(choice("provider", "module", "Translation Engine", "Động cơ dịch",
+                        new String[]{"free", "gemini", "deepl", "openai", "ollama"},
+                        new String[]{"Free GTX", "Gemini", "DeepL", "OpenAI", "Ollama"},
+                        new String[]{"Miễn phí", "Gemini", "DeepL", "OpenAI", "Ollama"},
+                        cfg, "free"));
+            }
             default -> {}
         }
 
@@ -213,6 +240,12 @@ public final class ModuleOptionsCatalog {
                     null, null, null,
                     () -> cfg.scale, v -> cfg.scale = HudTransform.clampScale(((Number) v).floatValue())));
 
+            list.add(new OptionDef("textAlign", "text", "Text Alignment", "Căn lề", Kind.CHOICE,
+                    0, 0, 0, "",
+                    new String[]{"left", "center", "right"},
+                    new String[]{"Left", "Center", "Right"},
+                    new String[]{"Trái", "Giữa", "Phải"},
+                    cfg::textAlign, v -> cfg.setParam("textAlign", v)));
             list.add(boolParam("textShadow", "text", "Text Shadow", "Đổ bóng chữ", cfg, true));
             list.add(new OptionDef("chromaText", "text", "Chroma RGB Text", "Chữ đổi màu Chroma", Kind.TOGGLE,
                     0, 1, 1, "", null, null, null,

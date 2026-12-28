@@ -221,7 +221,10 @@ class CoreUnitTest {
         assertTrue(pm.state().syncThemeWithWallpaper);
         assertEquals("", pm.state().languageOverride);
         assertEquals("cobalt_wave", pm.state().wallpaperId);
-        assertEquals(2, pm.state().uiRevampVersion);
+        assertEquals(4, pm.state().uiRevampVersion);
+        assertFalse(pm.state().showVanillaHudBoxes);
+        assertEquals("minecraft", pm.state().hudFontId);
+        assertEquals("minecraft", pm.state().uiFontId);
     }
 
     @Test
@@ -426,18 +429,246 @@ class CoreUnitTest {
                 "Locker 3D player preview bounds must be scaled by uiScale so model stays centered");
     }
 
+    private static int countAllCubes(com.aetherium.companion.core.cosmetics.CosmeticModelData.Bone b) {
+        int n = b.cubes != null ? b.cubes.size() : 0;
+        if (b.children != null) {
+            for (var ch : b.children) n += countAllCubes(ch);
+        }
+        return n;
+    }
+
+    private static void validateCubesRecursive(String id, List<com.aetherium.companion.core.cosmetics.CosmeticModelData.Cube> cubes) {
+        if (cubes == null) return;
+        for (var c : cubes) {
+            assertTrue(c.from[0] <= c.to[0] + 1e-4f && c.from[1] <= c.to[1] + 1e-4f && c.from[2] <= c.to[2] + 1e-4f,
+                    id + " has inverted cube");
+            if (c.faces != null) {
+                for (var uv : c.faces.values()) {
+                    assertTrue(uv.length >= 4, id + " has short UV array");
+                    for (int i = 0; i < 4; i++) {
+                        assertTrue(uv[i] >= -1e-4f && uv[i] <= 1.0001f, id + " UV out of [0..1]: " + uv[i]);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void validateBoneRecursive(String id, com.aetherium.companion.core.cosmetics.CosmeticModelData.Bone b) {
+        validateCubesRecursive(id, b.cubes);
+        if (b.children != null) {
+            for (var ch : b.children) validateBoneRecursive(id, ch);
+        }
+    }
+
     @Test
     void testCompiled3DCosmeticModelsValid() {
         var catalog = com.aetherium.companion.core.cosmetics.CosmeticModelData.loadCatalog();
-        assertTrue(catalog.size() >= 30, "Expected >=30 compiled 3D cosmetic models, found " + catalog.size());
+        assertTrue(catalog.size() >= 185, "Expected >=185 compiled 3D cosmetic models, found " + catalog.size());
         Path base = Path.of("src/main/resources/assets/aetherium_companion/cosmetics");
         assertTrue(java.nio.file.Files.isRegularFile(base.resolve("LICENSES.md")), "LICENSES.md must be bundled for attribution");
+        int animModels = 0;
         for (var entry : catalog) {
             var model = com.aetherium.companion.core.cosmetics.CosmeticModelData.loadFromResource(entry.id);
             assertNotNull(model, "Missing model JSON for " + entry.id);
-            assertFalse(model.cubes.isEmpty(), "Model has no cubes: " + entry.id);
+            int totalCubes = model.cubes != null ? model.cubes.size() : 0;
+            if (model.bones != null) {
+                for (var b : model.bones) {
+                    totalCubes += countAllCubes(b);
+                    validateBoneRecursive(entry.id, b);
+                }
+            }
+            validateCubesRecursive(entry.id, model.cubes);
+            assertTrue(totalCubes > 0, "Model has no cubes (flat or boned): " + entry.id);
             assertTrue(java.nio.file.Files.isRegularFile(base.resolve("textures").resolve(entry.id + ".png")),
                     "Missing packed atlas PNG for " + entry.id);
+            if (model.animations != null && !model.animations.isEmpty()) {
+                animModels++;
+                for (var ae : model.animations.entrySet()) {
+                    var clip = ae.getValue();
+                    assertTrue(clip.length > 0f && Float.isFinite(clip.length), entry.id + " invalid clip length: " + ae.getKey());
+                    if (clip.tracks != null) {
+                        for (var tr : clip.tracks.values()) {
+                            for (var kfs : List.of(tr.rot, tr.pos, tr.scale)) {
+                                if (kfs == null) continue;
+                                for (var kf : kfs) {
+                                    assertTrue(Float.isFinite(kf.t), entry.id + " non-finite keyframe time");
+                                    for (float v : kf.v) assertTrue(Float.isFinite(v), entry.id + " non-finite keyframe val");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if ("pet_clank".equals(entry.id) || "pet_kit".equals(entry.id)) {
+                assertEquals(9, totalCubes, "ModelEngine hitbox cube must be stripped from " + entry.id);
+                assertTrue(model.animations != null && model.animations.containsKey("idle"), entry.id + " must include idle animation");
+            }
+            if ("chicken_hat".equals(entry.id) || "frankenstein_mask".equals(entry.id) || "pumpkin_hat".equals(entry.id)) {
+                assertTrue(model.useDisplayHead, entry.id + " must use exact Vanilla display.head transform");
+            }
+            if ("heart_hat".equals(entry.id)) {
+                assertEquals(16, model.frameCount, "heart_hat must preserve 16-frame animated strip");
+            }
+            if ("angel_wings".equals(entry.id)) {
+                assertTrue(model.cubes.stream().anyMatch(c -> c.wingSide != 0),
+                        "angel_wings must tag cubes with wingSide for dual-wing flapping");
+            }
+            if ("ff1_cat_tail".equals(entry.id)) {
+                assertEquals("body_tail", model.attachment, "ff1_cat_tail must attach to body_tail");
+            }
+            assertNotNull(entry.collection, entry.id + " must have collection metadata");
+            assertFalse(entry.collection.isBlank(), entry.id + " collection must not be blank");
+            assertNotNull(entry.author, entry.id + " must have author metadata");
+            assertFalse(entry.author.isBlank(), entry.id + " author must not be blank");
         }
+        assertTrue(animModels >= 30, "Expected >=30 models with original keyframe animations, found " + animModels);
+        assertTrue(com.aetherium.companion.core.cosmetics.CosmeticCatalog.BUILT_IN.stream()
+                        .anyMatch(i -> "cloak_mojang_original".equals(i.id()) && i.isMojangOriginalCape()),
+                "Catalog must include Microsoft Account Original Cape");
+        for (String removed : List.of("pet_baby_dragon", "pet_mini_bee", "pet_ghost",
+                "m3d_pet_nm_figure_endermite_unboxed", "m3d_pet_nm_figure_snow_golem_unboxed",
+                "m3d_pet_nm_figure_elder_guardian_unboxed", "m3d_pet_nm_figure_zombie_horse_unboxed")) {
+            assertFalse(com.aetherium.companion.core.cosmetics.CosmeticCatalog.BUILT_IN.stream()
+                    .anyMatch(i -> removed.equals(i.id())), "Removed pet must not be present: " + removed);
+        }
+    }
+
+    @Test
+    void testTitleScreenModMenuAndSyncClient() throws Exception {
+        String titleSrc = java.nio.file.Files.readString(Path.of("src/main/java/com/aetherium/companion/platform/ui/AetheriumTitleScreen.java"));
+        assertFalse(titleSrc.contains("\"title.dock.vanilla\""), "Title screen must remove Vanilla menu button");
+        assertTrue(titleSrc.contains("com.terraformersmc.modmenu.gui.ModsScreen"), "Title screen must support Mod Menu");
+        assertTrue(titleSrc.contains("new AetheriumXboxFriendsScreen(this)"), "Profile button must open Xbox Friends screen");
+
+        String mixinSrc = java.nio.file.Files.readString(Path.of("src/main/java/com/aetherium/companion/platform/mixin/TitleScreenMixin.java"));
+        assertTrue(mixinSrc.contains("languageSetupDone") && mixinSrc.contains("LanguageSelectScreen"),
+                "First launch must open LanguageSelectScreen before AetheriumTitleScreen");
+
+        String layerSrc = java.nio.file.Files.readString(Path.of("src/main/java/com/aetherium/companion/platform/cosmetics/AetheriumCosmeticLayer.java"));
+        assertTrue(layerSrc.contains("-cube.wingSide * flapDeg"), "Wing flap must sweep backward (-wingSide)");
+
+        String hudEdSrc = java.nio.file.Files.readString(Path.of("src/main/java/com/aetherium/companion/platform/ui/AetheriumHudEditorScreen.java"));
+        assertTrue(hudEdSrc.contains("Quick-disable") || hudEdSrc.contains("quick-disable"), "HUD Editor must include quick-disable × button");
+
+        var loadout = new com.aetherium.companion.core.cosmetics.CosmeticLoadout();
+        loadout.toggleEquip(com.aetherium.companion.core.cosmetics.CosmeticCategory.PET, "m3d_pet_cubee_tnt");
+        java.util.UUID u = java.util.UUID.randomUUID();
+        String json = com.aetherium.companion.platform.cosmetics.AetheriumCosmeticSyncClient.serializeLoadout(u, loadout);
+        assertNotNull(json);
+        assertTrue(json.contains("m3d_pet_cubee_tnt"));
+        assertEquals(u, com.aetherium.companion.platform.cosmetics.AetheriumCosmeticSyncClient.parseAndStoreJson(json, System.currentTimeMillis()));
+    }
+
+    @Test
+    void testOutwardCcwWinding() {
+        float x1 = 0f, y1 = 0f, z1 = 0f, x2 = 1f, y2 = 1f, z2 = 1f;
+        float[][][] faces = {
+                {{x2, y2, z1}, {x2, y1, z1}, {x1, y1, z1}, {0f, 0f, -1f}}, // north
+                {{x1, y2, z2}, {x1, y1, z2}, {x2, y1, z2}, {0f, 0f, 1f}},  // south
+                {{x2, y2, z2}, {x2, y1, z2}, {x2, y1, z1}, {1f, 0f, 0f}},  // east
+                {{x1, y2, z1}, {x1, y1, z1}, {x1, y1, z2}, {-1f, 0f, 0f}}, // west
+                {{x1, y2, z1}, {x1, y2, z2}, {x2, y2, z2}, {0f, 1f, 0f}},  // up
+                {{x1, y1, z2}, {x1, y1, z1}, {x2, y1, z1}, {0f, -1f, 0f}}, // down
+        };
+        for (float[][] f : faces) {
+            float[] e1 = {f[1][0] - f[0][0], f[1][1] - f[0][1], f[1][2] - f[0][2]};
+            float[] e2 = {f[2][0] - f[0][0], f[2][1] - f[0][1], f[2][2] - f[0][2]};
+            float cx = e1[1] * e2[2] - e1[2] * e2[1];
+            float cy = e1[2] * e2[0] - e1[0] * e2[2];
+            float cz = e1[0] * e2[1] - e1[1] * e2[0];
+            float dot = cx * f[3][0] + cy * f[3][1] + cz * f[3][2];
+            assertTrue(dot > 0f, "Face winding must be outward CCW, got dot=" + dot);
+        }
+    }
+
+    @Test
+    void testNumberTemplateAndGlossary() throws Exception {
+        var t1 = com.aetherium.companion.core.translator.NumberTemplate.of("Buy price: 1,204 coins");
+        var t2 = com.aetherium.companion.core.translator.NumberTemplate.of("Buy price: 1,310 coins");
+        assertEquals(t1.template(), t2.template(), "Dynamic numbers must share 1 cache template");
+        assertEquals("Giá mua: 1,310 xu", t2.restore("Giá mua: ⟦N0⟧ xu"));
+
+        var colored = com.aetherium.companion.core.translator.NumberTemplate.of("§6HP: 540/1000");
+        assertTrue(colored.template().startsWith("§6"), "Color code §6 must not be stripped as a number");
+
+        assertTrue(com.aetherium.companion.core.translator.TranslationGlossary.shouldSkip("X: 120 Y: 64", "vi"));
+        assertTrue(com.aetherium.companion.core.translator.TranslationGlossary.shouldSkip("Xin chào người chơi", "vi"));
+        assertFalse(com.aetherium.companion.core.translator.TranslationGlossary.shouldSkip("Hello adventurer!", "vi"));
+
+        Path tmp = java.nio.file.Files.createTempDirectory("aetherium-glossary-test");
+        try {
+            var glossary = new com.aetherium.companion.core.translator.TranslationGlossary(tmp.resolve("glossary.json"));
+            glossary.load();
+            var prot = glossary.protect("Welcome to SkyBlock, earn Coins and HP!");
+            assertFalse(prot.text().contains("SkyBlock"));
+            assertEquals("Welcome to SkyBlock, earn Coins and HP!", prot.restore(prot.text()));
+        } finally {
+            try (var s = java.nio.file.Files.walk(tmp)) {
+                s.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                    try { java.nio.file.Files.deleteIfExists(p); } catch (Exception ignored) {}
+                });
+            }
+        }
+    }
+
+    @Test
+    void testTranslationCacheAndAllowance() throws Exception {
+        Path tmp = java.nio.file.Files.createTempDirectory("aetherium-cache-test");
+        try {
+            Path cacheFile = tmp.resolve("cache.json");
+            var cache = new com.aetherium.companion.core.translator.TranslationCache(cacheFile, 2);
+            cache.put("vi", "Hello", "Xin chào");
+            cache.put("vi", "Bye", "Tạm biệt");
+            cache.saveIfDirty();
+            assertTrue(java.nio.file.Files.isRegularFile(cacheFile));
+
+            var reloaded = new com.aetherium.companion.core.translator.TranslationCache(cacheFile, 2);
+            reloaded.load();
+            assertEquals("Xin chào", reloaded.get("vi", "Hello"));
+            assertEquals("Tạm biệt", reloaded.get("vi", "Bye"));
+
+            var allowance = new com.aetherium.companion.core.translator.TranslationAllowance(3);
+            long now = 1_000_000L;
+            assertTrue(allowance.take(10, now));
+            assertTrue(allowance.take(10, now + 10));
+            assertTrue(allowance.take(10, now + 20));
+            assertFalse(allowance.take(10, now + 30), "Rate limiter must block 4th request inside same minute");
+            assertTrue(allowance.take(10, now + 61_000L), "Rate limiter must reset after 60s");
+        } finally {
+            try (var s = java.nio.file.Files.walk(tmp)) {
+                s.sorted(java.util.Comparator.reverseOrder()).forEach(p -> {
+                    try { java.nio.file.Files.deleteIfExists(p); } catch (Exception ignored) {}
+                });
+            }
+        }
+    }
+
+    @Test
+    void testServerTranslatorRegisteredAndMixins() throws Exception {
+        var cfg = AetherConfig.createDefaultProfile();
+        var tr = cfg.modules.get("server_translator");
+        assertNotNull(tr, "server_translator must exist in default profile");
+        assertTrue(tr.enabled, "server_translator must be enabled by default");
+        assertEquals("auto", tr.getParam("chatMode", ""), "Default chatMode must be auto");
+        assertEquals("auto", tr.getParam("tooltipMode", ""), "Default tooltipMode must be auto");
+        String mixinJson = java.nio.file.Files.readString(Path.of("src/main/resources/aetherium_companion.mixins.json"));
+        for (String m : List.of("ChatComponentMixin", "AbstractContainerScreenMixin", "HudTranslatorMixin", "BossHealthOverlayMixin")) {
+            assertTrue(mixinJson.contains("\"" + m + "\""), "Missing mixin registration: " + m);
+        }
+        String chatMixin = java.nio.file.Files.readString(Path.of("src/main/java/com/aetherium/companion/platform/mixin/ChatComponentMixin.java"));
+        assertTrue(chatMixin.contains("buildChatWithButton"), "ChatComponentMixin must append [Dịch]/[TR] button");
+        String containerMixin = java.nio.file.Files.readString(Path.of("src/main/java/com/aetherium/companion/platform/mixin/AbstractContainerScreenMixin.java"));
+        assertTrue(containerMixin.contains("keyPressed") && containerMixin.contains("requestTooltipTranslation"),
+                "AbstractContainerScreenMixin must handle G/X/V tooltip hotkeys");
+        String clientSrc = java.nio.file.Files.readString(Path.of("src/main/java/com/aetherium/companion/AetheriumCompanionClient.java"));
+        // Verify Hypixel player-chat detection for npcServerOnly mode
+        assertTrue(com.aetherium.companion.platform.translator.ServerTranslatorService.isLikelyPlayerChat("[198] [MVP+] Avegeorge013785: hello"));
+        assertTrue(com.aetherium.companion.platform.translator.ServerTranslatorService.isLikelyPlayerChat("[380] ✿ ♻ [VIP+] Look550: hi"));
+        assertTrue(com.aetherium.companion.platform.translator.ServerTranslatorService.isLikelyPlayerChat("Party > [VIP] Bob: go"));
+        assertFalse(com.aetherium.companion.platform.translator.ServerTranslatorService.isLikelyPlayerChat("[NPC] Villager: Hello traveler!"));
+        assertFalse(com.aetherium.companion.platform.translator.ServerTranslatorService.isLikelyPlayerChat("You found a Fairy Soul!"));
+        assertTrue(clientSrc.contains("translate_msg") && clientSrc.contains("keyTranslateGoogle")
+                && clientSrc.contains("keyTranslateAi") && clientSrc.contains("keyRevertTranslation"),
+                "AetheriumCompanionClient must register translate_msg command and G/X/V keybinds");
     }
 }

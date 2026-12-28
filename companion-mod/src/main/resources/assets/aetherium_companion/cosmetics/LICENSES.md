@@ -1,41 +1,56 @@
-# BuiltByBit Free EULA Cosmetics & Pets Attribution
+# BuiltByBit & MCModels Free EULA Cosmetics & Pets Attribution
 
-Các gói model trong thư mục này được tải từ BuiltByBit với giấy phép **BuiltByBit Free EULA** và đã được lọc để chỉ giữ lại cosmetic cho nhân vật và pet (không có điều khoản tác giả cấm phân phối lại trong phần mô tả).
+Các gói model trong thư mục này được tải từ **BuiltByBit** và **MCModels** với điều khoản miễn phí/Free EULA và đã được lọc để chỉ giữ lại cosmetic cho nhân vật và pet.
 
-## Điều khoản giấy phép (BuiltByBit Free EULA)
+## Điều khoản giấy phép (BuiltByBit Free EULA / MCModels Free)
 
-- **Được phép:** lưu trữ (hosting), sử dụng thương mại, chỉnh sửa, **phân phối lại theo đúng điều khoản Free EULA**, sử dụng cho không giới hạn dự án.
+- **Được phép:** lưu trữ, sử dụng, chỉnh sửa, **phân phối lại kèm ghi nguồn** theo đúng điều khoản gói gốc.
 - **Bắt buộc:** ghi nguồn (attribution) cho tác giả / resource gốc.
-- **Không được phép:** đổi giấy phép (relicensing) sang giấy phép khác (ví dụ MIT/GPL) cho chính các asset này.
+- **Không được phép:** đổi giấy phép (relicensing) sang giấy phép khác cho chính các asset này.
 
-## Danh sách file
+## Danh sách nguồn & tác giả
 
-### `character/` (16 gói cosmetic nhân vật)
+### `character/` & Gói cosmetic nhân vật
 
-| # | File | Resource ID | Tên / URL | Ghi chú |
-|---|------|-------------|-----------|---------|
-| 1 | `Wing_Cosmetics_-_Artillex-Studios.zip` | 53932 | [Wing Cosmetics](https://builtbybit.com/resources/53932/) | Cánh |
-| 2 | `fairywings.zip` | 122183 | [Fairy Animated Wings](https://builtbybit.com/resources/122183/) | Cánh |
-| 3 | `Hats_Pack_-_Artillex-Studios.zip` | 53941 | [Hats Pack](https://builtbybit.com/resources/53941/) | Mũ |
-| 4 | `Hats.zip` | 67942 | [Free Hats Cosmetics Pack 1](https://builtbybit.com/resources/67942/) | Mũ |
-| 5 | `Free_Hats_Final_EN.zip` | 125833 | [Free Hats](https://builtbybit.com/resources/125833/) | Mũ |
-| 6 | `CUSTOM_HATS_PACK.zip` | 130336 | [5 Halloween Masks Pack](https://builtbybit.com/resources/130336/) | Mặt nạ / Mũ |
-| 7 | `HeisDevs_Winter_Hats.zip` | 54603 | [Winter Hat Pack \| 8pcs](https://builtbybit.com/resources/54603/) | Mũ / Khăn |
-| 8 | `AmongUs_Hat.zip` | 23207 | [AmongUs Hat (FREE)](https://builtbybit.com/resources/23207/) | Mũ |
-| 9 | `UNTLD_ANIMATED_HEART_HAT.zip` | 45278 | [Animated Heart Hat by UNTLD](https://builtbybit.com/resources/45278/) | Mũ |
-| 10 | `Emoji_Cosmetic_Pack.zip` | 116055 | [Free Cosmetic Emoji Hats 3D Model Pack](https://builtbybit.com/resources/116055/) | Mũ emoji |
-| 11 | `TV_Cosmetic_-_Capella.zip` | 106449 | [FREE \| TV Cosmetic](https://builtbybit.com/resources/106449/) | Mũ / Đầu TV |
-| 12 | `Feral_Fantasy_Set_Vol_1.zip` | 61820 | [Feral Fantasy](https://builtbybit.com/resources/61820/) | Tai & đuôi thú |
-| 13 | `Feral_Fantasy_Set_Vol_2.zip` | 75365 | [Feral fantasy Vol2 \| Dyeable](https://builtbybit.com/resources/75365/) | Tai, sừng & đuôi thú |
-| 14 | `Pride_Banners.zip` | 70127 | [Pride Banner Pack](https://builtbybit.com/resources/70127/) | Cờ (có slot `head`) |
-| 15 | `Farm_Cosmetics.zip` | 104764 | [Free Farm Cosmetics Pack](https://builtbybit.com/resources/104764/) | **Gói hỗn hợp:** có `farm_hat`, `farm_carrot`, `farm_pale` (đeo được) cùng `rake`, `shovel` (cầm tay) |
-| 16 | `Default_Models_Pack_1_.zip` | 55871 | [Default Models Pack for AdvancedModels](https://builtbybit.com/resources/55871/) | **Gói hỗn hợp:** có `models/cosmetics/backpack` và `models/cosmetics/top_hat` cùng các model nội thất |
+| # | File | Tác giả | Nguồn | Tên / Ghi chú |
+|---|------|---------|-------|---------------|
+| 1 | `Wing_Cosmetics_-_Artillex-Studios.zip` | Artillex-Studios | BuiltByBit (#53932) | Wing Cosmetics (12 cánh) |
+| 2 | `fairywings.zip` | BuiltByBit Community | BuiltByBit (#122183) | Fairy Animated Wings |
+| 3 | `elitecreatures-butterfly_wings_cosmetic-rs6rsu.zip` | EliteCreatures | MCModels | Butterfly Wings Cosmetic (10 cánh) |
+| 4 | `Volt-Wings-rkr2at.zip` | EliteCreatures | MCModels | Volt Wings |
+| 5 | `Asura-0ydm8j.rar` | Asura | Community | Asura Wings |
+| 6 | `Hats_Pack_-_Artillex-Studios.zip` | Artillex-Studios | BuiltByBit (#53941) | Hats Pack (6 mũ) |
+| 7 | `Hats.zip` | BuiltByBit Community | BuiltByBit (#67942) | Free Hats Cosmetics Pack 1 (6 mũ) |
+| 8 | `Free_Hats_Final_EN.zip` | Hat Parade / Community | BuiltByBit (#125833) | Free Hats (30 mũ) |
+| 9 | `CUSTOM_HATS_PACK.zip` | BuiltByBit Community | BuiltByBit (#130336) | 5 Halloween Masks Pack |
+| 10 | `HeisDevs_Winter_Hats.zip` | HeisDevs | BuiltByBit (#54603) | Winter Hat Pack (8 mũ/khăn) |
+| 11 | `AmongUs_Hat.zip` | BuiltByBit Community | BuiltByBit (#23207) | AmongUs Hat (7 màu) |
+| 12 | `UNTLD_ANIMATED_HEART_HAT.zip` | UNTLD | BuiltByBit (#45278) | Animated Heart Hat (16 frame) |
+| 13 | `Emoji_Cosmetic_Pack.zip` | BuiltByBit Community | BuiltByBit (#116055) | Free Cosmetic Emoji Hats (10 mũ) |
+| 14 | `TV_Cosmetic_-_Capella.zip` | Capella | BuiltByBit (#106449) | TV Cosmetic (10 biến thể) |
+| 15 | `Feral_Fantasy_Set_Vol_1.zip` / `_(JAVA)_.zip` | Ero (Feral Fantasy) | BuiltByBit (#61820) | Feral Fantasy Vol 1 (6 tai, 6 đuôi) |
+| 16 | `Feral_Fantasy_Set_Vol_2.zip` / `[Java].zip` | Ero (Feral Fantasy) | BuiltByBit (#75365) | Feral Fantasy Vol 2 (10 tai/sừng, 5 đuôi) |
+| 17 | `voxelspawns_villagerhats-dd66a1.zip` | VoxelSpawns | MCModels | Villager Hats (16 mũ) |
+| 18 | `halloween-0fcaup.zip` | BuiltByBit Community | BuiltByBit | Halloween Hats (3 mũ) |
+| 19 | `Farm_Cosmetics.zip` | BuiltByBit Community | BuiltByBit (#104764) | Straw Farm Hat |
+| 20 | `Default_Models_Pack_1_.zip` | BuiltByBit Community | BuiltByBit (#55871) | Explorer Backpack |
 
-### `pets/` (4 gói pet)
+### `pets/` & Gói thú cưng
 
-| # | File | Resource ID | Tên / URL | Ghi chú |
-|---|------|-------------|-----------|---------|
-| 1 | `PadawanAmy_Clank_Pet.zip` | 49813 | [Clank Pet - MythicMobs](https://builtbybit.com/resources/49813/) | Pet (MCPets / ModelEngine / MythicMobs) |
-| 2 | `corgi_stand.zip` | 93212 | [Boggo's Doggo's \| Corgi pocket pal](https://builtbybit.com/resources/93212/) | Pet / Cosmetic |
-| 3 | `RodentsWorkshop - Kit Pet.zip` | 49946 | [Kit Pet - MythicMobs](https://builtbybit.com/resources/49946/) | Pet (MCPets / ModelEngine / MythicMobs) |
-| 4 | `aranara.rar` | 57704 | [Little Potato Can Dance](https://builtbybit.com/resources/57704/) | Pet |
+| # | File | Tác giả | Nguồn | Tên / Ghi chú |
+|---|------|---------|-------|---------------|
+| 1 | `CUBEES_RE-Starter-1.4.zip` | CUBEES | MCModels | Cubees Starter (8 pet có animation) |
+| 2 | `CUBEES_RE-Biomes1-1.3.zip` | CUBEES | MCModels | Cubees Biomes Vol 1 (8 pet có animation) |
+| 3 | `CUBEES_RE-Currets-1.2.zip` | CUBEES | MCModels | Cubees Currets (8 pet có animation) |
+| 4 | `Sleepy-the-Otter-By-Nocsy-3.0.0-souuxv.zip` | Nocsy | MCModels (#11051) | Sleepy the Otter (animated) |
+| 5 | `microduck.bbmodel` | Grumblin | MCModels | MicroDuck (animated) |
+| 6 | `shroomling.bbmodel` | MCModels Community | MCModels | Shroomling (animated) |
+| 7 | `qpack_blobfish.zip` | MCModels Community | MCModels | Blobfish Pet (animated) |
+| 8 | `Gift-Pet-1.0-pnabf2.zip` | MCModels Community | MCModels | Gift Pet (animated) |
+| 9 | `BabyHappyGhastMount.zip` | MCModels Community | MCModels | Baby Happy Ghast (animated) |
+| 10 | `Nog's Figures [Starter Pack].zip` | Nog's Menagerie | MCModels | Figures Starter Pack (4 unboxed) |
+| 11 | `Nog's Adorables [Pride].zip` | Nog's Menagerie | MCModels | Adorables Pride (2 hearts) |
+| 12 | `PadawanAmy_Clank_Pet.zip` | PadawanAmy | BuiltByBit (#49813) | Clank Pet (animated) |
+| 13 | `RodentsWorkshop - Kit Pet.zip` | RodentsWorkshop | BuiltByBit (#49946) | Kit Pet (animated) |
+| 14 | `corgi_stand.zip` | Boggo's Doggo's | BuiltByBit (#93212) | Corgi Pocket Pal |
+| 15 | `aranara.rar` | BuiltByBit Community | BuiltByBit (#57704) | Aranara Spirit (animated) |

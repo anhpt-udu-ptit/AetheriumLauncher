@@ -27,7 +27,6 @@ dependencies {
 processResources {
     inputs.property 'version', project.version
     inputs.property 'minecraft_version', project.minecraft_version
-    exclude 'assets/aetherium_companion/textures/wallpapers/*.jpg'
 
     filesMatching('fabric.mod.json') {
         expand 'version': project.version, 'minecraft_version': project.minecraft_version

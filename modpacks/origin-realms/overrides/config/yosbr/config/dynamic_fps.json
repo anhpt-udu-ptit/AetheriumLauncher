@@ -1,0 +1,9 @@
+{
+  "uncap_menu_frame_rate": true,
+  "states": {
+    "unplugged": {
+      "frame_rate_target": 5,
+      "enable_vsync": false
+    }
+  }
+}

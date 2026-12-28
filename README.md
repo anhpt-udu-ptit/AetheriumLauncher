@@ -2,7 +2,7 @@
 
 **English** · [Tiếng Việt](README.vi.md)
 
-![Version](https://img.shields.io/badge/version-1.0.0-blue)
+![Version](https://img.shields.io/badge/version-1.0.1-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-informational)
 
@@ -25,6 +25,7 @@ Aetherium Launcher is a free, open-source, ad-free Minecraft launcher for Window
 - **Global Server Directory (1,500+ Servers) & Stats**: Browse 1,500+ global servers (ServerMappings + curated Vietnam servers) with curated popularity ranking for major networks (**Hypixel, DonutSMP, Wynncraft, CubeCraft, PikaNetwork, 2b2t, HeroMC**), chunked live ping with 90-second caching, smooth filters for region, gamemode, **Crossplay**, and **Online**, automatic sync of saved servers to `.minecraft/servers.dat` (NBT), Quick Play IP launching, and keyless player stats (Hypixel, Wynncraft, Minehut, 2b2t).
 - **Hardware-Aware JVM Optimizer**: Auto-detects CPU, RAM, and discrete GPU; offers 3 quick Auto-Tune presets (**Potato / Balanced / Competitive PvP**); configures GC flags (PvP Low-Latency, Aikar, Generational ZGC, Shenandoah); auto-installs managed Java 8–25 (Temurin / Azul Zulu); and handles architecture-specific natives including Minecraft 26.x.
 - **Automatic Mod & Quest Vietnamese Translation**: Scans `.jar`, `kubejs`, **Patchouli** books, **Advancements**, and quest mods (**FTB Quests**, **BetterQuesting/GTNH**, **Heracles**, **HQM**, **Bountiful**) while preserving formatting codes and creating safe backups.
+- **Aetherium Official Modpacks (6 Curated Packs)**: One-click install inside the **Aetherium** catalog tab for FPS-tuned Fabric packs pre-configured with servers and optimized JVM presets (**Hypixel SkyBlock**, **MCC Island**, **DonutSMP**, **Origin Realms**, **PikaNetwork**, **Wynncraft**). Launcher automatically remembers and selects your last-played instance on startup.
 - **Optional Companion Mod (Fabric 26.3)**: Pure-Java companion mod (optional per instance) providing in-game Dashboard/Discover/Locker screens, local 3D cosmetics/capes, HUD modules, and **Fast Relaunch** over authenticated loopback IPC (`127.0.0.1`).
 - **Hardened v1.0.0 Security**: Cloudflare Worker proxy (`cf-curseforge-proxy/`) keeps CurseForge API keys out of release binaries, tokens are encrypted on disk with **Windows DPAPI**, settings/outfits use atomic writes, `data_root` rejects roots/UNC/traversal/system paths, archive extraction enforces Zip Slip & Zip Bomb limits (`zip 9.10.1`), and both `npm audit` and `cargo audit` report **0 known vulnerabilities**.
 
@@ -38,17 +39,17 @@ Aetherium Launcher is a free, open-source, ad-free Minecraft launcher for Window
 
 ## Download & Installation
 
-Download the latest release from [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v1.0.0):
+Download the latest release from [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v1.0.1):
 
-- `Aetherium-Launcher-v1.0.0-windows-x64-setup.exe` — Standard NSIS installer with shortcuts and uninstaller.
-- `Aetherium-Launcher-v1.0.0-windows-x64.msi` — Windows Installer package.
-- `Aetherium-Launcher-v1.0.0-windows-x64-portable.zip` — Extract and run without installing.
+- `Aetherium-Launcher-v1.0.1-windows-x64-setup.exe` — Standard NSIS installer with shortcuts and uninstaller.
+- `Aetherium-Launcher-v1.0.1-windows-x64.msi` — Windows Installer package.
+- `Aetherium-Launcher-v1.0.1-windows-x64-portable.zip` — Extract and run without installing.
 
 Verify file integrity against `SHA256SUMS.txt` and check Authenticode signature:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v1.0.0-windows-x64-setup.exe
-Get-AuthenticodeSignature .\Aetherium-Launcher-v1.0.0-windows-x64-setup.exe | Format-List Status, SignerCertificate
+Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v1.0.1-windows-x64-setup.exe
+Get-AuthenticodeSignature .\Aetherium-Launcher-v1.0.1-windows-x64-setup.exe | Format-List Status, SignerCertificate
 ```
 
 ### Uninstallation

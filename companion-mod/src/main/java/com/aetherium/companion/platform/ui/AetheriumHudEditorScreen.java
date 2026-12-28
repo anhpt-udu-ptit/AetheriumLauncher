@@ -42,6 +42,11 @@ public final class AetheriumHudEditorScreen extends Screen {
             "minecraft:portal_overlay"
     );
 
+    // Mods that already provide their own dedicated HUD/Bar editor on the top dock
+    private static final Set<String> NATIVE_EDITOR_NAMESPACES = Set.of(
+            "skyblocker", "skyhanni", "odin", "customscoreboard", "feesh", "sbo", "skyocean"
+    );
+
     private final Screen parent;
     private net.minecraft.client.gui.Font font;
     private final HudLayoutMath.UndoStack<AetherConfig> undoStack = new HudLayoutMath.UndoStack<>();
@@ -98,17 +103,11 @@ public final class AetheriumHudEditorScreen extends Screen {
 
     @Override
     public void extractBackground(GuiGraphicsExtractor g, int mouseX, int mouseY, float delta) {
-        AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
-        AetherTheme theme = client.activeTheme();
         if (this.minecraft != null && this.minecraft.level == null) {
             this.extractPanorama(g, delta);
         }
-        if (client.profiles().state().enableBlur) {
-            try {
-                g.blurBeforeThisStratum();
-            } catch (IllegalStateException ignored) {}
-        }
-        g.fill(0, 0, this.width, this.height, AetherTheme.withAlpha(theme.canvas, 0x34));
+        // Keep external mod HUDs crisp and unblurred while editing layout
+        g.fill(0, 0, this.width, this.height, 0x22000000);
     }
 
     @Override
@@ -154,20 +153,24 @@ public final class AetheriumHudEditorScreen extends Screen {
             }
         }
 
-        // Minimalist HUD editor feedback: NO blue borders, NO corner dots, NO tag pills
+        // Minimalist HUD editor feedback + bottom-center × quick-disable button
         for (DragTarget t : targets) {
             HudLayoutMath.Rect r = t.rect();
             int rx = Math.round(r.x());
             int ry = Math.round(r.y());
-            int rw = Math.max(18, Math.round(r.width()));
-            int rh = Math.max(14, Math.round(r.height()));
-            boolean hovered = AetherUiRenderer.hit(mouseX, mouseY, rx - 4, ry - 4, rw + 8, rh + 8);
+            int rw = Math.max(10, Math.round(r.width()));
+            int rh = Math.max(9, Math.round(r.height()));
+            int xBtnSize = 14;
+            int xBtnX = rx + (rw - xBtnSize) / 2;
+            int xBtnY = ry + rh + 4;
+            boolean xHov = AetherUiRenderer.hit(mouseX, mouseY, xBtnX - 2, xBtnY - 2, xBtnSize + 4, xBtnSize + 4);
+            boolean hovered = AetherUiRenderer.hit(mouseX, mouseY, rx - 4, ry - 4, rw + 8, rh + 24);
             boolean selected = t.id().equals(selectedId);
 
             if (t.muted()) {
                 AetherUiRenderer.drawRoundedBox(g, rx - 1, ry - 1, rw + 2, rh + 2, 4, 0x24EF4444, 0x88EF4444);
             } else if (selected || hovered) {
-                int borderCol = selected ? 0x80FFFFFF : 0x44FFFFFF;
+                int borderCol = selected ? 0x88FFFFFF : 0x48FFFFFF;
                 AetherUiRenderer.drawRoundedBox(g, rx - 1, ry - 1, rw + 2, rh + 2, 4, 0, borderCol);
             }
 
@@ -178,9 +181,16 @@ public final class AetheriumHudEditorScreen extends Screen {
                 String tag = t.muted()
                         ? (t.label() + " [MUTE]")
                         : (selected ? String.format(Locale.ROOT, "%s · %d, %d · %.2fx", t.label(), rx, ry, scaleVal) : t.label());
-                int tagY = ry - font.lineHeight - 4 >= 22 ? ry - font.lineHeight - 4 : ry + rh + 4;
+                int tagY = ry - font.lineHeight - 4 >= 22 ? ry - font.lineHeight - 4 : xBtnY + xBtnSize + 3;
                 int tx = Math.max(4, Math.min(this.width - font.width(tag) - 4, rx));
                 g.text(font, tag, tx, tagY, t.muted() ? theme.danger : 0xE6FFFFFF, true);
+
+                // Small circular × button directly below HUD box to disable/mute instantly
+                int xBg = xHov ? 0xEEEF4444 : 0xCC1E222B;
+                int xBrd = xHov ? 0xFFFF7B7B : 0x88FFFFFF;
+                AetherUiRenderer.drawCircle(g, xBtnX, xBtnY, xBtnSize, xBrd);
+                AetherUiRenderer.drawCircle(g, xBtnX + 1, xBtnY + 1, xBtnSize - 2, xBg);
+                g.text(font, "×", xBtnX + (xBtnSize - font.width("×")) / 2, AetherUiRenderer.centerTextY(font, xBtnY, xBtnSize), 0xFFFFFFFF, false);
             }
         }
 
@@ -198,11 +208,27 @@ public final class AetheriumHudEditorScreen extends Screen {
     }
 
     private int toolbarY() {
-        return nativeHudAdapters.isEmpty() ? (this.height - 34) : (this.height - 64);
+        return 22;
+    }
+
+    private int dockY() {
+        return toolbarY() + 30;
     }
 
     private int toolbarWidth() {
-        return Math.min(this.width - 24, 520);
+        AetheriumCompanionClient client = AetheriumCompanionClient.getInstance();
+        boolean snap = client != null && client.profiles().state().snapGrid;
+        boolean van = client != null && client.profiles().state().showVanillaHudBoxes;
+        String lang = client != null ? client.profiles().state().languageOverride : "vi";
+        boolean vi = lang == null || lang.isBlank() || lang.toLowerCase(Locale.ROOT).startsWith("vi");
+        String doneTxt = vi ? "Xong" : "Done";
+        int w = 8 + 16 + 6; // left pad + logo + gap
+        w += (font.width(snap ? "Snap: ON" : "Snap: OFF") + 12) + 5;
+        w += (font.width(van ? "Vanilla: ON" : "Vanilla: OFF") + 12) + 5;
+        w += (font.width("Undo") + 12) + 5;
+        w += (font.width("Reset") + 12) + 8;
+        w += (font.width(doneTxt) + 18) + 8; // Done + right pad
+        return Math.min(this.width - 16, w);
     }
 
     private void drawBottomToolbar(GuiGraphicsExtractor g, AetheriumCompanionClient client, AetherTheme theme, boolean vi, int mouseX, int mouseY, boolean snapEnabled, boolean showVanilla) {
@@ -216,19 +242,17 @@ public final class AetheriumHudEditorScreen extends Screen {
         AetherUiRenderer.drawLogo(g, cx, by + 5, 16);
         cx += 22;
 
-        boolean blurOn = client.profiles().state().enableBlur;
         cx = drawToolBtn(g, theme, cx, by + 4, snapEnabled ? "Snap: ON" : "Snap: OFF", snapEnabled, mouseX, mouseY);
         cx = drawToolBtn(g, theme, cx, by + 4, showVanilla ? "Vanilla: ON" : "Vanilla: OFF", showVanilla, mouseX, mouseY);
-        cx = drawToolBtn(g, theme, cx, by + 4, blurOn ? "Blur: ON" : "Blur: OFF", blurOn, mouseX, mouseY);
         cx = drawToolBtn(g, theme, cx, by + 4, "Undo", !undoStack.isEmpty(), mouseX, mouseY);
         drawToolBtn(g, theme, cx, by + 4, "Reset", false, mouseX, mouseY);
 
         String doneTxt = vi ? "Xong" : "Done";
         int dw = font.width(doneTxt) + 18;
-        int dx = bx + barW - dw - 6;
+        int dx = bx + barW - dw - 8;
         boolean dHov = AetherUiRenderer.hit(mouseX, mouseY, dx, by + 4, dw, 18);
-        AetherUiRenderer.drawControl(g, theme, dx, by + 4, dw, 18, dHov ? theme.accentHover : theme.accent, 0);
-        g.text(font, doneTxt, dx + 9, AetherUiRenderer.centerTextY(by + 4, 18), theme.accentContrast, false);
+        AetherUiRenderer.drawRoundedBox(g, dx, by + 4, dw, 18, 8, dHov ? theme.accentHover : theme.accent, 0);
+        g.text(font, doneTxt, dx + 9, AetherUiRenderer.centerTextY(font, by + 4, 18), theme.accentContrast, false);
     }
 
     private int drawToolBtn(GuiGraphicsExtractor g, AetherTheme theme, int x, int y, String label, boolean active, int mx, int my) {
@@ -236,15 +260,15 @@ public final class AetheriumHudEditorScreen extends Screen {
         boolean hov = AetherUiRenderer.hit(mx, my, x, y, w, 18);
         int bg = active ? theme.accentSoft : (hov ? theme.hover : theme.elevated);
         int fg = active ? theme.accent : theme.textPrimary;
-        AetherUiRenderer.drawControl(g, theme, x, y, w, 18, bg, active ? theme.accent : theme.border);
-        g.text(font, label, x + 6, AetherUiRenderer.centerTextY(y, 18), fg, !theme.isLight);
+        AetherUiRenderer.drawRoundedBox(g, x, y, w, 18, 8, bg, active ? theme.accent : theme.border);
+        g.text(font, label, x + 6, AetherUiRenderer.centerTextY(font, y, 18), fg, !theme.isLight);
         return x + w + 5;
     }
 
     private void drawBottomDock(GuiGraphicsExtractor g, AetherTheme theme, int mouseX, int mouseY) {
         if (nativeHudAdapters.isEmpty()) return;
         int dockH = 24;
-        int dy = this.height - dockH - 6;
+        int dy = dockY();
         int totalW = 12;
         for (ExternalHudAdapter a : nativeHudAdapters) {
             totalW += font.width(a.displayName() + " HUD") + 16;
@@ -260,7 +284,7 @@ public final class AetheriumHudEditorScreen extends Screen {
             if (cx + cw > bx + barW - 4) break;
             boolean hov = AetherUiRenderer.hit(mouseX, mouseY, cx, dy + 3, cw, 18);
             AetherUiRenderer.drawControl(g, theme, cx, dy + 3, cw, 18, hov ? theme.accentSoft : theme.elevated, hov ? theme.accent : theme.border);
-            g.text(font, lbl, cx + 6, dy + 8, hov ? theme.accent : theme.textPrimary, !theme.isLight);
+            g.text(font, lbl, cx + 6, AetherUiRenderer.centerTextY(font, dy + 3, 18), hov ? theme.accent : theme.textPrimary, !theme.isLight);
             cx += cw + 4;
         }
     }
@@ -272,6 +296,8 @@ public final class AetheriumHudEditorScreen extends Screen {
         // External / Vanilla layers FIRST (lower priority than built-in HUDs in backwards hit-testing)
         for (String idStr : AetheriumHudInterceptor.getKnownLayerIdStrings()) {
             if (IGNORED_VANILLA_LAYERS.contains(idStr)) continue;
+            int colon = idStr.indexOf(':');
+            if (colon > 0 && NATIVE_EDITOR_NAMESPACES.contains(idStr.substring(0, colon))) continue;
             boolean isVanilla = AetheriumHudInterceptor.isVanillaLayer(idStr);
             if (isVanilla && !showVanilla) continue;
             ScreenRectangle sr = GuiBoundsCapture.getBounds(idStr);
@@ -328,15 +354,6 @@ public final class AetheriumHudEditorScreen extends Screen {
                 }
                 cx += vw + 5;
 
-                String blurLbl = client.profiles().state().enableBlur ? "Blur: ON" : "Blur: OFF";
-                int bw = font.width(blurLbl) + 12;
-                if (AetherUiRenderer.hit(mx, my, cx, by + 4, bw, 18)) {
-                    client.profiles().state().enableBlur = !client.profiles().state().enableBlur;
-                    client.profiles().saveState();
-                    return true;
-                }
-                cx += bw + 5;
-
                 int uw = font.width("Undo") + 12;
                 if (AetherUiRenderer.hit(mx, my, cx, by + 4, uw, 18)) {
                     undo();
@@ -361,17 +378,21 @@ public final class AetheriumHudEditorScreen extends Screen {
                     return true;
                 }
 
-                int dw = font.width("Xong") + 18;
-                if (AetherUiRenderer.hit(mx, my, bx + barW - dw - 6, by + 4, dw, 18)) {
+                String lang = client.profiles().state().languageOverride;
+                if (lang == null || lang.isBlank()) lang = client.bridge().language;
+                boolean vi = lang == null || lang.toLowerCase(Locale.ROOT).startsWith("vi");
+                String doneTxt = vi ? "Xong" : "Done";
+                int dw = font.width(doneTxt) + 18;
+                if (AetherUiRenderer.hit(mx, my, bx + barW - dw - 8, by + 4, dw, 18)) {
                     onClose();
                     return true;
                 }
                 return true;
             }
 
-            // Bottom dock native HUD editors
+            // Native HUD editors dock (below top toolbar)
             if (!nativeHudAdapters.isEmpty()) {
-                int dy = this.height - 30;
+                int dy = dockY();
                 int totalW = 12;
                 for (ExternalHudAdapter a : nativeHudAdapters) {
                     totalW += font.width(a.displayName() + " HUD") + 16;
@@ -393,14 +414,42 @@ public final class AetheriumHudEditorScreen extends Screen {
             }
         }
 
+        // Check quick-disable × button below HUD targets FIRST
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
+            for (int i = targets.size() - 1; i >= 0; i--) {
+                DragTarget t = targets.get(i);
+                HudLayoutMath.Rect r = t.rect();
+                int rx = Math.round(r.x());
+                int ry = Math.round(r.y());
+                int rw = Math.max(18, Math.round(r.width()));
+                int rh = Math.max(14, Math.round(r.height()));
+                int xBtnSize = 14;
+                int xBtnX = rx + (rw - xBtnSize) / 2;
+                int xBtnY = ry + rh + 4;
+                if (AetherUiRenderer.hit(mx, my, xBtnX - 2, xBtnY - 2, xBtnSize + 4, xBtnSize + 4)) {
+                    undoStack.push(client.profiles().active().copy());
+                    if (t.isBuiltin()) {
+                        var mod = client.profiles().active().modules.get(t.id());
+                        if (mod != null) mod.enabled = false;
+                        if (t.id().equals(selectedId)) selectedId = null;
+                    } else {
+                        HudTransform tf = client.profiles().active().layer(t.id());
+                        tf.muted = true;
+                    }
+                    client.profiles().save();
+                    return true;
+                }
+            }
+        }
+
         // Hit-test HUD targets (built-in HUDs are at the end, so backwards scan hits them FIRST)
         for (int i = targets.size() - 1; i >= 0; i--) {
             DragTarget t = targets.get(i);
             HudLayoutMath.Rect r = t.rect();
             int rx = Math.round(r.x());
             int ry = Math.round(r.y());
-            int rw = Math.max(18, Math.round(r.width()));
-            int rh = Math.max(14, Math.round(r.height()));
+            int rw = Math.max(10, Math.round(r.width()));
+            int rh = Math.max(9, Math.round(r.height()));
             if (AetherUiRenderer.hit(mx, my, rx - 4, ry - 4, rw + 8, rh + 8)) {
                 selectedId = t.id();
                 if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT && !t.isBuiltin()) {

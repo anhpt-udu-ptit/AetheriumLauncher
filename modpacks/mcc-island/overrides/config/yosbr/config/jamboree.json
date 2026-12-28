@@ -1,0 +1,17 @@
+{
+	"chatDingEnabled": true,
+	"chatDingSound": "Chime",
+	"chatDingPitch": 1.0,
+	"chatDingVolume": 100,
+	"chatDingCooldown": 0,
+	"chatDingFlash": true,
+	"chatDingFilters": [],
+	"compactFishingEnabled": true,
+	"compactFishingShowIcons": true,
+	"compactFishingUseAltIconOrder": false,
+	"compactFishingShowXP": true,
+	"compactFishingMode": "Replacing",
+	"hideBlockOutlinesEnabled": false,
+	"hideScoreboardEnabled": false,
+	"islandGameStartNotifyEnabled": true
+}

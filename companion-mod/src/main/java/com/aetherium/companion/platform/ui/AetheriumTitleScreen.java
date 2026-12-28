@@ -24,10 +24,11 @@ import net.minecraft.network.chat.Component;
 import java.util.Locale;
 
 /**
- * Balanced centered home screen anchored to scaled virtual viewport (vw, vh):
- * - Center dual block (equal height 221px, top/bottom aligned, close together):
- *   Left borderless hero stack + Right 8-icon vertical dock
- * - Top-right: borderless wallpaper switcher placed beside the borderless player account bar
+ * Clean centered home screen with subtle background blur:
+ * - Top bar (44px, 16px margins, all items 26px tall, vertically centered):
+ *     Left: Wallpaper switcher | Center: Horizontal 8-icon dock | Right: Account bar
+ * - Center: Borderless logo + hero buttons centered vertically & horizontally
+ * - Bottom bar (32px, 16px margins, vertically centered text)
  */
 public final class AetheriumTitleScreen extends Screen {
     public static volatile boolean bypassTitleRedirectOnce = false;
@@ -35,15 +36,15 @@ public final class AetheriumTitleScreen extends Screen {
     private static final String[] DOCK_KEYS = {
             "title.dock.settings", "title.dock.locker", "title.dock.discover",
             "title.dock.hud", "title.dock.options", "title.dock.language",
-            "title.dock.vanilla", "common.quit"
+            "title.dock.mods", "common.quit"
     };
 
     private record TitleLayout(
-            int vw, int vh,
-            int bx, int btnW, int logoX, int logoY, int logoSize, int heroBtnY,
-            int accX, int accY, int accW, int accH,
-            int wpX, int wpY, int wpW, int wpH, String wpLabel,
-            int colX, int colY, int colW, int colH, int dockBtn, int dockGap, int dockPad
+            int vw, int vh, int topBarH, int footerH, int itemY, int itemH,
+            int wpX, int wpW, String wpLabel,
+            int dockX, int dockW, int dockBtn, int dockGap,
+            int accX, int accW,
+            int bx, int btnW, int logoX, int logoY, int logoSize, int heroBtnY
     ) {}
 
     private final float[] btnHover = new float[20];
@@ -61,12 +62,7 @@ public final class AetheriumTitleScreen extends Screen {
     }
 
     private boolean isVi(AetheriumCompanionClient client) {
-        String code = client.profiles().state().languageOverride;
-        if (code == null || code.isBlank()) {
-            code = minecraft != null && minecraft.getLanguageManager() != null
-                    ? minecraft.getLanguageManager().getSelected() : client.bridge().language;
-        }
-        return code != null && code.toLowerCase(Locale.ROOT).startsWith("vi");
+        return client.isVietnamese();
     }
 
     private void showToast(String msg) {
@@ -85,46 +81,46 @@ public final class AetheriumTitleScreen extends Screen {
     private TitleLayout computeLayout(AetheriumCompanionClient client, Font f, boolean vi, float uiScale) {
         int vw = AetherUiRenderer.scaledWidth(this.width, uiScale);
         int vh = AetherUiRenderer.scaledHeight(this.height, uiScale);
+        int margin = 16;
+        int topBarH = 44;
+        int footerH = 32;
+        int itemH = 26;
+        int itemY = (topBarH - itemH) / 2;
 
-        // Right vertical dock: 8 * 24 + 7 * 3 + 4 * 2 = 221px height, 32px width
-        int count = 8, dockBtn = 24, dockGap = 3, dockPad = 4;
-        int colW = dockBtn + dockPad * 2;
-        int colH = count * dockBtn + (count - 1) * dockGap + dockPad * 2; // 221px
+        // Top-center horizontal 8-icon dock
+        int dockCount = 8, dockBtn = 26, dockGap = 4;
+        int dockW = dockCount * dockBtn + (dockCount - 1) * dockGap;
+        int dockX = (vw - dockW) / 2;
 
-        // Left hero stack: exact matching height = 56 + 18 + (32 + 6 + 32 + 6 + 32 + 6 + 33) = 221px
-        int btnW = Math.max(224, Math.min(252, vw - 90));
-        int logoSize = 56;
-        int logoGap = 18;
-        int pairGap = 22;
-        int groupW = btnW + pairGap + colW;
-        int bx = Math.max(16, (vw - groupW) / 2);
-        int colX = bx + btnW + pairGap;
-        int groupY = Math.max(54, (vh - colH) / 2);
-        int logoX = bx + (btnW - logoSize) / 2;
-        int logoY = groupY;
-        int heroBtnY = groupY + logoSize + logoGap;
-        int colY = groupY;
-
-        // Top-right profile bar (borderless)
-        int rightMargin = 18;
+        // Top-right account bar
         String username = minecraft != null && minecraft.getUser() != null ? minecraft.getUser().getName() : "Player";
         int accW = f.width(username) + 42;
-        int accH = 26;
-        int accX = vw - rightMargin - accW;
-        int accY = 16;
+        int accX = vw - margin - accW;
 
-        // Wallpaper switcher placed directly to the left of the account bar (borderless)
+        // Top-left wallpaper switcher (auto-clamped so it never overlaps center dock)
         AetheriumWallpaperManager.WallpaperEntry curWp = AetheriumWallpaperManager.findById(client.profiles().state().wallpaperId);
         String wpLabel = curWp.name(vi) + (curWp.animated() ? " · GIF" : "");
-        if (f.width(wpLabel) > 130) wpLabel = f.plainSubstrByWidth(wpLabel, 124) + "…";
+        int maxWpTextW = Math.max(40, dockX - margin - 12 - 34);
+        if (f.width(wpLabel) > Math.min(130, maxWpTextW)) {
+            wpLabel = f.plainSubstrByWidth(wpLabel, Math.min(124, Math.max(30, maxWpTextW - 6))) + "…";
+        }
         int wpW = 24 + f.width(wpLabel) + 10;
-        int wpH = 26;
-        int wpX = Math.max(14, accX - 8 - wpW);
-        int wpY = 16;
+        int wpX = margin;
 
-        return new TitleLayout(vw, vh, bx, btnW, logoX, logoY, logoSize, heroBtnY,
-                accX, accY, accW, accH, wpX, wpY, wpW, wpH, wpLabel,
-                colX, colY, colW, colH, dockBtn, dockGap, dockPad);
+        // Centered hero stack between top bar and footer
+        int btnW = Math.max(228, Math.min(260, vw - margin * 2));
+        int logoSize = 56;
+        int logoGap = 18;
+        int heroH = logoSize + logoGap + (32 + 6 + 32 + 6 + 32 + 6 + 30);
+        int availH = Math.max(heroH, vh - topBarH - footerH);
+        int logoY = topBarH + (availH - heroH) / 2;
+        int bx = (vw - btnW) / 2;
+        int logoX = bx + (btnW - logoSize) / 2;
+        int heroBtnY = logoY + logoSize + logoGap;
+
+        return new TitleLayout(vw, vh, topBarH, footerH, itemY, itemH,
+                wpX, wpW, wpLabel, dockX, dockW, dockBtn, dockGap, accX, accW,
+                bx, btnW, logoX, logoY, logoSize, heroBtnY);
     }
 
     @Override
@@ -139,15 +135,14 @@ public final class AetheriumTitleScreen extends Screen {
         this.extractPanorama(g, delta);
         if (client == null) return;
         var st = client.profiles().state();
-        if (st.enableBlur && st.blurTitleWallpaper) {
+        // Subtle blur layer over background & behind all buttons
+        if (st.enableBlur) {
             try { g.blurBeforeThisStratum(); } catch (IllegalStateException ignored) {}
         }
         int dimA = AetheriumWallpaperManager.getEffectiveDimAlpha(st.wallpaperId, st.wallpaperDim);
         if (dimA > 0) {
             g.fill(0, 0, this.width, this.height, (dimA << 24) | 0x06080E);
         }
-        g.fill(0, 0, this.width, 46, 0x2005070C);
-        g.fill(0, this.height - 32, this.width, this.height, 0x2805070C);
     }
 
     @Override
@@ -169,23 +164,31 @@ public final class AetheriumTitleScreen extends Screen {
 
         AetherUiRenderer.beginUiScale(g, this.width, this.height, uiScale);
 
-        // TOP-RIGHT: Wallpaper switcher beside Player Account Bar (both borderless)
-        float wpHov = stepHover(15, AetherUiRenderer.hit(smx, smy, lay.wpX, lay.wpY, lay.wpW, lay.wpH), dtSec, animOn);
-        AetherUiRenderer.drawSharpBox(g, lay.wpX, lay.wpY, lay.wpW, lay.wpH,
+        // Top & bottom subtle translucent chrome bars
+        g.fill(0, 0, lay.vw, lay.topBarH, 0x3605070C);
+        g.fill(0, lay.vh - lay.footerH, lay.vw, lay.vh, 0x3605070C);
+
+        // TOP-LEFT: Wallpaper switcher (soft rounded, vertically centered)
+        float wpHov = stepHover(15, AetherUiRenderer.hit(smx, smy, lay.wpX, lay.itemY, lay.wpW, lay.itemH), dtSec, animOn);
+        AetherUiRenderer.drawRoundedBox(g, lay.wpX, lay.itemY, lay.wpW, lay.itemH, 6,
                 AetherTheme.lerpColor(AetherTheme.withAlpha(theme.surface, 0xB8), theme.hover, wpHov), 0);
-        AetheriumIconAtlas.drawIcon(g, "ui_image", lay.wpX + 7, lay.wpY + 7, 12, wpHov > 0.2f ? theme.accent : 0xFFE2E8F0);
-        g.text(f, lay.wpLabel, lay.wpX + 24, AetherUiRenderer.centerTextY(f, lay.wpY, lay.wpH),
+        AetheriumIconAtlas.drawIcon(g, "ui_image", lay.wpX + 7, lay.itemY + 7, 12, wpHov > 0.2f ? theme.accent : 0xFFE2E8F0);
+        g.text(f, lay.wpLabel, lay.wpX + 24, AetherUiRenderer.centerTextY(f, lay.itemY, lay.itemH),
                 wpHov > 0.2f ? 0xFFFFFFFF : 0xFFE2E8F0, false);
 
-        String username = minecraft.getUser() != null ? minecraft.getUser().getName() : "Player";
-        float accHov = stepHover(0, AetherUiRenderer.hit(smx, smy, lay.accX, lay.accY, lay.accW, lay.accH), dtSec, animOn);
-        AetherUiRenderer.drawSharpBox(g, lay.accX, lay.accY, lay.accW, lay.accH,
-                AetherTheme.lerpColor(AetherTheme.withAlpha(theme.surface, 0xB8), theme.hover, accHov), 0);
-        PlayerSkinHelper.drawPlayerHead(g, minecraft, lay.accX + 4, lay.accY + 4, 18);
-        g.text(f, username, lay.accX + 27, AetherUiRenderer.centerTextY(f, lay.accY, lay.accH), 0xFFF8FAFC, false);
-        AetherUiRenderer.drawSharpBox(g, lay.accX + lay.accW - 10, lay.accY + (lay.accH - 5) / 2, 5, 5, theme.success, 0);
+        // TOP-CENTER: Horizontal 8-icon dock (equal size, centered horizontally & vertically)
+        drawTopCenterDock(g, f, client, theme, vi, smx, smy, lay, dtSec, animOn);
 
-        // CENTER DUAL BLOCK: Left borderless hero stack
+        // TOP-RIGHT: Player account bar (soft rounded, vertically centered)
+        String username = minecraft.getUser() != null ? minecraft.getUser().getName() : "Player";
+        float accHov = stepHover(0, AetherUiRenderer.hit(smx, smy, lay.accX, lay.itemY, lay.accW, lay.itemH), dtSec, animOn);
+        AetherUiRenderer.drawRoundedBox(g, lay.accX, lay.itemY, lay.accW, lay.itemH, 6,
+                AetherTheme.lerpColor(AetherTheme.withAlpha(theme.surface, 0xB8), theme.hover, accHov), 0);
+        PlayerSkinHelper.drawPlayerHead(g, minecraft, lay.accX + 4, lay.itemY + 4, 18);
+        g.text(f, username, lay.accX + 27, AetherUiRenderer.centerTextY(f, lay.itemY, lay.itemH), 0xFFF8FAFC, false);
+        AetherUiRenderer.drawCircle(g, lay.accX + lay.accW - 10, lay.itemY + (lay.itemH - 5) / 2, 5, theme.success);
+
+        // CENTER HERO STACK (borderless)
         int cx = lay.logoX + lay.logoSize / 2;
         int cy = lay.logoY + lay.logoSize / 2;
         AetherUiRenderer.drawGlow(g, cx - 60, cy - 60, 120, 120, AetherTheme.withAlpha(theme.accent, 0x2E));
@@ -216,24 +219,22 @@ public final class AetheriumTitleScreen extends Screen {
                 hasCos ? 0xFF86EFAC : 0xFFE2E8F0, "ui_shirt", hLock);
 
         y += 38;
-        float hOpt = stepHover(5, AetherUiRenderer.hit(smx, smy, lay.bx, y, lay.btnW, 33), dtSec, animOn);
-        drawHeroButton(g, f, theme, lay.bx, y, lay.btnW, 33, AetherI18n.tr("title.options"),
+        float hOpt = stepHover(5, AetherUiRenderer.hit(smx, smy, lay.bx, y, lay.btnW, 30), dtSec, animOn);
+        drawHeroButton(g, f, theme, lay.bx, y, lay.btnW, 30, AetherI18n.tr("title.options"),
                 AetherTheme.withAlpha(theme.surface, 0xB8),
                 theme.accent, "ui_sliders", hOpt);
 
-        // CENTER DUAL BLOCK: Right 8-icon vertical dock (exact same top & bottom as hero stack!)
-        drawRightVerticalDock(g, f, client, theme, vi, smx, smy, lay, dtSec, animOn);
-
-        // FOOTER (anchored to virtual viewport)
-        g.text(f, "Aetherium Client 26.3", 14, lay.vh - 14, 0xB8CBD5E1, true);
+        // BOTTOM BAR: symmetric 16px margins, vertically centered
+        int fy = lay.vh - lay.footerH;
+        g.text(f, "Aetherium Client 26.3", 16, AetherUiRenderer.centerTextY(f, fy, lay.footerH), 0xC8CBD5E1, false);
         String disc = "Not affiliated with Mojang or Microsoft.";
-        g.text(f, disc, lay.vw - f.width(disc) - 14, lay.vh - 14, 0xA8CBD5E1, true);
+        g.text(f, disc, lay.vw - 16 - f.width(disc), AetherUiRenderer.centerTextY(f, fy, lay.footerH), 0xB8CBD5E1, false);
 
         if (!statusToast.isEmpty() && System.currentTimeMillis() < toastExpireMs) {
             int tw = f.width(statusToast) + 22;
             int tx = (lay.vw - tw) / 2;
-            int ty = 16;
-            AetherUiRenderer.drawSharpBox(g, tx, ty, tw, 22, AetherTheme.withAlpha(theme.surface, 0xEE), theme.accent);
+            int ty = lay.topBarH + 10;
+            AetherUiRenderer.drawRoundedBox(g, tx, ty, tw, 22, 6, AetherTheme.withAlpha(theme.surface, 0xEE), theme.accent);
             g.text(f, statusToast, tx + 11, AetherUiRenderer.centerTextY(f, ty, 22), theme.accent, false);
         }
 
@@ -243,7 +244,7 @@ public final class AetheriumTitleScreen extends Screen {
     private void drawHeroButton(GuiGraphicsExtractor g, Font f, AetherTheme theme, int x, int y, int w, int h,
                                 String label, int bg, int fg, String iconId, float hovT) {
         int fill = AetherTheme.lerpColor(bg, AetherTheme.lerpColor(bg, 0xFFFFFFFF, 0.16f), hovT);
-        AetherUiRenderer.drawSharpBox(g, x, y, w, h, fill, 0);
+        AetherUiRenderer.drawRoundedBox(g, x, y, w, h, 6, fill, 0);
         AetherUiRenderer.drawCenteredIconLabel(g, f, iconId, 11, 5, label, x, y, w, h, fg, fg);
     }
 
@@ -251,7 +252,7 @@ public final class AetheriumTitleScreen extends Screen {
                                          String label, String countBadge, float hovT) {
         int bg = AetherTheme.withAlpha(theme.surface, 0xC8);
         int fill = AetherTheme.lerpColor(bg, theme.hover, hovT);
-        AetherUiRenderer.drawSharpBox(g, x, y, w, h, fill, 0);
+        AetherUiRenderer.drawRoundedBox(g, x, y, w, h, 6, fill, 0);
 
         int iconSize = 11;
         int badgeW = f.width(countBadge) + 8;
@@ -262,58 +263,51 @@ public final class AetheriumTitleScreen extends Screen {
         g.text(f, label, sx, AetherUiRenderer.centerTextY(f, y, h), 0xFFF8FAFC, false);
         sx += f.width(label) + 5;
         int by = y + (h - 14) / 2;
-        AetherUiRenderer.drawSharpBox(g, sx, by, badgeW, 14, AetherTheme.withAlpha(theme.accent, 0x33), 0);
+        AetherUiRenderer.drawRoundedBox(g, sx, by, badgeW, 14, 4, AetherTheme.withAlpha(theme.accent, 0x33), 0);
         g.text(f, countBadge, sx + 4, AetherUiRenderer.centerTextY(f, by, 14), 0xFFFFFFFF, false);
     }
 
-    private void drawRightVerticalDock(GuiGraphicsExtractor g, Font f, AetheriumCompanionClient client, AetherTheme theme,
-                                       boolean vi, int mx, int my, TitleLayout lay, float dtSec, boolean animOn) {
-        int count = 8;
-        AetherUiRenderer.drawSharpBox(g, lay.colX, lay.colY, lay.colW, lay.colH,
-                AetherTheme.withAlpha(theme.surface, 0xCC), theme.border);
-
+    private void drawTopCenterDock(GuiGraphicsExtractor g, Font f, AetheriumCompanionClient client, AetherTheme theme,
+                                   boolean vi, int mx, int my, TitleLayout lay, float dtSec, boolean animOn) {
         boolean hasCos = client.cosmetics().loadout().hasAnyEquipped() && client.cosmetics().loadout().cosmeticsEnabled;
         int hoveredIdx = -1;
-        for (int i = 0; i < count; i++) {
-            int ix = lay.colX + lay.dockPad;
-            int iy = lay.colY + lay.dockPad + i * (lay.dockBtn + lay.dockGap);
+        for (int i = 0; i < 8; i++) {
+            int ix = lay.dockX + i * (lay.dockBtn + lay.dockGap);
+            int iy = lay.itemY;
             boolean hov = AetherUiRenderer.hit(mx, my, ix, iy, lay.dockBtn, lay.dockBtn);
             float t = stepHover(6 + i, hov, dtSec, animOn);
             if (hov) hoveredIdx = i;
             boolean isQuit = (i == 7);
-            int idleFill = 0x12FFFFFF;
-            int hovFill = isQuit ? 0xEEEF4444 : 0x36FFFFFF;
+            int idleFill = AetherTheme.withAlpha(theme.surface, 0xB8);
+            int hovFill = isQuit ? 0xEEEF4444 : theme.hover;
             int brd = t > 0.1f
                     ? (isQuit ? 0xFFFF6B6B : AetherTheme.withAlpha(theme.accent, Math.round(0xCC * t)))
                     : 0;
-            AetherUiRenderer.drawSharpBox(g, ix, iy, lay.dockBtn, lay.dockBtn,
+            AetherUiRenderer.drawRoundedBox(g, ix, iy, lay.dockBtn, lay.dockBtn, 6,
                     AetherTheme.lerpColor(idleFill, hovFill, t), brd);
             int col = AetherTheme.lerpColor(0xFFCBD5E1, 0xFFFFFFFF, t);
             drawDockIcon(g, i, ix, iy, lay.dockBtn, col);
             if (i == 1 && hasCos) {
-                AetherUiRenderer.drawSharpBox(g, ix + lay.dockBtn - 5, iy + 2, 4, 4, theme.success, 0);
+                AetherUiRenderer.drawCircle(g, ix + lay.dockBtn - 5, iy + 2, 4, theme.success);
             }
         }
 
         if (hoveredIdx >= 0) {
-            int iy = lay.colY + lay.dockPad + hoveredIdx * (lay.dockBtn + lay.dockGap);
-            String title = hoveredIdx == 7 ? (vi ? "Thoát game" : "Quit Game") : AetherI18n.tr(DOCK_KEYS[hoveredIdx]);
-            String sub = "Aetherium";
-            int tw = Math.max(f.width(title), f.width(sub) + 12) + 18;
-            int th = 30;
-            int tx = lay.colX + lay.colW + 8;
-            if (tx + tw > lay.vw - 8) tx = lay.colX - tw - 8;
-            int ty = Math.max(8, Math.min(lay.vh - th - 8, iy + (lay.dockBtn - th) / 2));
-            AetherUiRenderer.drawSharpBox(g, tx, ty, tw, th, AetherTheme.withAlpha(theme.surface, 0xF0), theme.accent);
-            g.text(f, title, tx + 9, ty + 6, 0xFFF8FAFC, false);
-            AetherUiRenderer.drawLogo(g, tx + 9, ty + 18, 8);
-            g.text(f, sub, tx + 20, ty + 18, theme.textMuted, false);
+            int ix = lay.dockX + hoveredIdx * (lay.dockBtn + lay.dockGap) + lay.dockBtn / 2;
+            String title = hoveredIdx == 7 ? (vi ? "Thoát game" : "Quit Game")
+                    : (hoveredIdx == 6 ? "Mod Menu" : AetherI18n.tr(DOCK_KEYS[hoveredIdx]));
+            int tw = f.width(title) + 18;
+            int th = 22;
+            int tx = Math.max(8, Math.min(lay.vw - tw - 8, ix - tw / 2));
+            int ty = lay.topBarH + 6;
+            AetherUiRenderer.drawRoundedBox(g, tx, ty, tw, th, 5, AetherTheme.withAlpha(theme.surface, 0xF0), theme.accent);
+            g.text(f, title, tx + 9, AetherUiRenderer.centerTextY(f, ty, th), 0xFFF8FAFC, false);
         }
     }
 
     private void drawDockIcon(GuiGraphicsExtractor g, int idx, int x, int y, int s, int col) {
         if (idx == 0) {
-            AetherUiRenderer.drawLogo(g, x + (s - 14) / 2, y + (s - 14) / 2, 14);
+            AetherUiRenderer.drawLogo(g, x + (s - 15) / 2, y + (s - 15) / 2, 15);
             return;
         }
         String iconId = switch (idx) {
@@ -322,11 +316,22 @@ public final class AetheriumTitleScreen extends Screen {
             case 3 -> "ui_grid";
             case 4 -> "ui_gear";
             case 5 -> "ui_lang";
-            case 6 -> "ui_exit";
+            case 6 -> "ui_grid";
             default -> "ui_close";
         };
         int sz = idx == 7 ? 11 : 13;
         AetheriumIconAtlas.drawIcon(g, iconId, x + (s - sz) / 2, y + (s - sz) / 2, sz, col);
+    }
+
+    private void openModMenuOrFallback(boolean vi) {
+        try {
+            Class<?> cls = Class.forName("com.terraformersmc.modmenu.gui.ModsScreen");
+            Screen modMenu = (Screen) cls.getConstructor(Screen.class).newInstance(this);
+            minecraft.gui.setScreen(modMenu);
+        } catch (Throwable ignored) {
+            minecraft.gui.setScreen(new AetheriumDashboardScreen(this));
+            showToast(vi ? "Chưa cài Mod Menu · Mở Aetherium Mods" : "Mod Menu not installed · Opened Aetherium");
+        }
     }
 
     @Override
@@ -341,7 +346,7 @@ public final class AetheriumTitleScreen extends Screen {
         double my = AetherUiRenderer.unscaleY(event.y(), this.height, uiScale);
 
         if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
-            if (AetherUiRenderer.hit(mx, my, lay.wpX, lay.wpY, lay.wpW, lay.wpH)) {
+            if (AetherUiRenderer.hit(mx, my, lay.wpX, lay.itemY, lay.wpW, lay.itemH)) {
                 AetheriumWallpaperManager.openWallpapersFolder();
                 showToast(AetherI18n.tr("title.toast.wp_folder"));
                 return true;
@@ -350,8 +355,7 @@ public final class AetheriumTitleScreen extends Screen {
         }
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
 
-        // Top-right wallpaper switcher beside profile bar
-        if (AetherUiRenderer.hit(mx, my, lay.wpX, lay.wpY, lay.wpW, lay.wpH)) {
+        if (AetherUiRenderer.hit(mx, my, lay.wpX, lay.itemY, lay.wpW, lay.itemH)) {
             String nextId = AetheriumWallpaperManager.cycleNext(client.profiles().state().wallpaperId);
             client.profiles().state().wallpaperId = nextId;
             client.profiles().saveState();
@@ -360,17 +364,14 @@ public final class AetheriumTitleScreen extends Screen {
             return true;
         }
 
-        // Top-right profile bar
-        if (AetherUiRenderer.hit(mx, my, lay.accX, lay.accY, lay.accW, lay.accH)) {
-            minecraft.gui.setScreen(new AetheriumLockerScreen(this));
+        if (AetherUiRenderer.hit(mx, my, lay.accX, lay.itemY, lay.accW, lay.itemH)) {
+            minecraft.gui.setScreen(new AetheriumXboxFriendsScreen(this));
             return true;
         }
 
-        // Right vertical dock (8 icons)
         for (int i = 0; i < 8; i++) {
-            int ix = lay.colX + lay.dockPad;
-            int iy = lay.colY + lay.dockPad + i * (lay.dockBtn + lay.dockGap);
-            if (AetherUiRenderer.hit(mx, my, ix, iy, lay.dockBtn, lay.dockBtn)) {
+            int ix = lay.dockX + i * (lay.dockBtn + lay.dockGap);
+            if (AetherUiRenderer.hit(mx, my, ix, lay.itemY, lay.dockBtn, lay.dockBtn)) {
                 switch (i) {
                     case 0 -> minecraft.gui.setScreen(new AetheriumDashboardScreen(this));
                     case 1 -> minecraft.gui.setScreen(new AetheriumLockerScreen(this));
@@ -378,17 +379,13 @@ public final class AetheriumTitleScreen extends Screen {
                     case 3 -> minecraft.gui.setScreen(new AetheriumHudEditorScreen(this));
                     case 4 -> minecraft.gui.setScreen(new OptionsScreen(this, minecraft.options));
                     case 5 -> minecraft.gui.setScreen(new LanguageSelectScreen(this, minecraft.options, minecraft.getLanguageManager()));
-                    case 6 -> {
-                        bypassTitleRedirectOnce = true;
-                        minecraft.gui.setScreen(new TitleScreen());
-                    }
+                    case 6 -> openModMenuOrFallback(vi);
                     default -> minecraft.stop();
                 }
                 return true;
             }
         }
 
-        // Left hero buttons
         int halfW = (lay.btnW - 6) / 2;
         int y = lay.heroBtnY;
         if (AetherUiRenderer.hit(mx, my, lay.bx, y, lay.btnW, 32)) {
@@ -410,7 +407,7 @@ public final class AetheriumTitleScreen extends Screen {
             return true;
         }
         y += 38;
-        if (AetherUiRenderer.hit(mx, my, lay.bx, y, lay.btnW, 33)) {
+        if (AetherUiRenderer.hit(mx, my, lay.bx, y, lay.btnW, 30)) {
             minecraft.gui.setScreen(new AetheriumDashboardScreen(this));
             return true;
         }

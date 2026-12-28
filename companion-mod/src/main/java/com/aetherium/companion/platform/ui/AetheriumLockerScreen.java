@@ -43,6 +43,10 @@ public final class AetheriumLockerScreen extends Screen {
     private final Screen parent;
     private net.minecraft.client.gui.Font font;
     private NavTab activeTab = NavTab.ALL;
+    private String activeCollection = "ALL";
+    private boolean filterAnimatedOnly = false;
+    private boolean filterEquippedOnly = false;
+    private CosmeticItem hoveredItem = null;
     private String searchQuery = "";
     private boolean searchFocused = false;
     private double scrollY = 0.0;
@@ -76,9 +80,7 @@ public final class AetheriumLockerScreen extends Screen {
     }
 
     private boolean isVi(AetheriumCompanionClient client) {
-        String lang = client.profiles().state().languageOverride;
-        if (lang == null || lang.isBlank()) lang = client.bridge().language;
-        return lang == null || lang.toLowerCase(Locale.ROOT).startsWith("vi");
+        return client.isVietnamese();
     }
 
     private void showToast(String msg) {
@@ -96,9 +98,9 @@ public final class AetheriumLockerScreen extends Screen {
         sideW = Math.min(146, winW / 5);
         rightW = Math.min(226, winW * 28 / 100);
         gridX = winX + sideW + 10;
-        gridY = winY + 46;
+        gridY = winY + 68;
         gridW = winW - sideW - rightW - 22;
-        gridH = winH - 58;
+        gridH = winH - 100;
         viewX = winX + winW - rightW - 6;
         viewY = winY + 58;
         viewW = rightW - 6;
@@ -123,7 +125,10 @@ public final class AetheriumLockerScreen extends Screen {
 
     @Override
     public void onClose() {
-        AetheriumCompanionClient.getInstance().cosmetics().save();
+        var client = AetheriumCompanionClient.getInstance();
+        client.cosmetics().save();
+        com.aetherium.companion.platform.cosmetics.AetheriumCosmeticSyncClient
+                .publishLocalLoadout(minecraft, client.cosmetics().loadout());
         Minecraft.getInstance().gui.setScreen(parent);
     }
 
@@ -183,7 +188,9 @@ public final class AetheriumLockerScreen extends Screen {
 
         drawLeftSidebar(g, mgr, loadout, theme, vi, smx, smy);
         drawCenterHeader(g, mgr, loadout, theme, vi, smx, smy);
+        drawFilterAndCollectionBar(g, mgr, loadout, theme, vi, smx, smy);
 
+        hoveredItem = null;
         AetherUiRenderer.enableScaledScissor(g, this.width, this.height, uiScale, gridX - 2, gridY - 2, gridX + gridW + 2, gridY + gridH + 2);
         if (activeTab == NavTab.OUTFITS) {
             drawOutfitsList(g, mgr, loadout, theme, vi, smx, smy);
@@ -192,6 +199,16 @@ public final class AetheriumLockerScreen extends Screen {
         }
         g.disableScissor();
 
+        if (maxScrollY > 1.0) {
+            int trackX = gridX + gridW + 3;
+            int trackH = gridH;
+            int thumbH = Math.max(22, (int) (trackH * (trackH / (trackH + maxScrollY))));
+            int thumbY = gridY + (int) ((scrollY / maxScrollY) * (trackH - thumbH));
+            g.fill(trackX, gridY, trackX + 2, gridY + trackH, AetherTheme.withAlpha(theme.border, 0x66));
+            g.fill(trackX, thumbY, trackX + 2, thumbY + thumbH, AetherTheme.withAlpha(theme.accent, 0xCC));
+        }
+
+        drawAttributionBar(g, theme, vi);
         drawRightLoadoutPreview(g, mgr, loadout, theme, vi, smx, smy, uiScale);
 
         if (!statusToast.isEmpty() && System.currentTimeMillis() < toastExpireMs) {
@@ -210,15 +227,19 @@ public final class AetheriumLockerScreen extends Screen {
         AetherUiRenderer.drawLogo(g, winX + 12, winY + 12, 18);
         g.text(font, "Locker", winX + 35, winY + 17, theme.textPrimary, false);
 
-        // Master ON/OFF indicator dot
-        boolean masterHov = AetherUiRenderer.hit(mx, my, winX + sideW - 24, winY + 12, 16, 18);
-        AetherUiRenderer.drawCircle(g, winX + sideW - 18, winY + 18, 7, loadout.cosmeticsEnabled ? theme.success : theme.textMuted);
-        if (masterHov) {
-            AetherUiRenderer.drawCircleRing(g, winX + sideW - 20, winY + 16, 11, theme.borderStrong);
-        }
+        // Clear Master ON/OFF toggle row right below Locker header
+        int tRowY = winY + 38;
+        boolean masterHov = AetherUiRenderer.hit(mx, my, winX + 8, tRowY, sideW - 16, 24);
+        AetherUiRenderer.drawRoundedBox(g, winX + 8, tRowY, sideW - 16, 24, 5,
+                masterHov ? theme.hover : theme.elevated,
+                loadout.cosmeticsEnabled ? AetherTheme.withAlpha(theme.accent, 0x88) : theme.border);
+        g.text(font, vi ? "Hiển thị" : "Cosmetics", winX + 15, AetherUiRenderer.centerTextY(font, tRowY, 24),
+                loadout.cosmeticsEnabled ? theme.textPrimary : theme.textMuted, false);
+        AetherUiRenderer.drawToggle(g, theme, winX + sideW - 47, tRowY + 3,
+                loadout.cosmeticsEnabled, loadout.cosmeticsEnabled ? 1f : 0f, masterHov);
 
         NavTab[] tabs = NavTab.values();
-        int y = winY + 46;
+        int y = winY + 68;
         for (NavTab tab : tabs) {
             boolean sel = tab == activeTab;
             boolean hov = AetherUiRenderer.hit(mx, my, winX + 8, y, sideW - 16, 22);
@@ -271,16 +292,105 @@ public final class AetheriumLockerScreen extends Screen {
         g.text(font, uLbl, bx + (bw - font.width(uLbl)) / 2, AetherUiRenderer.centerTextY(winY + 12, 22), hov ? theme.danger : theme.textSecondary, false);
     }
 
+    private List<String> availableCollections(CosmeticManager mgr) {
+        CosmeticCategory cat = tabToCategory(activeTab);
+        List<CosmeticItem> base = mgr.itemsByCategory(cat);
+        List<String> cols = new ArrayList<>();
+        cols.add("ALL");
+        for (CosmeticItem item : base) {
+            String c = item.collection();
+            if (c != null && !c.isBlank() && !cols.contains(c)) {
+                cols.add(c);
+            }
+        }
+        return cols;
+    }
+
+    private void drawFilterAndCollectionBar(GuiGraphicsExtractor g, CosmeticManager mgr, CosmeticLoadout loadout,
+                                            AetherTheme theme, boolean vi, int mx, int my) {
+        int barY = winY + 40;
+        int barH = 20;
+        int cx = gridX;
+
+        // Animated filter chip
+        String aLbl = vi ? "Anim" : "Anim";
+        int aw = font.width(aLbl) + 12;
+        boolean aHov = AetherUiRenderer.hit(mx, my, cx, barY, aw, barH);
+        AetherUiRenderer.drawRoundedBox(g, cx, barY, aw, barH, 4,
+                filterAnimatedOnly ? theme.accentSoft : (aHov ? theme.hover : theme.elevated),
+                filterAnimatedOnly ? theme.accent : theme.border);
+        g.text(font, aLbl, cx + 6, AetherUiRenderer.centerTextY(font, barY, barH),
+                filterAnimatedOnly ? theme.accent : theme.textSecondary, false);
+        cx += aw + 4;
+
+        // Equipped filter chip
+        String eLbl = vi ? "Đang mặc" : "Equipped";
+        int ew = font.width(eLbl) + 12;
+        boolean eHov = AetherUiRenderer.hit(mx, my, cx, barY, ew, barH);
+        AetherUiRenderer.drawRoundedBox(g, cx, barY, ew, barH, 4,
+                filterEquippedOnly ? theme.accentSoft : (eHov ? theme.hover : theme.elevated),
+                filterEquippedOnly ? theme.success : theme.border);
+        g.text(font, eLbl, cx + 6, AetherUiRenderer.centerTextY(font, barY, barH),
+                filterEquippedOnly ? theme.success : theme.textSecondary, false);
+        cx += ew + 6;
+
+        // Collection pills (fit cleanly inside gridW)
+        List<String> cols = availableCollections(mgr);
+        if (!cols.contains(activeCollection)) activeCollection = "ALL";
+        for (String col : cols) {
+            String lbl = "ALL".equals(col) ? (vi ? "Mọi bộ" : "All Sets") : col;
+            int cw = font.width(lbl) + 10;
+            if (cx + cw > gridX + gridW) break;
+            boolean sel = col.equals(activeCollection);
+            boolean hov = AetherUiRenderer.hit(mx, my, cx, barY, cw, barH);
+            AetherUiRenderer.drawRoundedBox(g, cx, barY, cw, barH, 4,
+                    sel ? theme.accentSoft : (hov ? theme.hover : theme.elevated),
+                    sel ? theme.accent : theme.border);
+            g.text(font, lbl, cx + 5, AetherUiRenderer.centerTextY(font, barY, barH),
+                    sel ? theme.accent : (hov ? theme.textPrimary : theme.textMuted), false);
+            cx += cw + 3;
+        }
+    }
+
+    private void drawAttributionBar(GuiGraphicsExtractor g, AetherTheme theme, boolean vi) {
+        int by = gridY + gridH + 5;
+        int bh = 18;
+        AetherUiRenderer.drawRoundedBox(g, gridX, by, gridW, bh, 4,
+                AetherTheme.withAlpha(theme.elevated, 0xCC), theme.border);
+        String msg;
+        if (hoveredItem != null) {
+            msg = (vi ? "Bộ: " : "Set: ") + hoveredItem.collection()
+                    + (vi ? " · Tác giả: " : " · Author: ") + hoveredItem.author()
+                    + " (" + hoveredItem.source() + ")";
+        } else {
+            msg = vi
+                    ? "Nguồn: BuiltByBit Free EULA & MCModels · Tác giả: Artillex, EliteCreatures, CUBEES, Nocsy, Grumblin, Nog's, VoxelSpawns, Capella, HeisDevs"
+                    : "Credits: BuiltByBit Free EULA & MCModels · Artillex, EliteCreatures, CUBEES, Nocsy, Grumblin, Nog's, VoxelSpawns, Capella, HeisDevs";
+        }
+        if (font.width(msg) > gridW - 12) {
+            msg = font.plainSubstrByWidth(msg, Math.max(20, gridW - 18)) + "…";
+        }
+        g.text(font, msg, gridX + 6, AetherUiRenderer.centerTextY(font, by, bh), theme.textMuted, false);
+    }
+
     private List<CosmeticItem> filteredItems(CosmeticManager mgr) {
         CosmeticCategory cat = tabToCategory(activeTab);
         List<CosmeticItem> base = mgr.itemsByCategory(cat);
         String q = searchQuery.trim().toLowerCase(Locale.ROOT);
-        if (q.isEmpty()) return base;
+        CosmeticLoadout loadout = mgr.loadout();
         List<CosmeticItem> out = new ArrayList<>();
         for (CosmeticItem item : base) {
-            if (item.nameEn().toLowerCase(Locale.ROOT).contains(q) || item.nameVi().toLowerCase(Locale.ROOT).contains(q)) {
-                out.add(item);
+            if (!"ALL".equals(activeCollection) && !activeCollection.equals(item.collection())) continue;
+            if (filterAnimatedOnly && !item.animated()) continue;
+            if (filterEquippedOnly && !loadout.isEquipped(item.id())) continue;
+            if (!q.isEmpty()
+                    && !item.nameEn().toLowerCase(Locale.ROOT).contains(q)
+                    && !item.nameVi().toLowerCase(Locale.ROOT).contains(q)
+                    && !item.collection().toLowerCase(Locale.ROOT).contains(q)
+                    && !item.author().toLowerCase(Locale.ROOT).contains(q)) {
+                continue;
             }
+            out.add(item);
         }
         return out;
     }
@@ -307,7 +417,8 @@ public final class AetheriumLockerScreen extends Screen {
 
             boolean eq = loadout.isEquipped(item.id());
             boolean hov = AetherUiRenderer.hit(mx, my, x, y, cardW, cardH);
-            AetherUiRenderer.drawRoundedBox(g, x, y, cardW, cardH, 8,
+            if (hov) hoveredItem = item;
+            AetherUiRenderer.drawRoundedBox(g, x, y, cardW, cardH, 6,
                     hov ? theme.hover : theme.elevated,
                     eq ? theme.success : (hov ? theme.borderStrong : theme.border));
 
@@ -360,15 +471,23 @@ public final class AetheriumLockerScreen extends Screen {
             boolean isHead = item.category() == CosmeticCategory.HEADWEAR;
 
             Identifier bodyTex = isPet ? CosmeticTextureRegistry.EMPTY_SKIN_ID : CosmeticTextureRegistry.MANNEQUIN_SKIN_ID;
-            Identifier capeTex = isCloak ? CosmeticTextureRegistry.getCapeTexture(item) : null;
+            ClientAsset.Texture capeAsset = null;
+            if (isCloak) {
+                if (item.isMojangOriginalCape()) {
+                    capeAsset = PlayerSkinHelper.getLocalSkin(minecraft).cape();
+                } else {
+                    Identifier capeTex = CosmeticTextureRegistry.getCapeTexture(item);
+                    if (capeTex != null) capeAsset = new ClientAsset.ResourceTexture(capeTex, capeTex);
+                }
+            }
             st.skin = new PlayerSkin(
                     new ClientAsset.ResourceTexture(bodyTex, bodyTex),
-                    capeTex != null ? new ClientAsset.ResourceTexture(capeTex, capeTex) : null,
+                    capeAsset,
                     null,
                     PlayerModelType.WIDE,
                     true
             );
-            st.showCape = isCloak && capeTex != null;
+            st.showCape = isCloak && capeAsset != null;
 
             if (!isCloak) {
                 AetheriumCosmeticLayer.setCardPreview(entityId, item);
@@ -399,8 +518,8 @@ public final class AetheriumLockerScreen extends Screen {
             } else if (isPet) {
                 yaw = 148f + wiggle * 1.4f;
                 pitch = 8f;
-                entScale = 34f;
-                offset = new Vector3f(0f, 0.88f, 0f);
+                entScale = 58f;
+                offset = new Vector3f(0f, 0.72f, 0f);
             } else {
                 // Aura full mannequin
                 yaw = 158f + wiggle;
@@ -500,14 +619,20 @@ public final class AetheriumLockerScreen extends Screen {
         try {
             PlayerSkin base = PlayerSkinHelper.getLocalSkin(minecraft);
             CosmeticItem cloak = loadout.cosmeticsEnabled ? mgr.findById(loadout.getEquipped(CosmeticCategory.CLOAK)) : null;
-            Identifier capeTex = cloak != null ? CosmeticTextureRegistry.getCapeTexture(cloak) : null;
-            if (capeTex != null) {
-                base = new PlayerSkin(base.body(), new ClientAsset.ResourceTexture(capeTex, capeTex), base.elytra(), base.model(), base.secure());
+            boolean hasCape;
+            if (cloak != null && cloak.isMojangOriginalCape()) {
+                hasCape = base.cape() != null;
+            } else {
+                Identifier capeTex = cloak != null ? CosmeticTextureRegistry.getCapeTexture(cloak) : null;
+                if (capeTex != null) {
+                    base = new PlayerSkin(base.body(), new ClientAsset.ResourceTexture(capeTex, capeTex), base.elytra(), base.model(), base.secure());
+                }
+                hasCape = capeTex != null;
             }
 
             previewState.id = AetheriumCosmeticLayer.LOCKER_PREVIEW_ENTITY_ID;
             previewState.skin = base;
-            previewState.showCape = capeTex != null;
+            previewState.showCape = hasCape;
             previewState.showHat = true;
             previewState.showJacket = true;
             previewState.showLeftSleeve = true;
@@ -598,19 +723,21 @@ public final class AetheriumLockerScreen extends Screen {
             return true;
         }
 
-        // Master ON/OFF toggle dot
-        if (AetherUiRenderer.hit(mx, my, winX + sideW - 24, winY + 12, 16, 18)) {
+        // Master ON/OFF toggle row
+        if (AetherUiRenderer.hit(mx, my, winX + 8, winY + 38, sideW - 16, 24)) {
             loadout.cosmeticsEnabled = !loadout.cosmeticsEnabled;
             mgr.save();
+            com.aetherium.companion.platform.cosmetics.AetheriumCosmeticSyncClient.publishLocalLoadout(minecraft, loadout);
             showToast(loadout.cosmeticsEnabled ? (vi ? "Đã bật Cosmetic" : "Cosmetics ON") : (vi ? "Đã tắt Cosmetic" : "Cosmetics OFF"));
             return true;
         }
 
         // Left sidebar categories
-        int y = winY + 46;
+        int y = winY + 68;
         for (NavTab tab : NavTab.values()) {
             if (AetherUiRenderer.hit(mx, my, winX + 8, y, sideW - 16, 22)) {
                 activeTab = tab;
+                activeCollection = "ALL";
                 scrollY = 0;
                 return true;
             }
@@ -654,8 +781,39 @@ public final class AetheriumLockerScreen extends Screen {
         if (AetherUiRenderer.hit(mx, my, gridX + sw + 6, winY + 12, gridW - sw - 6, 22)) {
             loadout.unequipAll();
             mgr.save();
+            com.aetherium.companion.platform.cosmetics.AetheriumCosmeticSyncClient.publishLocalLoadout(minecraft, loadout);
             showToast(vi ? "Đã gỡ toàn bộ Cosmetic" : "Unequipped all cosmetics");
             return true;
+        }
+
+        // Filter & Collection bar clicks
+        int barY = winY + 40;
+        int barH = 20;
+        int fcx = gridX;
+        int aw = font.width(vi ? "Anim" : "Anim") + 12;
+        if (AetherUiRenderer.hit(mx, my, fcx, barY, aw, barH)) {
+            filterAnimatedOnly = !filterAnimatedOnly;
+            scrollY = 0;
+            return true;
+        }
+        fcx += aw + 4;
+        int ew = font.width(vi ? "Đang mặc" : "Equipped") + 12;
+        if (AetherUiRenderer.hit(mx, my, fcx, barY, ew, barH)) {
+            filterEquippedOnly = !filterEquippedOnly;
+            scrollY = 0;
+            return true;
+        }
+        fcx += ew + 6;
+        for (String col : availableCollections(mgr)) {
+            String lbl = "ALL".equals(col) ? (vi ? "Mọi bộ" : "All Sets") : col;
+            int cw = font.width(lbl) + 10;
+            if (fcx + cw > gridX + gridW) break;
+            if (AetherUiRenderer.hit(mx, my, fcx, barY, cw, barH)) {
+                activeCollection = col;
+                scrollY = 0;
+                return true;
+            }
+            fcx += cw + 3;
         }
 
         // Outfits list clicks
@@ -704,6 +862,7 @@ public final class AetheriumLockerScreen extends Screen {
             if (AetherUiRenderer.hit(mx, my, x, cy, cardW, cardH)) {
                 loadout.toggleEquip(item.category(), item.id());
                 mgr.save();
+                com.aetherium.companion.platform.cosmetics.AetheriumCosmeticSyncClient.publishLocalLoadout(minecraft, loadout);
                 return true;
             }
         }

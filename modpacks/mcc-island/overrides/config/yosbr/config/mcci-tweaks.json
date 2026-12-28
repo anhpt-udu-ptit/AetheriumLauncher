@@ -1,0 +1,75 @@
+{
+  "automation": {
+    "enabled": true,
+    "debugLogging": false,
+    "teleportEnabled": true,
+    "targetServerHost": "",
+    "instanceCommand": "instance join 11",
+    "targetInstance": 11,
+    "postTeleportDelayMs": 1500,
+    "travelTimeoutMs": 10000,
+    "scanCooldownMs": 250,
+    "commandCooldownMs": 30000,
+    "navigatorKeywords": [
+      "navigator",
+      "teleport",
+      "warp"
+    ],
+    "fishingDestinationKeywords": [
+      "fishing",
+      "fish",
+      "angler",
+      "dock",
+      "harbor",
+      "ocean",
+      "sea",
+      "island"
+    ],
+    "currentInstanceKeywords": [
+      "instance 11",
+      "inst 11",
+      "instance: 11",
+      "inst: 11",
+      "fishtance 11",
+      "fishtance: 11",
+      "fishtance #11",
+      "fishtance-11",
+      "fishstance 11",
+      "fishstance: 11",
+      "fishstance #11",
+      "fishstance-11",
+      "#11"
+    ]
+  },
+  "noFlash": {
+    "enabled": true,
+    "debugLogging": false,
+    "globalMode": "DEFAULT",
+    "journalMode": "DEFAULT",
+    "pocketMode": "DEFAULT",
+    "navigatorMode": "DEFAULT",
+    "anglrPanelMode": "DEFAULT",
+    "profileMode": "DEFAULT"
+  },
+  "materialMarket": {
+    "enabled": true,
+    "inventorySource": "TRADITIONAL",
+    "apiKey": ""
+  },
+  "fishingProgress": {
+    "enabled": true,
+    "source": "SCRAPE",
+    "apiKey": "",
+    "showBars": true,
+    "debugLogging": false
+  },
+  "chat": {
+    "enabled": true,
+    "tabVisibility": "OPEN_CHAT_ONLY",
+    "mutedCrownColors": [],
+    "muteInfoMessages": false,
+    "coloredTabLabels": false,
+    "hiddenFromAllChat": [],
+    "tabLabelColors": {}
+  }
+}

@@ -203,6 +203,34 @@ function safeLocalStorageSet(key: string, value: string): void {
   }
 }
 
+export const LAST_PLAYED_INSTANCE_KEY = 'ae_last_played_instance_id';
+
+export function pickLastPlayedInstanceId(
+  instances: InstanceConfig[],
+  fallbackId?: string | null,
+): string | null {
+  if (instances.length === 0) return null;
+
+  let bestId: string | null = null;
+  let bestTs = -Infinity;
+
+  for (const inst of instances) {
+    if (!inst.last_played) continue;
+    const ts = Date.parse(inst.last_played);
+    if (!Number.isFinite(ts)) continue;
+    if (ts > bestTs || (ts === bestTs && fallbackId && inst.id === fallbackId)) {
+      bestTs = ts;
+      bestId = inst.id;
+    }
+  }
+
+  if (bestId) return bestId;
+  if (fallbackId && instances.some((i) => i.id === fallbackId)) {
+    return fallbackId;
+  }
+  return instances[0].id;
+}
+
 function bindLauncherEvents(
   get: () => LauncherState,
   set: (partial: Partial<LauncherState> | ((state: LauncherState) => Partial<LauncherState>)) => void,
@@ -356,7 +384,10 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
         accounts,
         activeAccountId: accounts[0]?.id ?? null,
         instances,
-        selectedInstanceId: instances[0]?.id ?? null,
+        selectedInstanceId: pickLastPlayedInstanceId(
+          instances,
+          safeLocalStorageGet(LAST_PLAYED_INSTANCE_KEY),
+        ),
       });
 
       bindLauncherEvents(get, set);
@@ -559,7 +590,7 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
       const next = state.instances.filter((i) => i.id !== id);
       const nextSelected =
         state.selectedInstanceId === id
-          ? (next[0]?.id ?? null)
+          ? pickLastPlayedInstanceId(next, safeLocalStorageGet(LAST_PLAYED_INSTANCE_KEY))
           : state.selectedInstanceId;
       return { instances: next, selectedInstanceId: nextSelected };
     });
@@ -627,15 +658,21 @@ export const useLauncherStore = create<LauncherState>((set, get) => ({
     try {
       const pid = await tauriClient.launchInstance(id, quickPlay);
       const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
       const accUuid = activeAcc?.uuid ?? null;
-      set({
+      safeLocalStorageSet(LAST_PLAYED_INSTANCE_KEY, id);
+      set((state) => ({
         isLaunching: !tauriClient.isTauriRuntime(),
         runningPid: pid,
         runningInstanceId: id,
+        selectedInstanceId: id,
+        instances: state.instances.map((i) =>
+          i.id === id ? { ...i, last_played: nowIso } : i,
+        ),
         runningAccountUuid: accUuid,
         runningStartedAt: nowMs,
         runningLastFlushedAt: nowMs,
-      });
+      }));
       clearPlaytimeFlushTimer();
       playtimeFlushTimer = setInterval(() => {
         const st = get();

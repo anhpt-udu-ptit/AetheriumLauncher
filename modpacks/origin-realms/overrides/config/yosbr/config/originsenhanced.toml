@@ -1,0 +1,43 @@
+# Internal use only. Editing this line will wipe your config!
+version = "3"
+
+[features]
+	# Tracks your location across the network and provides your location to other features
+	"Location Tracker" = false
+
+[enhancements]
+	# Interpolate armor stand poses to create smoother animations
+	"Smooth Animations" = true
+	# Fixes visual issues with custom blocks
+	# * Removed right click action on non-interactable blocks
+	"Block Enhancements" = true
+	# Improves auto completion
+	# * Removes emojis from autocompletion without a colon
+	# * Adds autocompletion for pings
+	"Auto Completion Enhancements" = true
+	# Adds a back swag slot to your inventory
+	"Back Swag Slot" = true
+	# Improves client-side gesture compatibility
+	# * Natively renders gesture parts to add compatibility for shaders
+	# * Allows players to walk with mobile gestures using WASD
+	"Gestures Compatibility" = true
+	# EXPERIMENTAL: Improves compatibility for cosmetic finish rendering with third-party shaders
+	"Finish Compatibility" = true
+	# Prevent cosmetics from being clicked out of their slots
+	"Cosmetic Locking" = true
+	# Enables minor tweaks to improve cutscenes
+	# * Sets FOV to 70 for fine tuning
+	# * Locks mouse in place to prevent moving during cutscenes
+	"Cutscene Enhancements" = true
+	# Prevent models from cutting off by expanding their bounding boxes
+	"Expand Model Bounding Box" = true
+	# When the HUD is hidden, hide custom nametags for cleaner screenshots
+	"Hide Names" = true
+	# Replaces item ids with the Origin Realms item id when hidden tooltips is enabled
+	"Custom Item IDs" = true
+	# Removes emojis and NPCs from the social interaction menu
+	"Social Menu Filter" = true
+
+[utilities]
+	# Play a ping noise when your auction item is sold
+	"Auction Ping" = false

@@ -30,7 +30,14 @@ public abstract class TitleScreenMixin extends Screen {
             Minecraft mc = Minecraft.getInstance();
             mc.execute(() -> {
                 if (mc.gui.screen() instanceof TitleScreen) {
-                    mc.gui.setScreen(new AetheriumTitleScreen());
+                    if (!client.profiles().state().languageSetupDone) {
+                        client.profiles().state().languageSetupDone = true;
+                        client.profiles().saveState();
+                        mc.gui.setScreen(new net.minecraft.client.gui.screens.options.LanguageSelectScreen(
+                                new AetheriumTitleScreen(), mc.options, mc.getLanguageManager()));
+                    } else {
+                        mc.gui.setScreen(new AetheriumTitleScreen());
+                    }
                 }
             });
             return;

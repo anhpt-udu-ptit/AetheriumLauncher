@@ -1,0 +1,25 @@
+{
+  "uiAndVisuals": {
+    "tabHud": {
+      "tabHudEnabled": true,
+      "tabHudScale": 90,
+      "showVanillaTabByDefault": false,
+      "style": "FANCY",
+      "displayIcons": true,
+      "compactWidgets": true,
+      "enableHudBackground": true,
+      "defaultPositioning": "CENTERED"
+    },
+    "bars": {
+      "enableBars": true,
+      "enableBarsRift": true
+    },
+    "chestValue": {
+      "enableChestValue": true
+    },
+    "fancyCraftingTable": true
+  },
+  "helpers": {
+    "enableBazaarHelper": true
+  }
+}

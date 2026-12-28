@@ -1,0 +1,65 @@
+{
+  "options": {
+    "interactionInterval": 10,
+    "useServerAcceleration": false,
+    "useClientFallback": false,
+    "optimizeForCreative": false,
+    "hotbarMode": "HOLD",
+    "extraSlotMode": "HOLD",
+    "bundlesUseRightClick": true,
+    "transferReverseOrder": false,
+    "alwaysShowButtons": false,
+    "showButtons": true,
+    "showButtonTooltips": false,
+    "anchorButtonsLeft": false,
+    "justifyButtonsTopLeft": true,
+    "buttonsHorizontal": false,
+    "firstButtonOp": "SORT",
+    "secondButtonOp": "STACK_FILL",
+    "thirdButtonOp": "MATCH_TRANSFER",
+    "fourthButtonOp": "TRANSFER",
+    "layoutOffset": { "x": -4, "y": 0 },
+    "classPolicies": {
+      "net.minecraft.world.entity.player.Inventory": {
+        "className": "net.minecraft.world.entity.player.Inventory",
+        "offsetFromSlot": false,
+        "sortPolicy": "KEYBIND_BUTTON",
+        "stackFillPolicy": "KEYBIND",
+        "matchTransferPolicy": "KEYBIND_BUTTON",
+        "transferPolicy": "KEYBIND_BUTTON",
+        "autoOpOther": false,
+        "ignoredSlots": []
+      },
+      "net.minecraft.world.inventory.ChestMenu": {
+        "className": "net.minecraft.world.inventory.ChestMenu",
+        "offsetFromSlot": false,
+        "sortPolicy": "KEYBIND_BUTTON",
+        "stackFillPolicy": "KEYBIND_BUTTON",
+        "matchTransferPolicy": "KEYBIND_BUTTON",
+        "transferPolicy": "KEYBIND_BUTTON",
+        "autoOpOther": false,
+        "ignoredSlots": []
+      },
+      "net.minecraft.world.inventory.PlayerEnderChestContainer": {
+        "className": "net.minecraft.world.inventory.PlayerEnderChestContainer",
+        "offsetFromSlot": false,
+        "sortPolicy": "KEYBIND_BUTTON",
+        "stackFillPolicy": "KEYBIND_BUTTON",
+        "matchTransferPolicy": "KEYBIND_BUTTON",
+        "transferPolicy": "KEYBIND_BUTTON",
+        "autoOpOther": false,
+        "ignoredSlots": []
+      },
+      "net.minecraft.world.inventory.ShulkerBoxMenu": {
+        "className": "net.minecraft.world.inventory.ShulkerBoxMenu",
+        "offsetFromSlot": false,
+        "sortPolicy": "KEYBIND_BUTTON",
+        "stackFillPolicy": "KEYBIND_BUTTON",
+        "matchTransferPolicy": "KEYBIND_BUTTON",
+        "transferPolicy": "KEYBIND_BUTTON",
+        "autoOpOther": false,
+        "ignoredSlots": []
+      }
+    }
+  }
+}

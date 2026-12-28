@@ -1,0 +1,250 @@
+{
+    "supplies": {
+        "bait": {
+            "type": "LEGENDARY",
+            "amount": 2
+        },
+        "line": {
+            "type": "EPIC",
+            "uses": 315,
+            "amount": 500
+        },
+        "augments": [],
+        "augmentContainers": [
+            {
+                "augment": "AUTO_ROD",
+                "status": "REPAIRED",
+                "durability": 33,
+                "totalUses": 150,
+                "paused": false
+            },
+            {
+                "augment": "XP_MAGNET",
+                "status": "NEW",
+                "durability": 6,
+                "totalUses": 100,
+                "paused": false
+            },
+            {
+                "augment": "XP_MAGNET",
+                "status": "NEW",
+                "durability": 6,
+                "totalUses": 100,
+                "paused": false
+            },
+            {
+                "augment": "XP_MAGNET",
+                "status": "NEW",
+                "durability": 6,
+                "totalUses": 100,
+                "paused": false
+            },
+            {
+                "augment": "XP_MAGNET",
+                "status": "NEW",
+                "durability": 6,
+                "totalUses": 100,
+                "paused": false
+            },
+            {
+                "augment": "XP_MAGNET",
+                "status": "NEW",
+                "durability": 6,
+                "totalUses": 100,
+                "paused": false
+            }
+        ],
+        "augmentsAvailable": 7,
+        "overclocks": {
+            "hook": "GLIMMERING_HOOK",
+            "magnet": "PEARL_MAGNET",
+            "rod": "STABLE_ROD",
+            "unstable": {
+                "texture": "WISE_UNSTABLE",
+                "state": {
+                    "isAvailable": true,
+                    "duration": 300,
+                    "activeUntil": 0,
+                    "availableIn": 0,
+                    "cooldownDuration": 2700,
+                    "isActive": false,
+                    "isCooldown": false
+                }
+            },
+            "supreme": {
+                "state": {
+                    "isAvailable": true,
+                    "duration": 600,
+                    "activeUntil": 0,
+                    "availableIn": 0,
+                    "cooldownDuration": 3600,
+                    "isActive": false,
+                    "isCooldown": false
+                }
+            }
+        },
+        "baitDesynced": false,
+        "needsUpdating": false
+    },
+    "wayfinderData": {
+        "temperate": {
+            "unlocked": true,
+            "island": "Temperate",
+            "data": 12,
+            "hasGrotto": true,
+            "grottoStability": 100
+        },
+        "tropical": {
+            "unlocked": true,
+            "island": "Tropical",
+            "data": 77,
+            "hasGrotto": true,
+            "grottoStability": 100
+        },
+        "barren": {
+            "unlocked": true,
+            "island": "Barren",
+            "data": 19,
+            "hasGrotto": false,
+            "grottoStability": 100
+        },
+        "needsUpdating": false
+    },
+    "fishingResearch": {
+        "researchTypes": [
+            {
+                "type": "STRONG",
+                "tier": 97,
+                "progressThroughTier": 90128,
+                "totalForTier": 125000
+            },
+            {
+                "type": "WISE",
+                "tier": 97,
+                "progressThroughTier": 95066,
+                "totalForTier": 200000
+            },
+            {
+                "type": "GLIMMERING",
+                "tier": 100,
+                "progressThroughTier": 50000,
+                "totalForTier": 50000
+            },
+            {
+                "type": "GREEDY",
+                "tier": 99,
+                "progressThroughTier": 11468,
+                "totalForTier": 15000
+            },
+            {
+                "type": "LUCKY",
+                "tier": 97,
+                "progressThroughTier": 26,
+                "totalForTier": 10000
+            }
+        ],
+        "needsUpdating": false
+    },
+    "hatesUpdates": false,
+    "arenaData": {
+        "currentRank": null
+    },
+    "levelData": {
+        "fishingLevelData": {
+            "evolution": 7,
+            "level": 70
+        },
+        "levelData": {
+            "evolution": 6,
+            "level": 62
+        },
+        "styleLevelData": {
+            "evolution": 4,
+            "level": 47
+        }
+    },
+    "craftingNotifications": {
+        "assembler": [
+            {
+                "source": "ASSEMBLER",
+                "itemName": "Spyglass Token",
+                "rarity": "UNCOMMON",
+                "days": 0,
+                "hours": 0,
+                "minutes": 13,
+                "count": 1,
+                "endTime": 1792861851383,
+                "isFinished": true
+            },
+            {
+                "source": "ASSEMBLER",
+                "itemName": "Banana Head (Peeled) Token",
+                "rarity": "EPIC",
+                "days": 0,
+                "hours": 3,
+                "minutes": 22,
+                "count": 1,
+                "endTime": 1792873191383,
+                "isFinished": true
+            },
+            {
+                "source": "ASSEMBLER",
+                "itemName": "Holosword (Serrated) Token",
+                "rarity": "RARE",
+                "days": 0,
+                "hours": 1,
+                "minutes": 37,
+                "count": 1,
+                "endTime": 1792866891383,
+                "isFinished": true
+            }
+        ],
+        "fusion": [
+            {
+                "source": "FUSION",
+                "itemName": "Magical Chroma Pack",
+                "rarity": "RARE",
+                "days": 0,
+                "hours": 0,
+                "minutes": 13,
+                "count": 1,
+                "endTime": 1792861847800,
+                "isFinished": true
+            },
+            {
+                "source": "FUSION",
+                "itemName": "Oceanic Chroma Pack",
+                "rarity": "RARE",
+                "days": 0,
+                "hours": 0,
+                "minutes": 13,
+                "count": 1,
+                "endTime": 1792861847800,
+                "isFinished": true
+            },
+            {
+                "source": "FUSION",
+                "itemName": "Magical Chroma Pack",
+                "rarity": "RARE",
+                "days": 0,
+                "hours": 0,
+                "minutes": 13,
+                "count": 1,
+                "endTime": 1792861847800,
+                "isFinished": true
+            },
+            {
+                "source": "FUSION",
+                "itemName": "Magical Chroma Pack",
+                "rarity": "RARE",
+                "days": 0,
+                "hours": 0,
+                "minutes": 13,
+                "count": 1,
+                "endTime": 1792861847800,
+                "isFinished": true
+            }
+        ]
+    },
+    "activeChatrooms": []
+}

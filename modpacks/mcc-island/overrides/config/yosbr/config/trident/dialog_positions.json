@@ -1,0 +1,52 @@
+{
+    "supplies": {
+        "x": 810,
+        "y": 40,
+        "distances": {
+            "top": 40,
+            "left": 810,
+            "right": 0,
+            "bottom": 403
+        }
+    },
+    "wayfinder": {
+        "x": 821,
+        "y": 138,
+        "distances": {
+            "top": 138,
+            "left": 821,
+            "right": 0,
+            "bottom": 309
+        }
+    },
+    "grumpycat": {
+        "x": 10,
+        "y": 10,
+        "distances": {
+            "top": 10,
+            "left": 10,
+            "right": 694,
+            "bottom": 328
+        }
+    },
+    "killfeed": {
+        "x": 956,
+        "y": 20,
+        "distances": {
+            "top": 20,
+            "left": 956,
+            "right": 0,
+            "bottom": 517
+        }
+    },
+    "questing": {
+        "x": 866,
+        "y": 311,
+        "distances": {
+            "top": 311,
+            "left": 866,
+            "right": 0,
+            "bottom": 181
+        }
+    }
+}

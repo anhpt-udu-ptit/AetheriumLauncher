@@ -1,0 +1,15 @@
+{
+  "format": 2,
+  "categories": {
+    "General": {
+      "groups": {
+        "General Options": {
+          "expanded": true,
+          "options": {
+            "Mod Enabled": true
+          }
+        }
+      }
+    }
+  }
+}

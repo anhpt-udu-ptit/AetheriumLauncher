@@ -24,7 +24,7 @@ public final class ProfileManager {
         public boolean enableBlur = true;
         public boolean enableAnimations = true;
         public boolean snapGrid = true;
-        public boolean showVanillaHudBoxes = true;
+        public boolean showVanillaHudBoxes = false;
         public boolean customTitleScreen = true;
         public boolean blurTitleWallpaper = false;
         public boolean syncThemeWithWallpaper = true;
@@ -32,14 +32,17 @@ public final class ProfileManager {
         public String wallpaperFit = "cover";
         public int titleWallpaper = 0;
         public String wallpaperId = "cobalt_wave";
-        public String hudFontId = "noto_sans";
-        public String uiFontId = "noto_sans";
+        public String hudFontId = "minecraft";
+        public String uiFontId = "minecraft";
         public String minecraftFontId = "minecraft";
         public float fontSize = 10.5f;
         public float uiScale = 1.0f;
         public int hudDefaultsVersion = 0;
         public int uiRevampVersion = 0;
         public String languageOverride = ""; // empty = follow Minecraft language (145 langs)
+        public boolean languageSetupDone = false;
+        public boolean syncMultiplayerCosmetics = true;
+        public String cosmeticSyncUrl = "";
 
         // Aetherium Turbo Performance Engine
         public boolean turboBoost = true;
@@ -95,8 +98,8 @@ public final class ProfileManager {
             if (state.wallpaperFit == null || state.wallpaperFit.isBlank()) {
                 state.wallpaperFit = "cover";
             }
-            if (state.hudFontId == null || state.hudFontId.isBlank()) state.hudFontId = "noto_sans";
-            if (state.uiFontId == null || state.uiFontId.isBlank()) state.uiFontId = "noto_sans";
+            if (state.hudFontId == null || state.hudFontId.isBlank()) state.hudFontId = "minecraft";
+            if (state.uiFontId == null || state.uiFontId.isBlank()) state.uiFontId = "minecraft";
             if (state.minecraftFontId == null || state.minecraftFontId.isBlank()) state.minecraftFontId = "minecraft";
             if (state.fontSize < 8.5f || state.fontSize > 14.0f) state.fontSize = 10.5f;
             if (state.uiScale < 0.75f || state.uiScale > 1.30f) state.uiScale = 1.0f;
@@ -124,6 +127,43 @@ public final class ProfileManager {
                 }
                 applyCleanMonochromeDefaults(activeConfig);
                 state.hudDefaultsVersion = 2;
+                saveState();
+            }
+            // One-time migration v3: Minecraft default font + auto-translate chat/NPC/tooltips
+            if (state.uiRevampVersion < 3) {
+                if ("noto_sans".equals(state.hudFontId)) state.hudFontId = "minecraft";
+                if ("noto_sans".equals(state.uiFontId)) state.uiFontId = "minecraft";
+                for (String pName : listProfiles()) {
+                    AetherConfig cfg = loadProfile(pName);
+                    AetherConfig.ModuleConfig tr = cfg.modules != null ? cfg.modules.get("server_translator") : null;
+                    if (tr != null) {
+                        tr.setParam("chatMode", "auto");
+                        tr.setParam("tooltipMode", "auto");
+                        writeAtomic(profilePath(pName), GSON.toJson(cfg));
+                    }
+                }
+                AetherConfig.ModuleConfig tr = activeConfig.modules != null ? activeConfig.modules.get("server_translator") : null;
+                if (tr != null) {
+                    tr.setParam("chatMode", "auto");
+                    tr.setParam("tooltipMode", "auto");
+                }
+                state.uiRevampVersion = 3;
+                saveState();
+            }
+            // One-time migration v4: hide vanilla ghost boxes & clear misaligned externalLayer offsets
+            if (state.uiRevampVersion < 4) {
+                state.showVanillaHudBoxes = false;
+                for (String pName : listProfiles()) {
+                    AetherConfig cfg = loadProfile(pName);
+                    if (cfg.externalLayers != null && !cfg.externalLayers.isEmpty()) {
+                        cfg.externalLayers.clear();
+                        writeAtomic(profilePath(pName), GSON.toJson(cfg));
+                    }
+                }
+                if (activeConfig.externalLayers != null) {
+                    activeConfig.externalLayers.clear();
+                }
+                state.uiRevampVersion = 4;
                 saveState();
             }
         } catch (Exception ignored) {

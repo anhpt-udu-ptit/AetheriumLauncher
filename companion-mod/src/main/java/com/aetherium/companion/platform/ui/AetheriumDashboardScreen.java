@@ -83,6 +83,8 @@ public final class AetheriumDashboardScreen extends Screen {
 
     private String searchQuery = "";
     private boolean searchFocused = false;
+    private net.minecraft.client.gui.components.EditBox searchBox;
+    private net.minecraft.client.gui.components.EditBox fontSearchBox;
     private double scrollY = 0.0;
     private double maxScrollY = 0.0;
     private String statusToast = "";
@@ -153,6 +155,19 @@ public final class AetheriumDashboardScreen extends Screen {
         float uiScale = client != null ? client.profiles().state().uiScale : 1.0f;
         updateLayout(uiScale);
         refreshExternalMods();
+        searchBox = new net.minecraft.client.gui.components.EditBox(super.font, 0, 0, 160, 16, Component.literal("Search"));
+        searchBox.setBordered(false);
+        searchBox.setMaxLength(64);
+        searchBox.setValue(searchQuery);
+        searchBox.setResponder(s -> { searchQuery = s; scrollY = 0; });
+        this.addWidget(searchBox);
+
+        fontSearchBox = new net.minecraft.client.gui.components.EditBox(super.font, 0, 0, 180, 16, Component.literal("FontSearch"));
+        fontSearchBox.setBordered(false);
+        fontSearchBox.setMaxLength(64);
+        fontSearchBox.setValue(fontSearch);
+        fontSearchBox.setResponder(s -> { fontSearch = s; scrollY = 0; });
+        this.addWidget(fontSearchBox);
     }
 
     private InspectorLayout computeInspectorLayout(boolean isHud) {
@@ -450,33 +465,49 @@ public final class AetheriumDashboardScreen extends Screen {
         int w = font.width(label) + 28;
         boolean hov = AetherUiRenderer.hit(mx, my, x, y, w, 20);
         int bg = accent ? (hov ? theme.accentHover : theme.accent) : (hov ? theme.hover : theme.elevated);
-        AetherUiRenderer.drawSharpBox(g, x, y, w, 20, bg, accent ? 0 : (hov ? theme.borderStrong : theme.border));
+        AetherUiRenderer.drawRoundedBox(g, x, y, w, 20, 7, bg, accent ? 0 : (hov ? theme.borderStrong : theme.border));
         int fg = accent ? theme.accentContrast : theme.textPrimary;
         AetherUiRenderer.drawCenteredIconLabel(g, font, iconId, 10, 4, label, x, y, w, 20, fg, fg);
         return x + w + 5;
     }
 
     private void drawSearchBox(GuiGraphicsExtractor g, AetherTheme theme, String placeholder, int x, int y, int w) {
-        AetherUiRenderer.drawSharpBox(g, x, y, w, 20, theme.elevated, searchFocused ? theme.accent : theme.border);
+        AetherUiRenderer.drawRoundedBox(g, x, y, w, 20, 7, theme.elevated, searchFocused ? theme.accent : theme.border);
         AetheriumIconAtlas.drawIcon(g, "ui_search", x + 6, y + 5, 10, searchFocused ? theme.accent : theme.textMuted);
+        int reserveRight = searchQuery.isEmpty() ? 24 : 38;
         String disp = searchQuery.isEmpty() ? placeholder : searchQuery;
         String cursor = searchFocused && (System.currentTimeMillis() / 500 % 2 == 0) ? "_" : "";
-        if (font.width(disp) > w - 24) disp = font.plainSubstrByWidth(disp, w - 28);
+        if (font.width(disp) > w - reserveRight) disp = font.plainSubstrByWidth(disp, w - reserveRight - 4);
         g.text(font, disp + cursor, x + 20, AetherUiRenderer.centerTextY(font, y, 20), searchQuery.isEmpty() ? theme.textMuted : theme.textPrimary, false);
+        if (!searchQuery.isEmpty()) {
+            AetheriumIconAtlas.drawIcon(g, "ui_close", x + w - 14, y + 6, 8, theme.textMuted);
+        }
+    }
+
+    private static String normalizeSearch(String s) {
+        if (s == null || s.isEmpty()) return "";
+        String nfd = java.text.Normalizer.normalize(s, java.text.Normalizer.Form.NFD);
+        return nfd.replaceAll("\\p{M}+", "").replace('đ', 'd').replace('Đ', 'D').toLowerCase(Locale.ROOT);
     }
 
     // ------------------------------------------------------------------
     // SECTION 1: BUILT-IN MODS (Lunar Client 3-Column Card Grid)
     // ------------------------------------------------------------------
     private List<BuiltInHudRenderer.HudModuleMeta> filteredBuiltin() {
-        String q = searchQuery.trim().toLowerCase(Locale.ROOT);
+        String q = normalizeSearch(searchQuery.trim());
         List<BuiltInHudRenderer.HudModuleMeta> out = new ArrayList<>();
         for (var m : BuiltInHudRenderer.ALL_MODULES) {
             if (builtinFilter == BuiltinFilter.HUD && !"HUD".equals(m.category())) continue;
             if (builtinFilter == BuiltinFilter.PVP && !"PvP".equals(m.category())) continue;
             if (builtinFilter == BuiltinFilter.VISUAL && !"Visual".equals(m.category())) continue;
             if (builtinFilter == BuiltinFilter.QOL && !"QoL".equals(m.category())) continue;
-            if (!q.isEmpty() && !m.name().toLowerCase(Locale.ROOT).contains(q) && !m.desc().toLowerCase(Locale.ROOT).contains(q)) continue;
+            if (!q.isEmpty()) {
+                boolean hit = normalizeSearch(m.name()).contains(q)
+                        || normalizeSearch(m.desc()).contains(q)
+                        || normalizeSearch(m.id()).contains(q)
+                        || normalizeSearch(m.category()).contains(q);
+                if (!hit) continue;
+            }
             out.add(m);
         }
         return out;
@@ -1525,11 +1556,19 @@ public final class AetheriumDashboardScreen extends Screen {
         // Filter pill hitboxes match drawFilterPill width = font.width(label) + 16
         if (section == Section.BUILTIN && inspectingModuleId == null) {
             if (AetherUiRenderer.hit(mx, my, bodyX + bodyW - 188, ty, 188, 20)) {
+                if (!searchQuery.isEmpty() && AetherUiRenderer.hit(mx, my, bodyX + bodyW - 20, ty, 20, 20)) {
+                    searchQuery = "";
+                    if (searchBox != null) searchBox.setValue("");
+                    scrollY = 0;
+                }
                 searchFocused = true;
                 fontSearchFocused = false;
+                if (searchBox != null) { searchBox.setFocused(true); this.setFocused(searchBox); }
+                if (fontSearchBox != null) fontSearchBox.setFocused(false);
                 return true;
             }
             searchFocused = false;
+            if (searchBox != null) searchBox.setFocused(false);
             int fx = bodyX;
             BuiltinFilter[] bfs = BuiltinFilter.values();
             String[] bls = {vi ? "Tất cả" : "All", "HUD", "PvP", "Visual", "QoL"};
@@ -1581,11 +1620,18 @@ public final class AetheriumDashboardScreen extends Screen {
             return clickModuleInspectorSplit(client, vi, mx, my);
         } else if (section == Section.EXTERNAL) {
             if (AetherUiRenderer.hit(mx, my, bodyX + bodyW - 188, ty, 188, 20)) {
+                if (!searchQuery.isEmpty() && AetherUiRenderer.hit(mx, my, bodyX + bodyW - 20, ty, 20, 20)) {
+                    searchQuery = "";
+                    scrollY = 0;
+                }
                 searchFocused = true;
                 fontSearchFocused = false;
+                if (searchBox != null) { searchBox.setFocused(true); this.setFocused(searchBox); }
+                if (fontSearchBox != null) fontSearchBox.setFocused(false);
                 return true;
             }
             searchFocused = false;
+            if (searchBox != null) searchBox.setFocused(false);
             int fx = bodyX;
             ExternalFilter[] efs = ExternalFilter.values();
             String[] els = {vi ? "Tất cả" : "All", vi ? "Có HUD" : "Has HUD", vi ? "Có Config" : "Config", vi ? "Bật" : "On", vi ? "Tắt" : "Off"};
@@ -2353,15 +2399,13 @@ public final class AetheriumDashboardScreen extends Screen {
             return true;
         }
         if (fontSearchFocused) {
-            if (event.key() == InputConstants.KEY_BACKSPACE) {
-                if (!fontSearch.isEmpty()) {
-                    fontSearch = fontSearch.substring(0, fontSearch.length() - 1);
-                    scrollY = 0;
-                }
-                return true;
-            }
             if (event.key() == InputConstants.KEY_ESCAPE || event.key() == InputConstants.KEY_RETURN) {
                 fontSearchFocused = false;
+                if (fontSearchBox != null) fontSearchBox.setFocused(false);
+                this.setFocused(null);
+                return true;
+            }
+            if (fontSearchBox != null && fontSearchBox.keyPressed(event)) {
                 return true;
             }
             if (event.key() != InputConstants.KEY_TAB) {
@@ -2369,15 +2413,13 @@ public final class AetheriumDashboardScreen extends Screen {
             }
         }
         if (searchFocused) {
-            if (event.key() == InputConstants.KEY_BACKSPACE) {
-                if (!searchQuery.isEmpty()) {
-                    searchQuery = searchQuery.substring(0, searchQuery.length() - 1);
-                    scrollY = 0;
-                }
-                return true;
-            }
             if (event.key() == InputConstants.KEY_ESCAPE || event.key() == InputConstants.KEY_RETURN) {
                 searchFocused = false;
+                if (searchBox != null) searchBox.setFocused(false);
+                this.setFocused(null);
+                return true;
+            }
+            if (searchBox != null && searchBox.keyPressed(event)) {
                 return true;
             }
             if (event.key() != InputConstants.KEY_TAB) {
@@ -2393,12 +2435,26 @@ public final class AetheriumDashboardScreen extends Screen {
 
     @Override
     public boolean charTyped(CharacterEvent event) {
-        if (fontSearchFocused && event.isAllowedChatCharacter()) {
+        if (!event.isAllowedChatCharacter()) return super.charTyped(event);
+        if (fontSearchFocused || (section == Section.SETTINGS && settingsTab == SettingsTab.FONTS && !searchFocused)) {
+            fontSearchFocused = true;
+            if (fontSearchBox != null) {
+                fontSearchBox.setFocused(true);
+                this.setFocused(fontSearchBox);
+                return fontSearchBox.charTyped(event);
+            }
             fontSearch += event.codepointAsString();
             scrollY = 0;
             return true;
         }
-        if (searchFocused && event.isAllowedChatCharacter()) {
+        boolean inSearchableGrid = (section == Section.BUILTIN && inspectingModuleId == null) || section == Section.EXTERNAL;
+        if (searchFocused || inSearchableGrid) {
+            searchFocused = true;
+            if (searchBox != null) {
+                searchBox.setFocused(true);
+                this.setFocused(searchBox);
+                return searchBox.charTyped(event);
+            }
             searchQuery += event.codepointAsString();
             scrollY = 0;
             return true;

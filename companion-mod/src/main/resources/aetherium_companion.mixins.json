@@ -34,7 +34,11 @@
     "FontSetMixin",
     "FontAccessorMixin",
     "FontTextureMixin",
-    "GlyphRenderStateMixin"
+    "GlyphRenderStateMixin",
+    "ChatComponentMixin",
+    "AbstractContainerScreenMixin",
+    "HudTranslatorMixin",
+    "BossHealthOverlayMixin"
   ],
   "injectors": {
     "defaultRequire": 1

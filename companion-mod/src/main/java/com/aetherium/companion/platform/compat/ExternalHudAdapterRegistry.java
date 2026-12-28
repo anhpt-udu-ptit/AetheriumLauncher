@@ -27,9 +27,10 @@ public final class ExternalHudAdapterRegistry {
         initialized = true;
         ADAPTERS.clear();
 
-        // SkyBlock & popular GUI mods (soft command / ModConfigBridge / intercepted layers)
+        // SkyBlock & popular GUI mods (soft command / reflection / ModConfigBridge / intercepted layers)
         register(soft("skyblocker", "Skyblocker", "SkyBlock", "skyblocker hud"));
-        register(soft("skyhanni", "SkyHanni", "SkyBlock", "shgui"));
+        register(skyblockerBarsAdapter());
+        register(skyHanniAdapter());
         register(soft("customscoreboard", "CustomScoreboard", "SkyBlock", null));
         register(soft("odin", "Odin", "SkyBlock", "odin"));
         register(soft("skyocean", "SkyOcean", "SkyBlock", null));
@@ -124,6 +125,88 @@ public final class ExternalHudAdapterRegistry {
             @Override
             public List<Identifier> getInterceptedHudLayers() {
                 return AetheriumHudInterceptor.getLayersForNamespace(modId);
+            }
+        };
+    }
+
+    private static ExternalHudAdapter skyblockerBarsAdapter() {
+        return new ExternalHudAdapter() {
+            @Override public String modId() { return "skyblocker_bars"; }
+            @Override public String displayName() { return "Skyblocker Bars"; }
+            @Override public String category() { return "SkyBlock"; }
+            @Override public boolean isLoaded() { return FabricLoader.getInstance().isModLoaded("skyblocker"); }
+            @Override public boolean hasNativeHudEditor() { return true; }
+
+            @Override
+            public boolean openNativeHudEditor(Screen parent) {
+                Minecraft mc = Minecraft.getInstance();
+                try {
+                    Class<?> fsbCls = Class.forName("de.hysky.skyblocker.skyblock.fancybars.FancyStatusBars");
+                    Object fsbInst = fsbCls.getField("INSTANCE").get(null);
+                    Class<?> scrCls = Class.forName("de.hysky.skyblocker.skyblock.fancybars.StatusBarsConfigScreen");
+                    Screen scr = (Screen) scrCls.getConstructor(fsbCls).newInstance(fsbInst);
+                    mc.gui.setScreen(scr);
+                    return true;
+                } catch (Throwable ignored) {
+                    if (mc.player != null && mc.player.connection != null) {
+                        mc.gui.setScreen(null);
+                        mc.player.connection.sendCommand("skyblocker bars");
+                        return true;
+                    }
+                    return false;
+                }
+            }
+
+            @Override
+            public boolean openConfig(Screen parent) {
+                return ModConfigBridge.openConfig("skyblocker", parent);
+            }
+
+            @Override
+            public List<Identifier> getInterceptedHudLayers() {
+                return List.of();
+            }
+        };
+    }
+
+    private static ExternalHudAdapter skyHanniAdapter() {
+        return new ExternalHudAdapter() {
+            @Override public String modId() { return "skyhanni"; }
+            @Override public String displayName() { return "SkyHanni"; }
+            @Override public String category() { return "SkyBlock"; }
+            @Override public boolean isLoaded() { return FabricLoader.getInstance().isModLoaded("skyhanni"); }
+            @Override public boolean hasNativeHudEditor() { return true; }
+
+            @Override
+            public boolean openNativeHudEditor(Screen parent) {
+                Minecraft mc = Minecraft.getInstance();
+                try {
+                    Class<?> cls = Class.forName("at.hannibal2.skyhanni.data.GuiEditManager");
+                    java.lang.reflect.Method m = cls.getMethod("openGuiPositionEditor", boolean.class);
+                    mc.execute(() -> {
+                        try {
+                            m.invoke(null, false);
+                        } catch (Throwable ignored) {}
+                    });
+                    return true;
+                } catch (Throwable ignored) {
+                    if (mc.player != null && mc.player.connection != null) {
+                        mc.gui.setScreen(null);
+                        mc.player.connection.sendCommand("sh gui");
+                        return true;
+                    }
+                    return false;
+                }
+            }
+
+            @Override
+            public boolean openConfig(Screen parent) {
+                return ModConfigBridge.openConfig("skyhanni", parent);
+            }
+
+            @Override
+            public List<Identifier> getInterceptedHudLayers() {
+                return AetheriumHudInterceptor.getLayersForNamespace("skyhanni");
             }
         };
     }

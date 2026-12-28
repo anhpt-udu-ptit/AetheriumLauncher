@@ -45,17 +45,39 @@ public abstract class AvatarRendererMixin extends LivingEntityRenderer<Avatar, A
         if (!loadout.cosmeticsEnabled) return;
 
         if (entity != mc.player) {
-            if (loadout.syncPublicCapes && entity instanceof net.minecraft.client.player.AbstractClientPlayer other) {
-                Identifier pubCape = com.aetherium.companion.platform.cosmetics.PublicCapeProvider
-                        .getOrRequestPlayerCape(other.getUUID(), other.getGameProfile().name());
-                if (pubCape != null && state.skin != null && state.skin.cape() == null) {
-                    PlayerSkin old = state.skin;
-                    state.skin = new PlayerSkin(
-                            old.body(),
-                            new ClientAsset.ResourceTexture(pubCape, pubCape),
-                            old.elytra(), old.model(), old.secure()
-                    );
-                    state.showCape = true;
+            if (entity instanceof net.minecraft.client.player.AbstractClientPlayer other) {
+                if (client.profiles().state().syncMultiplayerCosmetics) {
+                    var peer = com.aetherium.companion.platform.cosmetics.AetheriumCosmeticSyncClient
+                            .getOrRequestPeerLoadout(other.getUUID());
+                    if (peer != null && peer.cloak() != null) {
+                        CosmeticItem peerCloak = client.cosmetics().findById(peer.cloak());
+                        if (peerCloak != null && !peerCloak.isMojangOriginalCape()) {
+                            Identifier pTex = CosmeticTextureRegistry.getCapeTexture(peerCloak);
+                            if (pTex != null && state.skin != null) {
+                                PlayerSkin old = state.skin;
+                                state.skin = new PlayerSkin(
+                                        old.body(),
+                                        new ClientAsset.ResourceTexture(pTex, pTex),
+                                        old.elytra(), old.model(), old.secure()
+                                );
+                                state.showCape = true;
+                                return;
+                            }
+                        }
+                    }
+                }
+                if (loadout.syncPublicCapes) {
+                    Identifier pubCape = com.aetherium.companion.platform.cosmetics.PublicCapeProvider
+                            .getOrRequestPlayerCape(other.getUUID(), other.getGameProfile().name());
+                    if (pubCape != null && state.skin != null && state.skin.cape() == null) {
+                        PlayerSkin old = state.skin;
+                        state.skin = new PlayerSkin(
+                                old.body(),
+                                new ClientAsset.ResourceTexture(pubCape, pubCape),
+                                old.elytra(), old.model(), old.secure()
+                        );
+                        state.showCape = true;
+                    }
                 }
             }
             return;
@@ -63,6 +85,11 @@ public abstract class AvatarRendererMixin extends LivingEntityRenderer<Avatar, A
 
         CosmeticItem cloak = client.cosmetics().findById(loadout.getEquipped(CosmeticCategory.CLOAK));
         if (cloak == null) return;
+
+        if (cloak.isMojangOriginalCape()) {
+            state.showCape = (state.skin != null && state.skin.cape() != null);
+            return;
+        }
 
         Identifier capeTex = CosmeticTextureRegistry.getCapeTexture(cloak);
         if (capeTex != null && state.skin != null) {

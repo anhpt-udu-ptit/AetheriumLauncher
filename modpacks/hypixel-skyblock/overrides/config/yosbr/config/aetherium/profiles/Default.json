@@ -1,0 +1,114 @@
+{
+  "modules": {
+    "fps": {
+      "enabled": true,
+      "x": 6.0,
+      "y": 6.0,
+      "scale": 1.0,
+      "showBackground": false,
+      "chromaText": false,
+      "params": {
+        "bgStyle": "none",
+        "cornerRadius": "0",
+        "textShadow": "true",
+        "textColor": "#FFFFFF",
+        "textAlign": "left",
+        "showFrametime": "false",
+        "showOnePercentLow": "false",
+        "labelStyle": "modern"
+      }
+    },
+    "ping": {
+      "enabled": true,
+      "x": 6.0,
+      "y": 20.0,
+      "scale": 1.0,
+      "showBackground": false,
+      "chromaText": false,
+      "params": {
+        "bgStyle": "none",
+        "cornerRadius": "0",
+        "textShadow": "true",
+        "textColor": "#FFFFFF",
+        "textAlign": "left",
+        "showServerIp": "false",
+        "colorCodePing": "false"
+      }
+    },
+    "coords": {
+      "enabled": true,
+      "x": 6.0,
+      "y": 34.0,
+      "scale": 1.0,
+      "showBackground": false,
+      "chromaText": false,
+      "params": {
+        "bgStyle": "none",
+        "cornerRadius": "0",
+        "textShadow": "true",
+        "textColor": "#FFFFFF",
+        "textAlign": "left",
+        "showBiome": "false",
+        "showFacing": "true",
+        "compact": "false",
+        "colorCodeXyz": "false"
+      }
+    },
+    "toggle_sprint": {
+      "enabled": true,
+      "x": 6.0,
+      "y": 74.0,
+      "scale": 1.0,
+      "showBackground": false,
+      "chromaText": false,
+      "params": {
+        "bgStyle": "none",
+        "cornerRadius": "0",
+        "textShadow": "true",
+        "textColor": "#FFFFFF",
+        "textAlign": "left",
+        "toggleSneak": "false",
+        "showHud": "true",
+        "compactLabel": "false"
+      }
+    },
+    "armor": {
+      "enabled": true,
+      "x": 580.0,
+      "y": 268.0,
+      "scale": 0.9,
+      "showBackground": false,
+      "chromaText": false,
+      "params": {
+        "bgStyle": "none",
+        "cornerRadius": "0",
+        "textShadow": "true",
+        "textColor": "#FFFFFF",
+        "textAlign": "right",
+        "durabilityMode": "number",
+        "showHands": "true",
+        "orientation": "vertical"
+      }
+    },
+    "server_translator": {
+      "enabled": true,
+      "x": 0.0,
+      "y": 0.0,
+      "scale": 1.0,
+      "showBackground": false,
+      "chromaText": false,
+      "params": {
+        "translateChat": "true",
+        "chatMode": "auto",
+        "npcServerOnly": "true",
+        "translateGui": "true",
+        "translateTooltips": "true",
+        "tooltipMode": "auto",
+        "translateHud": "true",
+        "targetLang": "auto",
+        "provider": "free"
+      }
+    }
+  },
+  "externalLayers": {}
+}

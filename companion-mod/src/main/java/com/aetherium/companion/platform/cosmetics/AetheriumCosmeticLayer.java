@@ -19,6 +19,7 @@ import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -36,6 +37,9 @@ public final class AetheriumCosmeticLayer extends RenderLayer<AvatarRenderState,
     private static final int FULL_BRIGHT = 0x00F000F0;
 
     private static final Map<Integer, CosmeticItem> CARD_PREVIEW_OVERRIDES = new ConcurrentHashMap<>();
+    private static final ThreadLocal<float[][]> ANIM_SCRATCH = ThreadLocal.withInitial(() -> new float[][]{
+            new float[3], new float[3], new float[3]
+    });
 
     public static void clearCardPreviews() {
         CARD_PREVIEW_OVERRIDES.clear();
@@ -81,6 +85,7 @@ public final class AetheriumCosmeticLayer extends RenderLayer<AvatarRenderState,
                     poseStack.popPose();
                 }
                 case AURA -> renderAura(poseStack, collector, glow, cardItem, t);
+                case HAND_AURA -> renderHandAuraBoth(poseStack, collector, glow, cardItem, t);
                 case PET -> renderPet(poseStack, collector, solid, glow, cardItem, t, FULL_BRIGHT, true);
                 default -> {}
             }
@@ -90,14 +95,36 @@ public final class AetheriumCosmeticLayer extends RenderLayer<AvatarRenderState,
         Minecraft mc = Minecraft.getInstance();
         boolean isPreview = state.id == LOCKER_PREVIEW_ENTITY_ID;
         boolean isLocal = mc.player != null && state.id == mc.player.getId();
-        if (!isPreview && !isLocal) return;
 
         CosmeticManager mgr = client.cosmetics();
-        CosmeticLoadout loadout = mgr.loadout();
-        if (!loadout.cosmeticsEnabled) return;
+        CosmeticItem head = null;
+        CosmeticItem body = null;
+        CosmeticItem aura = null;
+        CosmeticItem handAura = null;
+        CosmeticItem pet = null;
+
+        if (isPreview || isLocal) {
+            CosmeticLoadout loadout = mgr.loadout();
+            if (!loadout.cosmeticsEnabled) return;
+            head = mgr.findById(loadout.getEquipped(CosmeticCategory.HEADWEAR));
+            body = mgr.findById(loadout.getEquipped(CosmeticCategory.BODYWEAR));
+            aura = mgr.findById(loadout.getEquipped(CosmeticCategory.AURA));
+            handAura = mgr.findById(loadout.getEquipped(CosmeticCategory.HAND_AURA));
+            pet = mgr.findById(loadout.getEquipped(CosmeticCategory.PET));
+        } else if (client.profiles().state().syncMultiplayerCosmetics && mc.level != null) {
+            net.minecraft.world.entity.Entity ent = mc.level.getEntity(state.id);
+            if (!(ent instanceof net.minecraft.client.player.AbstractClientPlayer other)) return;
+            AetheriumCosmeticSyncClient.PeerLoadout peer = AetheriumCosmeticSyncClient.getOrRequestPeerLoadout(other.getUUID());
+            if (peer == null) return;
+            head = mgr.findById(peer.head());
+            body = mgr.findById(peer.body());
+            aura = mgr.findById(peer.aura());
+            pet = mgr.findById(peer.pet());
+        } else {
+            return;
+        }
 
         // HEADWEAR
-        CosmeticItem head = mgr.findById(loadout.getEquipped(CosmeticCategory.HEADWEAR));
         if (head != null) {
             if (head.isModelBacked()) {
                 renderTexturedModel(poseStack, collector, head, t, light, false);
@@ -109,8 +136,7 @@ public final class AetheriumCosmeticLayer extends RenderLayer<AvatarRenderState,
             }
         }
 
-        // BODYWEAR / WINGS
-        CosmeticItem body = mgr.findById(loadout.getEquipped(CosmeticCategory.BODYWEAR));
+        // BODYWEAR / WINGS / TAILS
         if (body != null) {
             if (body.isModelBacked()) {
                 renderTexturedModel(poseStack, collector, body, t, light, false);
@@ -123,13 +149,16 @@ public final class AetheriumCosmeticLayer extends RenderLayer<AvatarRenderState,
         }
 
         // AURA
-        CosmeticItem aura = mgr.findById(loadout.getEquipped(CosmeticCategory.AURA));
         if (aura != null) {
             renderAura(poseStack, collector, glow, aura, t);
         }
 
+        // HAND AURA
+        if (handAura != null) {
+            renderHandAuraBoth(poseStack, collector, glow, handAura, t);
+        }
+
         // PET
-        CosmeticItem pet = mgr.findById(loadout.getEquipped(CosmeticCategory.PET));
         if (pet != null) {
             if (pet.isModelBacked()) {
                 renderTexturedModel(poseStack, collector, pet, t, light, false);
@@ -143,86 +172,294 @@ public final class AetheriumCosmeticLayer extends RenderLayer<AvatarRenderState,
                                      CosmeticItem item, float t, int light, boolean cardPreview) {
         String modelId = item.modelId();
         CosmeticModelData model = CosmeticModelRegistry.getModel(modelId);
-        if (model == null || model.cubes == null || model.cubes.isEmpty()) return;
+        if (model == null) return;
+        boolean hasBones = model.bones != null && !model.bones.isEmpty();
+        boolean hasCubes = model.cubes != null && !model.cubes.isEmpty();
+        if (!hasBones && !hasCubes) return;
 
         RenderType rt = RenderTypes.entityCutout(CosmeticModelRegistry.getTexture(modelId));
         String att = model.attachment != null ? model.attachment : "head";
         float s = model.scale;
 
+        Minecraft mc = Minecraft.getInstance();
+        boolean isMoving = !cardPreview && mc != null && mc.player != null
+                && mc.player.getDeltaMovement().horizontalDistanceSqr() > 0.002;
+        boolean activeFlight = !cardPreview && mc != null && mc.player != null
+                && (!mc.player.onGround() || mc.player.getDeltaMovement().horizontalDistanceSqr() > 0.008);
+
+        CosmeticModelData.AnimClip clip = null;
+        float animTimeSec = 0f;
+        if (model.animations != null && !model.animations.isEmpty()) {
+            if (isMoving && model.animations.containsKey("walk")) {
+                clip = model.animations.get("walk");
+            } else if (model.animations.containsKey("idle")) {
+                clip = model.animations.get("idle");
+            } else {
+                clip = model.animations.values().iterator().next();
+            }
+            if (clip != null && clip.length > 0.001f) {
+                float rawSec = t / 20.0f;
+                animTimeSec = clip.loop ? (rawSec % clip.length) : Math.min(rawSec, clip.length);
+            }
+        }
+        boolean hasOrigAnim = clip != null && clip.tracks != null && !clip.tracks.isEmpty();
+
         poseStack.pushPose();
+        boolean isWings = "body_wings".equals(att);
         switch (att) {
             case "head" -> {
                 this.getParentModel().head.translateAndRotate(poseStack);
-                poseStack.translate(model.offsetX, -0.50f + model.offsetY, model.offsetZ);
-                if (model.rotY != 0f) poseStack.rotateDegrees(Axis.YP, model.rotY);
-                poseStack.scale(s, -s, s);
+                if (model.useDisplayHead) {
+                    // Exact Vanilla CustomHeadLayer transform (right-handed, determinant +1)
+                    poseStack.translate(0f, -0.25f, 0f);
+                    poseStack.rotateDegrees(Axis.YP, 180f);
+                    poseStack.scale(0.625f, -0.625f, -0.625f);
+                    poseStack.translate(model.offsetX, model.offsetY, model.offsetZ);
+                    if (Math.abs(model.rotZ) > 0.01f) poseStack.rotateDegrees(Axis.ZP, model.rotZ);
+                    if (Math.abs(model.rotY) > 0.01f) poseStack.rotateDegrees(Axis.YP, model.rotY);
+                    if (Math.abs(model.rotX) > 0.01f) poseStack.rotateDegrees(Axis.XP, model.rotX);
+                    poseStack.scale(model.scaleX, model.scaleY, model.scaleZ);
+                } else {
+                    poseStack.translate(model.offsetX, -0.50f + model.offsetY, model.offsetZ);
+                    poseStack.rotateDegrees(Axis.YP, 180f + model.rotY);
+                    poseStack.scale(s, -s, -s);
+                }
             }
             case "body_wings" -> {
                 this.getParentModel().body.translateAndRotate(poseStack);
-                float breath = (float) Math.sin(t * 0.14f) * 0.015f;
-                poseStack.translate(model.offsetX, 0.30f + model.offsetY + breath, 0.14f + model.offsetZ);
-                if (model.rotY != 0f) poseStack.rotateDegrees(Axis.YP, model.rotY);
-                poseStack.scale(s, -s, s);
+                float breath = hasOrigAnim ? 0f : (float) Math.sin(t * 0.14f) * 0.012f;
+                poseStack.translate(model.offsetX, 0.28f + model.offsetY + breath, 0.28f + model.offsetZ);
+                poseStack.rotateDegrees(Axis.YP, 180f + model.rotY);
+                poseStack.scale(s, -s, -s);
             }
             case "body_back" -> {
                 this.getParentModel().body.translateAndRotate(poseStack);
-                poseStack.translate(model.offsetX, 0.32f + model.offsetY, 0.16f + model.offsetZ);
-                if (model.rotY != 0f) poseStack.rotateDegrees(Axis.YP, model.rotY);
-                poseStack.scale(s, -s, s);
+                poseStack.translate(model.offsetX, 0.34f + model.offsetY, 0.15f + model.offsetZ);
+                poseStack.rotateDegrees(Axis.YP, 180f + model.rotY);
+                poseStack.scale(s, -s, -s);
+            }
+            case "body_tail" -> {
+                this.getParentModel().body.translateAndRotate(poseStack);
+                poseStack.translate(model.offsetX, 0.64f + model.offsetY, 0.14f + model.offsetZ);
+                float wag = (float) Math.sin(t * 0.18f) * 8f;
+                poseStack.rotateDegrees(Axis.YP, 180f + model.rotY + wag);
+                poseStack.scale(s, -s, -s);
             }
             case "pet" -> {
-                float bob = (float) Math.sin(t * 0.16f) * 0.04f;
+                float bob = (float) Math.sin(t * 0.18f) * (hasOrigAnim ? 0.014f : 0.042f);
                 if (cardPreview) {
-                    poseStack.translate(0f, 0.45f + bob, 0f);
+                    poseStack.translate(0f, 0.85f + bob, 0f);
                 } else {
-                    poseStack.translate(0.66f, 0.16f + bob, 0.12f);
+                    poseStack.translate(0.62f, 0.34f + bob, 0.12f);
                 }
-                poseStack.rotateDegrees(Axis.YP, model.rotY + (float) Math.sin(t * 0.08f) * 8f);
-                poseStack.scale(s, -s, s);
+                float sway = hasOrigAnim ? 4f : 10f;
+                poseStack.rotateDegrees(Axis.YP, 180f + model.rotY + (float) Math.sin(t * 0.09f) * sway);
+                poseStack.scale(s, -s, -s);
             }
             default -> {
                 this.getParentModel().head.translateAndRotate(poseStack);
                 poseStack.translate(model.offsetX, -0.50f + model.offsetY, model.offsetZ);
-                poseStack.scale(s, -s, s);
+                poseStack.rotateDegrees(Axis.YP, 180f + model.rotY);
+                poseStack.scale(s, -s, -s);
             }
         }
 
-        final int useLight = item.animated() ? FULL_BRIGHT : light;
-        for (CosmeticModelData.Cube cube : model.cubes) {
-            if (cube == null || cube.faces == null || cube.faces.isEmpty()) continue;
-            float rx = cube.rot != null && cube.rot.length > 0 ? cube.rot[0] : 0f;
-            float ry = cube.rot != null && cube.rot.length > 1 ? cube.rot[1] : 0f;
-            float rz = cube.rot != null && cube.rot.length > 2 ? cube.rot[2] : 0f;
-            boolean hasRot = Math.abs(rx) > 0.01f || Math.abs(ry) > 0.01f || Math.abs(rz) > 0.01f;
+        // Smooth dual-wing flap fallback when wing model has no keyframe animation
+        float flapDeg = 0f;
+        float wingPitchDeg = 0f;
+        if (isWings && !hasOrigAnim) {
+            float speed = activeFlight ? 0.42f : 0.16f;
+            float amp = activeFlight ? 22f : 12f;
+            // Always sweep backward (+4..+38 deg) so butterfly/fairy/angel wings never clip through chest
+            flapDeg = 22f + (float) Math.sin(t * speed) * amp;
+            wingPitchDeg = (float) Math.cos(t * speed) * (activeFlight ? 6f : 2.5f);
+        }
 
-            poseStack.pushPose();
-            if (hasRot && cube.origin != null && cube.origin.length == 3) {
-                poseStack.translate(cube.origin[0], cube.origin[1], cube.origin[2]);
-                if (Math.abs(rz) > 0.01f) poseStack.rotateDegrees(Axis.ZP, rz);
-                if (Math.abs(ry) > 0.01f) poseStack.rotateDegrees(Axis.YP, ry);
-                if (Math.abs(rx) > 0.01f) poseStack.rotateDegrees(Axis.XP, rx);
-                poseStack.translate(-cube.origin[0], -cube.origin[1], -cube.origin[2]);
+        final int frameCount = Math.max(1, model.frameCount);
+        final int frame = frameCount > 1 ? (((int) (t / Math.max(1, model.frameTimeTicks))) % frameCount) : 0;
+        final int useLight = item.animated() ? FULL_BRIGHT : light;
+
+        if (hasBones) {
+            for (CosmeticModelData.Bone bone : model.bones) {
+                renderBone(poseStack, collector, rt, bone, clip, animTimeSec, isWings && !hasOrigAnim, flapDeg, wingPitchDeg, useLight, frame, frameCount);
             }
-            final CosmeticModelData.Cube cRef = cube;
-            collector.submitCustomGeometry(poseStack, rt, (pose, vc) -> emitModelCube(pose, vc, cRef, useLight));
-            poseStack.popPose();
+        } else {
+            for (CosmeticModelData.Cube cube : model.cubes) {
+                renderModelCube(poseStack, collector, rt, cube, isWings && !hasOrigAnim, flapDeg, wingPitchDeg, useLight, frame, frameCount);
+            }
         }
         poseStack.popPose();
     }
 
-    private static void emitModelCube(PoseStack.Pose pose, VertexConsumer vc, CosmeticModelData.Cube c, int light) {
+    private static void renderBone(PoseStack poseStack, SubmitNodeCollector collector, RenderType rt,
+                                   CosmeticModelData.Bone bone, CosmeticModelData.AnimClip clip, float animTimeSec,
+                                   boolean applyWingFlap, float flapDeg, float wingPitchDeg,
+                                   int useLight, int frame, int frameCount) {
+        if (bone == null) return;
+        float ox = bone.origin != null && bone.origin.length > 0 ? bone.origin[0] : 0f;
+        float oy = bone.origin != null && bone.origin.length > 1 ? bone.origin[1] : 0f;
+        float oz = bone.origin != null && bone.origin.length > 2 ? bone.origin[2] : 0f;
+        float rrx = bone.rot != null && bone.rot.length > 0 ? bone.rot[0] : 0f;
+        float rry = bone.rot != null && bone.rot.length > 1 ? bone.rot[1] : 0f;
+        float rrz = bone.rot != null && bone.rot.length > 2 ? bone.rot[2] : 0f;
+
+        float px = 0f, py = 0f, pz = 0f;
+        float ax = 0f, ay = 0f, az = 0f;
+        float sx = 1f, sy = 1f, sz = 1f;
+        if (clip != null && clip.tracks != null && bone.name != null) {
+            CosmeticModelData.BoneTrack track = clip.tracks.get(bone.name);
+            if (track != null) {
+                float[][] scratch = ANIM_SCRATCH.get();
+                if (track.pos != null && !track.pos.isEmpty()) {
+                    sampleTrack(track.pos, animTimeSec, scratch[0], 0f);
+                    px = scratch[0][0]; py = scratch[0][1]; pz = scratch[0][2];
+                }
+                if (track.rot != null && !track.rot.isEmpty()) {
+                    sampleTrack(track.rot, animTimeSec, scratch[1], 0f);
+                    ax = scratch[1][0]; ay = scratch[1][1]; az = scratch[1][2];
+                }
+                if (track.scale != null && !track.scale.isEmpty()) {
+                    sampleTrack(track.scale, animTimeSec, scratch[2], 1f);
+                    sx = scratch[2][0]; sy = scratch[2][1]; sz = scratch[2][2];
+                }
+            }
+        }
+
+        poseStack.pushPose();
+        poseStack.translate(ox + px, oy + py, oz + pz);
+        float totZ = rrz + az, totY = rry + ay, totX = rrx + ax;
+        // Blockbench bone rotation order is ZYX
+        if (Math.abs(totZ) > 0.005f) poseStack.rotateDegrees(Axis.ZP, totZ);
+        if (Math.abs(totY) > 0.005f) poseStack.rotateDegrees(Axis.YP, totY);
+        if (Math.abs(totX) > 0.005f) poseStack.rotateDegrees(Axis.XP, totX);
+        if (Math.abs(sx - 1f) > 0.002f || Math.abs(sy - 1f) > 0.002f || Math.abs(sz - 1f) > 0.002f) {
+            poseStack.scale(Math.max(0.001f, sx), Math.max(0.001f, sy), Math.max(0.001f, sz));
+        }
+        poseStack.translate(-ox, -oy, -oz);
+
+        if (bone.cubes != null) {
+            for (CosmeticModelData.Cube cube : bone.cubes) {
+                renderModelCube(poseStack, collector, rt, cube, applyWingFlap, flapDeg, wingPitchDeg, useLight, frame, frameCount);
+            }
+        }
+        if (bone.children != null) {
+            for (CosmeticModelData.Bone child : bone.children) {
+                renderBone(poseStack, collector, rt, child, clip, animTimeSec, applyWingFlap, flapDeg, wingPitchDeg, useLight, frame, frameCount);
+            }
+        }
+        poseStack.popPose();
+    }
+
+    private static void renderModelCube(PoseStack poseStack, SubmitNodeCollector collector, RenderType rt,
+                                        CosmeticModelData.Cube cube, boolean applyWingFlap,
+                                        float flapDeg, float wingPitchDeg, int useLight, int frame, int frameCount) {
+        if (cube == null || cube.faces == null || cube.faces.isEmpty()) return;
+        float rx = cube.rot != null && cube.rot.length > 0 ? cube.rot[0] : 0f;
+        float ry = cube.rot != null && cube.rot.length > 1 ? cube.rot[1] : 0f;
+        float rz = cube.rot != null && cube.rot.length > 2 ? cube.rot[2] : 0f;
+        boolean hasRot = Math.abs(rx) > 0.01f || Math.abs(ry) > 0.01f || Math.abs(rz) > 0.01f;
+
+        poseStack.pushPose();
+        if (applyWingFlap && cube.wingSide != 0) {
+            float pivotX = cube.wingSide * 0.06f;
+            poseStack.translate(pivotX, 0f, 0f);
+            // Right-hand rule around +Y: negative for +X wing and positive for -X wing sweeps wings BACKWARD (+Z)
+            poseStack.rotateDegrees(Axis.YP, -cube.wingSide * flapDeg);
+            poseStack.rotateDegrees(Axis.XP, wingPitchDeg);
+            poseStack.translate(-pivotX, 0f, 0f);
+        }
+        if (hasRot && cube.origin != null && cube.origin.length == 3) {
+            poseStack.translate(cube.origin[0], cube.origin[1], cube.origin[2]);
+            if (Math.abs(rz) > 0.01f) poseStack.rotateDegrees(Axis.ZP, rz);
+            if (Math.abs(ry) > 0.01f) poseStack.rotateDegrees(Axis.YP, ry);
+            if (Math.abs(rx) > 0.01f) poseStack.rotateDegrees(Axis.XP, rx);
+            poseStack.translate(-cube.origin[0], -cube.origin[1], -cube.origin[2]);
+        }
+        final CosmeticModelData.Cube cRef = cube;
+        collector.submitCustomGeometry(poseStack, rt, (pose, vc) -> emitModelCube(pose, vc, cRef, useLight, frame, frameCount));
+        poseStack.popPose();
+    }
+
+    private static void sampleTrack(List<CosmeticModelData.Keyframe> kfs, float t, float[] out, float defVal) {
+        int n = kfs.size();
+        if (n == 0) {
+            out[0] = defVal; out[1] = defVal; out[2] = defVal;
+            return;
+        }
+        CosmeticModelData.Keyframe first = kfs.get(0);
+        if (n == 1 || t <= first.t) {
+            copyVec3(first.v, out, defVal);
+            return;
+        }
+        CosmeticModelData.Keyframe last = kfs.get(n - 1);
+        if (t >= last.t) {
+            copyVec3(last.v, out, defVal);
+            return;
+        }
+        int i1 = 0;
+        for (int i = 0; i < n - 1; i++) {
+            if (t >= kfs.get(i).t && t <= kfs.get(i + 1).t) {
+                i1 = i;
+                break;
+            }
+        }
+        CosmeticModelData.Keyframe k1 = kfs.get(i1);
+        CosmeticModelData.Keyframe k2 = kfs.get(i1 + 1);
+        if (k1.interp == 2) { // step
+            copyVec3(k1.v, out, defVal);
+            return;
+        }
+        float dt = Math.max(0.0001f, k2.t - k1.t);
+        float u = (t - k1.t) / dt;
+        if (k1.interp == 1 && n >= 3) { // catmullrom
+            CosmeticModelData.Keyframe k0 = kfs.get(Math.max(0, i1 - 1));
+            CosmeticModelData.Keyframe k3 = kfs.get(Math.min(n - 1, i1 + 2));
+            float u2 = u * u;
+            float u3 = u2 * u;
+            for (int c = 0; c < 3; c++) {
+                float p0 = k0.v != null && k0.v.length > c ? k0.v[c] : defVal;
+                float p1 = k1.v != null && k1.v.length > c ? k1.v[c] : defVal;
+                float p2 = k2.v != null && k2.v.length > c ? k2.v[c] : defVal;
+                float p3 = k3.v != null && k3.v.length > c ? k3.v[c] : defVal;
+                out[c] = 0.5f * ((2f * p1)
+                        + (-p0 + p2) * u
+                        + (2f * p0 - 5f * p1 + 4f * p2 - p3) * u2
+                        + (-p0 + 3f * p1 - 3f * p2 + p3) * u3);
+            }
+        } else { // linear
+            for (int c = 0; c < 3; c++) {
+                float p1 = k1.v != null && k1.v.length > c ? k1.v[c] : defVal;
+                float p2 = k2.v != null && k2.v.length > c ? k2.v[c] : defVal;
+                out[c] = p1 + (p2 - p1) * u;
+            }
+        }
+    }
+
+    private static void copyVec3(float[] src, float[] dst, float defVal) {
+        dst[0] = src != null && src.length > 0 ? src[0] : defVal;
+        dst[1] = src != null && src.length > 1 ? src[1] : defVal;
+        dst[2] = src != null && src.length > 2 ? src[2] : defVal;
+    }
+
+    private static void emitModelCube(PoseStack.Pose pose, VertexConsumer vc, CosmeticModelData.Cube c,
+                                      int light, int frame, int frameCount) {
         float x1 = c.from[0], y1 = c.from[1], z1 = c.from[2];
         float x2 = c.to[0], y2 = c.to[1], z2 = c.to[2];
+        float invFrames = frameCount > 1 ? (1.0f / frameCount) : 1.0f;
+        float vShift = frameCount > 1 ? (frame * invFrames) : 0.0f;
         for (var e : c.faces.entrySet()) {
             float[] uv = e.getValue();
             if (uv == null || uv.length < 4) continue;
-            float u0 = uv[0], v0 = uv[1], u1 = uv[2], v1 = uv[3];
+            float u0 = uv[0], u1 = uv[2];
+            float v0 = frameCount > 1 ? (vShift + uv[1] * invFrames) : uv[1];
+            float v1 = frameCount > 1 ? (vShift + uv[3] * invFrames) : uv[3];
             int rot = uv.length >= 5 ? (((int) uv[4]) % 360 + 360) % 360 : 0;
+            // All 6 faces use outward CCW winding (TL, BL, BR, TR) so backface culling hides interior faces cleanly
             switch (e.getKey()) {
-                case "north" -> uvQuad(pose, vc, x2, y2, z1, x1, y2, z1, x1, y1, z1, x2, y1, z1, u0, v0, u1, v1, rot, 0xFFF2F2F2, light, 0f, 0f, -1f);
-                case "south" -> uvQuad(pose, vc, x1, y2, z2, x2, y2, z2, x2, y1, z2, x1, y1, z2, u0, v0, u1, v1, rot, 0xFFF2F2F2, light, 0f, 0f, 1f);
-                case "east" -> uvQuad(pose, vc, x2, y2, z2, x2, y2, z1, x2, y1, z1, x2, y1, z2, u0, v0, u1, v1, rot, 0xFFDFDFDF, light, 1f, 0f, 0f);
-                case "west" -> uvQuad(pose, vc, x1, y2, z1, x1, y2, z2, x1, y1, z2, x1, y1, z1, u0, v0, u1, v1, rot, 0xFFDFDFDF, light, -1f, 0f, 0f);
+                case "north" -> uvQuad(pose, vc, x2, y2, z1, x2, y1, z1, x1, y1, z1, x1, y2, z1, u0, v0, u1, v1, rot, 0xFFF2F2F2, light, 0f, 0f, -1f);
+                case "south" -> uvQuad(pose, vc, x1, y2, z2, x1, y1, z2, x2, y1, z2, x2, y2, z2, u0, v0, u1, v1, rot, 0xFFF2F2F2, light, 0f, 0f, 1f);
+                case "east" -> uvQuad(pose, vc, x2, y2, z2, x2, y1, z2, x2, y1, z1, x2, y2, z1, u0, v0, u1, v1, rot, 0xFFDFDFDF, light, 1f, 0f, 0f);
+                case "west" -> uvQuad(pose, vc, x1, y2, z1, x1, y1, z1, x1, y1, z2, x1, y2, z2, u0, v0, u1, v1, rot, 0xFFDFDFDF, light, -1f, 0f, 0f);
                 case "up" -> uvQuad(pose, vc, x1, y2, z1, x1, y2, z2, x2, y2, z2, x2, y2, z1, u0, v0, u1, v1, rot, 0xFFFFFFFF, light, 0f, 1f, 0f);
                 case "down" -> uvQuad(pose, vc, x1, y1, z2, x1, y1, z1, x2, y1, z1, x2, y1, z2, u0, v0, u1, v1, rot, 0xFFC8C8C8, light, 0f, -1f, 0f);
                 default -> {}
@@ -239,11 +476,12 @@ public final class AetheriumCosmeticLayer extends RenderLayer<AvatarRenderState,
                                int argb, int light, float nx, float ny, float nz) {
         float[] us;
         float[] vs;
+        // Mapped to outward CCW vertex order (TL, BL, BR, TR)
         switch (rotDeg) {
-            case 90 -> { us = new float[]{u0, u0, u1, u1}; vs = new float[]{v1, v0, v0, v1}; }
-            case 180 -> { us = new float[]{u1, u0, u0, u1}; vs = new float[]{v1, v1, v0, v0}; }
-            case 270 -> { us = new float[]{u1, u1, u0, u0}; vs = new float[]{v0, v1, v1, v0}; }
-            default -> { us = new float[]{u0, u1, u1, u0}; vs = new float[]{v0, v0, v1, v1}; }
+            case 90 -> { us = new float[]{u0, u1, u1, u0}; vs = new float[]{v1, v1, v0, v0}; }
+            case 180 -> { us = new float[]{u1, u1, u0, u0}; vs = new float[]{v1, v0, v0, v1}; }
+            case 270 -> { us = new float[]{u1, u0, u0, u1}; vs = new float[]{v0, v0, v1, v1}; }
+            default -> { us = new float[]{u0, u0, u1, u1}; vs = new float[]{v0, v1, v1, v0}; }
         }
         vc.addVertex(pose, x1, y1, z1).setColor(argb).setUv(us[0], vs[0]).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
         vc.addVertex(pose, x2, y2, z2).setColor(argb).setUv(us[1], vs[1]).setOverlay(OverlayTexture.NO_OVERLAY).setLight(light).setNormal(pose, nx, ny, nz);
@@ -446,6 +684,89 @@ public final class AetheriumCosmeticLayer extends RenderLayer<AvatarRenderState,
                     drawBox(pose, vc, px - 0.04f, py - 0.04f, pz - 0.04f, px + 0.04f, py + 0.04f, pz + 0.04f, (i % 2 == 0) ? c1 : c2, FULL_BRIGHT);
                 }
             });
+            case "dragon_flame" -> collector.submitCustomGeometry(poseStack, glow, (pose, vc) -> {
+                for (int i = 0; i < 12; i++) {
+                    double ang = t * 0.14f + i * (Math.PI * 2.0 / 6.0);
+                    float progress = ((t * 0.045f + i * 0.17f) % 1.0f);
+                    float r = 0.50f + progress * 0.22f;
+                    float px = (float) Math.cos(ang) * r;
+                    float pz = (float) Math.sin(ang) * r;
+                    float py = 1.40f - progress * 1.55f;
+                    float s = 0.055f * (1f - progress * 0.45f);
+                    drawBox(pose, vc, px - s, py - s, pz - s, px + s, py + s, pz + s, (i % 2 == 0) ? c1 : c2, FULL_BRIGHT);
+                }
+            });
+            case "sakura_vortex" -> collector.submitCustomGeometry(poseStack, glow, (pose, vc) -> {
+                for (int i = 0; i < 14; i++) {
+                    double ang = t * 0.07f + i * (Math.PI * 2.0 / 7.0);
+                    float r = 0.55f + (float) Math.sin(t * 0.09f + i * 0.8f) * 0.18f;
+                    float px = (float) Math.cos(ang) * r;
+                    float pz = (float) Math.sin(ang) * r;
+                    float py = -0.15f + ((t * 0.022f + i * 0.15f) % 1.65f);
+                    drawBox(pose, vc, px - 0.045f, py - 0.015f, pz - 0.028f, px + 0.045f, py + 0.015f, pz + 0.028f, (i % 2 == 0) ? c1 : c2, FULL_BRIGHT);
+                }
+            });
+            case "void_rift" -> {
+                poseStack.pushPose();
+                poseStack.translate(0f, 0.72f, 0f);
+                poseStack.rotateDegrees(Axis.YP, -t * 1.8f);
+                collector.submitCustomGeometry(poseStack, glow, (pose, vc) -> {
+                    for (int i = 0; i < 10; i++) {
+                        double ang = i * (Math.PI * 2.0 / 10.0);
+                        float px = (float) Math.cos(ang) * 0.68f;
+                        float pz = (float) Math.sin(ang) * 0.68f;
+                        float py = (float) Math.sin(t * 0.12f + i) * 0.18f;
+                        drawBox(pose, vc, px - 0.05f, py - 0.09f, pz - 0.02f, px + 0.05f, py + 0.09f, pz + 0.02f, (i % 2 == 0) ? c1 : c2, FULL_BRIGHT);
+                    }
+                });
+                poseStack.popPose();
+            }
+            case "lightning" -> collector.submitCustomGeometry(poseStack, glow, (pose, vc) -> {
+                int step = (int) (t * 0.8f);
+                for (int i = 0; i < 4; i++) {
+                    double ang = step * 1.37 + i * (Math.PI * 2.0 / 4.0);
+                    float r = 0.58f;
+                    for (int seg = 0; seg < 4; seg++) {
+                        float j = ((seg + step + i) % 2 == 0 ? 0.06f : -0.06f);
+                        float px = (float) Math.cos(ang) * (r + j);
+                        float pz = (float) Math.sin(ang) * (r - j);
+                        float py = -0.10f + seg * 0.36f;
+                        drawBox(pose, vc, px - 0.022f, py, pz - 0.022f, px + 0.022f, py + 0.34f, pz + 0.022f, (seg % 2 == 0) ? c1 : c2, FULL_BRIGHT);
+                    }
+                }
+            });
+            case "emerald_runes" -> {
+                poseStack.pushPose();
+                poseStack.translate(0f, 1.32f, 0f);
+                poseStack.rotateDegrees(Axis.YP, t * 1.5f);
+                collector.submitCustomGeometry(poseStack, glow, (pose, vc) -> {
+                    for (int i = 0; i < 8; i++) {
+                        double ang = i * (Math.PI * 2.0 / 8.0);
+                        float px = (float) Math.cos(ang) * 0.66f;
+                        float pz = (float) Math.sin(ang) * 0.66f;
+                        drawBox(pose, vc, px - 0.05f, -0.02f, pz - 0.05f, px + 0.05f, 0.02f, pz + 0.05f, (i % 2 == 0) ? c1 : c2, FULL_BRIGHT);
+                    }
+                });
+                poseStack.popPose();
+            }
+            case "galaxy_rings" -> {
+                for (int ring = 0; ring < 2; ring++) {
+                    poseStack.pushPose();
+                    poseStack.translate(0f, 0.68f, 0f);
+                    poseStack.rotateDegrees(Axis.XP, ring == 0 ? 28f : -28f);
+                    poseStack.rotateDegrees(Axis.YP, (ring == 0 ? 1f : -1f) * t * 2.0f);
+                    final int col = ring == 0 ? c1 : c2;
+                    collector.submitCustomGeometry(poseStack, glow, (pose, vc) -> {
+                        for (int i = 0; i < 12; i++) {
+                            double ang = i * (Math.PI * 2.0 / 12.0);
+                            float px = (float) Math.cos(ang) * 0.66f;
+                            float pz = (float) Math.sin(ang) * 0.66f;
+                            drawBox(pose, vc, px - 0.032f, -0.02f, pz - 0.032f, px + 0.032f, 0.02f, pz + 0.032f, col, FULL_BRIGHT);
+                        }
+                    });
+                    poseStack.popPose();
+                }
+            }
             default -> collector.submitCustomGeometry(poseStack, glow, (pose, vc) -> {
                 for (int i = 0; i < 5; i++) {
                     double ang = t * 0.11f + i * (Math.PI * 2.0 / 5.0);
@@ -455,6 +776,33 @@ public final class AetheriumCosmeticLayer extends RenderLayer<AvatarRenderState,
                     drawBox(pose, vc, px - 0.045f, py - 0.045f, pz - 0.045f, px + 0.045f, py + 0.045f, pz + 0.045f, (i % 2 == 0) ? c1 : c2, FULL_BRIGHT);
                 }
             });
+        }
+    }
+
+    private void renderHandAuraBoth(PoseStack poseStack, SubmitNodeCollector collector, RenderType glow, CosmeticItem item, float t) {
+        int c1 = 0xEE000000 | (item.primaryColor() & 0xFFFFFF);
+        int c2 = 0xEE000000 | (item.secondaryColor() & 0xFFFFFF);
+        for (int hand = 0; hand < 2; hand++) {
+            var arm = (hand == 0) ? this.getParentModel().rightArm : this.getParentModel().leftArm;
+            float xOff = (hand == 0) ? -0.06f : 0.06f;
+            float phase = hand == 0 ? 0f : (float) Math.PI;
+            poseStack.pushPose();
+            arm.translateAndRotate(poseStack);
+            poseStack.translate(xOff, 0.52f, 0f);
+            poseStack.rotateDegrees(Axis.YP, (hand == 0 ? 1f : -1f) * t * 3.8f);
+            collector.submitCustomGeometry(poseStack, glow, (pose, vc) -> {
+                int count = 6;
+                for (int i = 0; i < count; i++) {
+                    double ang = i * (Math.PI * 2.0 / count) + phase;
+                    float r = 0.21f;
+                    float px = (float) Math.cos(ang) * r;
+                    float pz = (float) Math.sin(ang) * r;
+                    float py = (float) Math.sin(t * 0.22f + i + phase) * 0.08f;
+                    float sz = "hand_flame".equals(item.styleKey()) ? 0.036f : 0.028f;
+                    drawBox(pose, vc, px - sz, py - sz, pz - sz, px + sz, py + sz, pz + sz, (i % 2 == 0) ? c1 : c2, FULL_BRIGHT);
+                }
+            });
+            poseStack.popPose();
         }
     }
 

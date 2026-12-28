@@ -1,0 +1,30 @@
+{
+  "configVersion": 7,
+  "renderNametagsThroughWalls": true,
+  "blockEntityWhitelist": [
+    "minecraft:beacon",
+    "minecraft:skull",
+    "minecraft:player_head"
+  ],
+  "entityWhitelist": [
+    "minecraft:ender_dragon",
+    "minecraft:wither",
+    "minecraft:armor_stand"
+  ],
+  "tracingDistance": 128,
+  "debugMode": false,
+  "sleepDelay": 10,
+  "hitboxLimit": 50,
+  "skipMarkerArmorStands": true,
+  "tickCulling": true,
+  "tickCullingWhitelist": [
+    "minecraft:player",
+    "minecraft:boat",
+    "minecraft:minecart",
+    "minecraft:armor_stand"
+  ],
+  "disableF3": false,
+  "skipEntityCulling": false,
+  "skipBlockEntityCulling": false,
+  "aggressiveMode": false
+}

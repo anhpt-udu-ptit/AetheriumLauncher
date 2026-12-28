@@ -108,6 +108,13 @@ public final class AetherConfig {
             return getBoolParam("textShadow", true);
         }
 
+        public String textAlign() {
+            String raw = getParam("textAlign", "left");
+            if (raw == null) return "left";
+            String low = raw.toLowerCase(java.util.Locale.ROOT);
+            return ("center".equals(low) || "right".equals(low)) ? low : "left";
+        }
+
         public String textColorHex() {
             return getParam("textColor", "#FFFFFF");
         }
@@ -296,6 +303,17 @@ public final class AetherConfig {
             m.setParam("textColor", "#FFFFFF");
             m.chromaText = false;
         }
+        ModuleConfig trans = new ModuleConfig(true, 0f, 0f, 1.0f, false, false);
+        trans.setParam("translateChat", "true");
+        trans.setParam("chatMode", "auto");
+        trans.setParam("npcServerOnly", "false");
+        trans.setParam("translateGui", "true");
+        trans.setParam("translateTooltips", "true");
+        trans.setParam("tooltipMode", "auto");
+        trans.setParam("translateHud", "true");
+        trans.setParam("targetLang", "auto");
+        trans.setParam("provider", "free");
+        c.modules.put("server_translator", trans);
         return c;
     }
 

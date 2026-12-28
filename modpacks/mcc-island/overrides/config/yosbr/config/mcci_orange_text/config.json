@@ -1,0 +1,29 @@
+{
+  "activationOption": "ONLY_IN_MCCI",
+  "isOrangeActive": false,
+  "onlyActivateInLocalChat": true,
+  "buttonChatOffsetX": 0,
+  "buttonChatOffsetY": 11,
+  "insertWordKeybind": {
+    "key": 47,
+    "ctrl": true,
+    "shift": false,
+    "alt": false
+  },
+  "toggleOrangeModeKeybind": {
+    "key": 71,
+    "ctrl": true,
+    "shift": false,
+    "alt": false
+  },
+  "insertWordContexts": [
+    "CHAT",
+    "GUI",
+    "GAMEPLAY"
+  ],
+  "toggleOrangeModeContexts": [
+    "CHAT",
+    "GUI",
+    "GAMEPLAY"
+  ]
+}

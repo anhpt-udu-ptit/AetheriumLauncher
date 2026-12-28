@@ -75,7 +75,8 @@ public final class BuiltInHudRenderer {
             new HudModuleMeta("zoom", "Smooth Zoom", "Hold C + scroll zoom", "QoL", false),
             new HudModuleMeta("fullbright", "Fullbright", "Lightmap brightness boost", "QoL", false),
             new HudModuleMeta("time_weather", "Time & Weather", "Client-side sky override", "QoL", false),
-            new HudModuleMeta("nick_hider", "Nick Hider", "Privacy alias placeholder", "QoL", false)
+            new HudModuleMeta("nick_hider", "Nick Hider", "Privacy alias placeholder", "QoL", false),
+            new HudModuleMeta("server_translator", "Server Translator", "Live NPC, Chat, GUI & Tooltip translation", "QoL", false)
     );
 
     private static final long SESSION_START_MS = System.currentTimeMillis();
@@ -120,6 +121,20 @@ public final class BuiltInHudRenderer {
     private static boolean isOn(AetherConfig cfg, String id) {
         AetherConfig.ModuleConfig m = cfg.modules.get(id);
         return m != null && m.enabled;
+    }
+
+    private static int effectivePadX(AetherConfig.ModuleConfig m) {
+        return (!m.showBackground || "none".equalsIgnoreCase(m.bgStyle())) ? 1 : m.padding();
+    }
+
+    private static int effectivePadY(AetherConfig.ModuleConfig m) {
+        return (!m.showBackground || "none".equalsIgnoreCase(m.bgStyle())) ? 0 : Math.max(2, m.padding() / 2 + 1);
+    }
+
+    private static int alignedX(String align, int pad, int boxW, int contentW) {
+        if ("center".equals(align)) return Math.max(pad, (boxW - contentW) / 2);
+        if ("right".equals(align)) return Math.max(pad, boxW - pad - contentW);
+        return pad;
     }
 
     private static boolean useShadow(AetherTheme theme, AetherConfig.ModuleConfig m) {
@@ -245,16 +260,17 @@ public final class BuiltInHudRenderer {
         int pad = m.padding();
         int padY = Math.max(2, pad / 2 + 1);
         int lineH = font.lineHeight + 2;
-        int maxW = 72;
+        int maxW = 0;
         for (String s : lines) maxW = Math.max(maxW, font.width(s));
         int w = maxW + pad * 2;
         int h = lines.size() * lineH + padY * 2 - 2;
         pushModuleTransform(g, m);
         drawModuleBox(g, theme, m, w, h);
         int col = m.chromaText ? AetherUiRenderer.chromaColor() : m.resolveTextColor(theme.textPrimary);
+        String align = m.textAlign();
         int cy = padY;
         for (String s : lines) {
-            g.text(font, s, pad, cy, col, m.textShadow() && !theme.isLight);
+            g.text(font, s, alignedX(align, pad, w, font.width(s)), cy, col, m.textShadow() && !theme.isLight);
             cy += lineH;
         }
         g.pose().popMatrix();
@@ -445,8 +461,9 @@ public final class BuiltInHudRenderer {
     private void addTextPreview(List<HudLayoutMath.Rect> list, Font font, AetherConfig cfg, String id, String txt) {
         AetherConfig.ModuleConfig m = cfg.modules.get(id);
         if (m == null || !m.enabled) return;
-        int pad = m.padding();
-        addPreview(list, cfg, id, font.width(txt) + pad * 2, font.lineHeight + Math.max(4, pad));
+        int padX = effectivePadX(m);
+        int padY = effectivePadY(m);
+        addPreview(list, cfg, id, font.width(txt) + padX * 2, font.lineHeight + padY * 2);
     }
 
     private void addCoordsPreview(List<HudLayoutMath.Rect> list, Font font, AetherConfig cfg) {
@@ -473,8 +490,9 @@ public final class BuiltInHudRenderer {
         boolean horiz = "horizontal".equalsIgnoreCase(m.getParam("orientation", "vertical"));
         int count = m.getBoolParam("showHands", true) ? 6 : 4;
         int pad = m.padding();
-        if (horiz) addPreview(list, cfg, "armor", count * 22 + pad * 2, 30 + pad);
-        else addPreview(list, cfg, "armor", 78 + pad, count * 18 + pad);
+        int apad = Math.max(3, pad / 2 + 2);
+        if (horiz) addPreview(list, cfg, "armor", count * 20 + apad * 2, 26 + apad * 2);
+        else addPreview(list, cfg, "armor", 44 + apad * 2, count * 18 + apad * 2);
     }
 
     private void addKeystrokesPreview(List<HudLayoutMath.Rect> list, AetherConfig cfg) {
@@ -838,13 +856,14 @@ public final class BuiltInHudRenderer {
                 boolean horiz = "horizontal".equalsIgnoreCase(m.getParam("orientation", "vertical"));
                 int apad = Math.max(3, pad / 2 + 2);
                 int count = countArmorPreviewSlots(mc, m);
-                yield horiz ? new int[]{count * 22 + apad * 2, 28 + apad * 2} : new int[]{78 + apad, count * 18 + apad * 2};
+                int maxLbl = "bar".equalsIgnoreCase(m.getParam("durabilityMode", "number")) ? 36 : font.width("999");
+                yield horiz ? new int[]{count * 20 + apad * 2, 26 + apad * 2} : new int[]{16 + 4 + maxLbl + apad * 2, count * 18 + apad * 2};
             }
             case "potions" -> {
                 List<String> lines = buildPotionPreviewLines(mc, m);
                 boolean compact = m.getBoolParam("compact", false);
                 int lineH = font.lineHeight + (compact ? 1 : 3);
-                int maxW = 60;
+                int maxW = 0;
                 for (String s : lines) maxW = Math.max(maxW, font.width(s));
                 yield new int[]{maxW + pad * 2, lines.size() * lineH + padY * 2};
             }
@@ -870,7 +889,9 @@ public final class BuiltInHudRenderer {
         int baseColor = colorOverride != 0 ? colorOverride : m.resolveTextColor(0xFFFFFFFF);
         int color = m.chromaText ? AetherUiRenderer.chromaColor() : baseColor;
         boolean noBg = !m.showBackground || "none".equalsIgnoreCase(m.bgStyle());
-        g.text(font, text, padX, padY, color, m.textShadow() && (noBg || !theme.isLight));
+        String align = m.textAlign();
+        int tx = alignedX(align, padX, w, font.width(text));
+        g.text(font, text, tx, padY, color, m.textShadow() && (noBg || !theme.isLight));
     }
 
     private void renderCoordsPreviewBody(GuiGraphicsExtractor g, Font font, AetherTheme theme, AetherConfig.ModuleConfig m) {
@@ -970,13 +991,32 @@ public final class BuiltInHudRenderer {
         }
 
         int drawn = stacks.size();
-        int w = horiz ? (drawn * 22 + pad * 2) : (78 + pad);
-        int h = horiz ? (28 + pad * 2) : (drawn * 18 + pad * 2);
+        int maxLabelW = 0;
+        if (drawn > 0) {
+            for (ItemStack st : stacks) {
+                if (st.isDamageableItem()) {
+                    if ("bar".equalsIgnoreCase(durMode)) {
+                        maxLabelW = Math.max(maxLabelW, 36);
+                    } else {
+                        int max = st.getMaxDamage();
+                        int rem = isSample ? Math.round(max * 0.92f) : Math.max(0, max - st.getDamageValue());
+                        float pct = max > 0 ? (float) rem / max : 1f;
+                        String info = "percent".equalsIgnoreCase(durMode) ? (Math.round(pct * 100f) + "%") : String.valueOf(rem);
+                        maxLabelW = Math.max(maxLabelW, font.width(info));
+                    }
+                } else {
+                    maxLabelW = Math.max(maxLabelW, font.width("x" + st.getCount()));
+                }
+            }
+        }
+        String align = m.textAlign();
+        int w = horiz ? (drawn * 20 + pad * 2) : (16 + (maxLabelW > 0 ? 4 + maxLabelW : 0) + pad * 2);
+        int h = horiz ? (26 + pad * 2) : (drawn * 18 + pad * 2);
         drawModuleBox(g, theme, m, w, h);
 
         for (int i = 0; i < drawn; i++) {
             ItemStack stack = stacks.get(i);
-            int ix = horiz ? (pad + i * 22 + 2) : pad;
+            int ix = horiz ? (pad + i * 20 + 2) : ("right".equals(align) ? (w - pad - 16) : pad);
             int iy = horiz ? pad : (pad + i * 18);
             g.item(stack, ix, iy);
 
@@ -986,20 +1026,26 @@ public final class BuiltInHudRenderer {
                 float pct = max > 0 ? (float) rem / max : 1f;
                 int color = pct > 0.25f ? 0xFFFFFFFF : 0xFFCBD5E1;
                 if ("bar".equalsIgnoreCase(durMode)) {
-                    int bx = horiz ? ix : (ix + 20);
-                    int by = horiz ? (iy + 18) : (iy + 6);
-                    int bw = horiz ? 16 : 44;
+                    int bx = horiz ? ix : ("right".equals(align) ? (ix - 4 - 36) : (ix + 20));
+                    int by = horiz ? (iy + 17) : (iy + 6);
+                    int bw = horiz ? 16 : 36;
                     g.fill(bx, by, bx + bw, by + 4, 0x88000000);
                     g.fill(bx, by, bx + Math.max(1, Math.round(bw * pct)), by + 4, color);
                 } else {
                     String info = "percent".equalsIgnoreCase(durMode) ? (Math.round(pct * 100f) + "%") : String.valueOf(rem);
                     if (horiz) g.text(font, info, ix + 8 - font.width(info) / 2, iy + 17, color, shadow);
-                    else g.text(font, info, ix + 20, iy + 4, color, shadow);
+                    else {
+                        int tx = "right".equals(align) ? (ix - 4 - font.width(info)) : (ix + 20);
+                        g.text(font, info, tx, iy + 4, color, shadow);
+                    }
                 }
             } else {
                 String cnt = "x" + stack.getCount();
-                if (horiz) g.text(font, cnt, ix + 2, iy + 17, theme.textPrimary, shadow);
-                else g.text(font, cnt, ix + 20, iy + 4, theme.textPrimary, shadow);
+                if (horiz) g.text(font, cnt, ix + 8 - font.width(cnt) / 2, iy + 17, theme.textPrimary, shadow);
+                else {
+                    int tx = "right".equals(align) ? (ix - 4 - font.width(cnt)) : (ix + 20);
+                    g.text(font, cnt, tx, iy + 4, theme.textPrimary, shadow);
+                }
             }
         }
     }
@@ -1110,8 +1156,8 @@ public final class BuiltInHudRenderer {
     private void drawTextModule(GuiGraphicsExtractor g, Font font, AetherTheme theme, AetherConfig cfg, String id, String text, int colorOverride) {
         AetherConfig.ModuleConfig m = cfg.modules.get(id);
         if (m == null || !m.enabled) return;
-        int padX = m.padding();
-        int padY = Math.max(2, padX / 2 + 1);
+        int padX = effectivePadX(m);
+        int padY = effectivePadY(m);
         int w = font.width(text) + padX * 2;
         int h = font.lineHeight + padY * 2;
         pushModuleTransform(g, m);
@@ -1119,7 +1165,9 @@ public final class BuiltInHudRenderer {
         int baseColor = colorOverride != 0 ? colorOverride : m.resolveTextColor(0xFFFFFFFF);
         int color = m.chromaText ? AetherUiRenderer.chromaColor() : baseColor;
         boolean noBg = !m.showBackground || "none".equalsIgnoreCase(m.bgStyle());
-        g.text(font, text, padX, padY, color, m.textShadow() && (noBg || !theme.isLight));
+        String align = m.textAlign();
+        int tx = alignedX(align, padX, w, font.width(text));
+        g.text(font, text, tx, padY, color, m.textShadow() && (noBg || !theme.isLight));
         g.pose().popMatrix();
         editorRects.add(new HudLayoutMath.Rect(id, m.x, m.y, w * m.scale, h * m.scale));
     }
@@ -1127,8 +1175,8 @@ public final class BuiltInHudRenderer {
     private void drawCoordsModule(GuiGraphicsExtractor g, Font font, AetherTheme theme, AetherConfig cfg) {
         AetherConfig.ModuleConfig m = cfg.modules.get("coords");
         if (m == null || !m.enabled) return;
-        int pad = m.padding();
-        int padY = Math.max(2, pad / 2 + 1);
+        int pad = effectivePadX(m);
+        int padY = effectivePadY(m);
         boolean compact = m.getBoolParam("compact", false);
         boolean showBiome = m.getBoolParam("showBiome", true) && !biomeText.isEmpty();
         boolean showFacing = m.getBoolParam("showFacing", true);
@@ -1185,13 +1233,30 @@ public final class BuiltInHudRenderer {
         boolean shadow = m.textShadow() && !theme.isLight;
 
         int drawn = 0;
+        int maxLabelW = 0;
         for (EquipmentSlot slot : slots) {
-            if (!mc.player.getItemBySlot(slot).isEmpty()) drawn++;
+            ItemStack st = mc.player.getItemBySlot(slot);
+            if (st.isEmpty()) continue;
+            drawn++;
+            if (st.isDamageableItem()) {
+                if ("bar".equalsIgnoreCase(durMode)) {
+                    maxLabelW = Math.max(maxLabelW, 36);
+                } else {
+                    int max = st.getMaxDamage();
+                    int rem = Math.max(0, max - st.getDamageValue());
+                    float pct = max > 0 ? (float) rem / max : 1f;
+                    String info = "percent".equalsIgnoreCase(durMode) ? (Math.round(pct * 100f) + "%") : String.valueOf(rem);
+                    maxLabelW = Math.max(maxLabelW, font.width(info));
+                }
+            } else {
+                maxLabelW = Math.max(maxLabelW, font.width("x" + st.getCount()));
+            }
         }
         if (drawn == 0) return;
 
-        int w = horiz ? (drawn * 22 + pad * 2) : (78 + pad);
-        int h = horiz ? (28 + pad * 2) : (drawn * 18 + pad * 2);
+        String align = m.textAlign();
+        int w = horiz ? (drawn * 20 + pad * 2) : (16 + (maxLabelW > 0 ? 4 + maxLabelW : 0) + pad * 2);
+        int h = horiz ? (26 + pad * 2) : (drawn * 18 + pad * 2);
         pushModuleTransform(g, m);
         drawModuleBox(g, theme, m, w, h);
 
@@ -1199,7 +1264,7 @@ public final class BuiltInHudRenderer {
         for (EquipmentSlot slot : slots) {
             ItemStack stack = mc.player.getItemBySlot(slot);
             if (stack.isEmpty()) continue;
-            int ix = horiz ? (pad + i * 22 + 2) : pad;
+            int ix = horiz ? (pad + i * 20 + 2) : ("right".equals(align) ? (w - pad - 16) : pad);
             int iy = horiz ? pad : (pad + i * 18);
             g.item(stack, ix, iy);
 
@@ -1209,9 +1274,9 @@ public final class BuiltInHudRenderer {
                 float pct = max > 0 ? (float) rem / max : 1f;
                 int color = pct > 0.25f ? 0xFFFFFFFF : 0xFFCBD5E1;
                 if ("bar".equalsIgnoreCase(durMode)) {
-                    int bx = horiz ? ix : (ix + 20);
-                    int by = horiz ? (iy + 18) : (iy + 6);
-                    int bw = horiz ? 16 : 44;
+                    int bx = horiz ? ix : ("right".equals(align) ? (ix - 4 - 36) : (ix + 20));
+                    int by = horiz ? (iy + 17) : (iy + 6);
+                    int bw = horiz ? 16 : 36;
                     g.fill(bx, by, bx + bw, by + 4, 0x88000000);
                     g.fill(bx, by, bx + Math.max(1, Math.round(bw * pct)), by + 4, color);
                 } else {
@@ -1219,15 +1284,17 @@ public final class BuiltInHudRenderer {
                     if (horiz) {
                         g.text(font, info, ix + 8 - font.width(info) / 2, iy + 17, color, shadow);
                     } else {
-                        g.text(font, info, ix + 20, iy + 4, color, shadow);
+                        int tx = "right".equals(align) ? (ix - 4 - font.width(info)) : (ix + 20);
+                        g.text(font, info, tx, iy + 4, color, shadow);
                     }
                 }
             } else {
                 String cnt = "x" + stack.getCount();
                 if (horiz) {
-                    g.text(font, cnt, ix + 2, iy + 17, theme.textPrimary, shadow);
+                    g.text(font, cnt, ix + 8 - font.width(cnt) / 2, iy + 17, theme.textPrimary, shadow);
                 } else {
-                    g.text(font, cnt, ix + 20, iy + 4, theme.textPrimary, shadow);
+                    int tx = "right".equals(align) ? (ix - 4 - font.width(cnt)) : (ix + 20);
+                    g.text(font, cnt, tx, iy + 4, theme.textPrimary, shadow);
                 }
             }
             i++;
@@ -1247,7 +1314,7 @@ public final class BuiltInHudRenderer {
         int pad = m.padding();
         int padY = Math.max(2, pad / 2 + 1);
         int lineH = font.lineHeight + (compact ? 1 : 3);
-        int maxW = 60;
+        int maxW = 0;
         List<String> lines = new ArrayList<>();
         for (MobEffectInstance eff : effects) {
             String name = eff.getEffect().value().getDisplayName().getString();
@@ -1265,9 +1332,10 @@ public final class BuiltInHudRenderer {
         pushModuleTransform(g, m);
         drawModuleBox(g, theme, m, w, h);
         int color = m.chromaText ? AetherUiRenderer.chromaColor() : m.resolveTextColor(theme.textPrimary);
+        String align = m.textAlign();
         int cy = padY;
         for (String line : lines) {
-            g.text(font, line, pad, cy, color, m.textShadow() && !theme.isLight);
+            g.text(font, line, alignedX(align, pad, w, font.width(line)), cy, color, m.textShadow() && !theme.isLight);
             cy += lineH;
         }
         g.pose().popMatrix();

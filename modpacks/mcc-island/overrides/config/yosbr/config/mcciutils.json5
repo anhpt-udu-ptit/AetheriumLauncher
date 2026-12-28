@@ -1,0 +1,9 @@
+{
+	autoInstance: false,
+	autoInstanceNumber: 8,
+	sendGameOverMessage: true,
+	gameOverMessage: "GG",
+	fishHud: false,
+	fishingHudPosition: "BOTTOM_LEFT",
+	fishingHudFadeTimer: 5
+}

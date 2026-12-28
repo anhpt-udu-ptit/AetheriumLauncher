@@ -2,7 +2,7 @@
 
 [English](README.md) · **Tiếng Việt**
 
-![Version](https://img.shields.io/badge/version-1.0.0-blue)
+![Version](https://img.shields.io/badge/version-1.0.1-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
 ![Platform](https://img.shields.io/badge/platform-Windows%20x64-informational)
 
@@ -25,6 +25,7 @@ Aetherium Launcher là trình khởi chạy Minecraft mã nguồn mở, miễn p
 - **Danh bạ Máy chủ toàn cầu (1.500+ server) & Thống kê**: Duyệt hơn 1.500 máy chủ (ServerMappings + máy chủ Việt Nam tuyển chọn) với xếp hạng ưu tiên các mạng lớn (**Hypixel, DonutSMP, Wynncraft, CubeCraft, PikaNetwork, 2b2t, HeroMC**), ping trực tiếp theo nhóm kèm cache 90 giây hiển thị số người chơi/MOTD thực, lọc mượt theo khu vực, chế độ chơi, **Crossplay** và **Online**, tự động đồng bộ máy chủ đã lưu vào `.minecraft/servers.dat` (NBT), Quick Play IP và xem thống kê người chơi (Hypixel, Wynncraft, Minehut, 2b2t) không cần API key.
 - **Tối ưu hiệu năng & JVM theo phần cứng**: Tự động nhận diện CPU, RAM và GPU rời; 3 preset nhanh (**Máy yếu / Cân bằng / Thi đấu PvP**); cấu hình GC (PvP Low-Latency, Aikar, Generational ZGC, Shenandoah); tự cài Java 8–25 (Temurin / Azul Zulu) và hỗ trợ thư viện native cho Minecraft 26.x.
 - **Tự động Việt hóa Mod & Quest**: Quét `.jar`, `kubejs`, sách **Patchouli**, **Advancements** và hệ thống nhiệm vụ (**FTB Quests**, **BetterQuesting/GTNH**, **Heracles**, **HQM**, **Bountiful**) kèm bảo toàn mã định dạng và sao lưu an toàn.
+- **6 Bộ Aetherium Modpacks chính chủ**: Cài đặt 1-click ngay trong mục **Aetherium** với cấu hình JVM tối ưu & gắn sẵn máy chủ (**Hypixel SkyBlock, MCC Island, DonutSMP, Origin Realms, PikaNetwork, Wynncraft**). Launcher tự động ghi nhớ và chọn đúng instance/modpack chơi lần cuối mỗi khi mở lại.
 - **Aetherium Companion Mod (Fabric 26.3, tùy chọn)**: Mod đồng hành thuần Java (bật/tắt theo từng instance) cung cấp màn hình trong game (Title/Dashboard/Discover/Locker), phụ kiện 3D/áo choàng cục bộ, module HUD và **Fast Relaunch** qua IPC cục bộ (`127.0.0.1`) có xác thực token.
 - **Bảo mật v1.0.0**: **Cloudflare Worker Proxy** (`cf-curseforge-proxy/`) giữ API key ngoài binary phát hành, mã hóa token bằng **Windows DPAPI**, ghi cấu hình atomic, kiểm soát chặt `data_root`, chống **Zip Slip / Zip Bomb** (`zip 9.10.1`), và đạt **0 lỗ hổng** trên cả `npm audit` lẫn `cargo audit`.
 
@@ -38,17 +39,17 @@ Aetherium Launcher là trình khởi chạy Minecraft mã nguồn mở, miễn p
 
 ## Tải xuống & Cài đặt
 
-Tải bản phát hành mới nhất tại [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v1.0.0):
+Tải bản phát hành mới nhất tại [GitHub Releases](https://github.com/anhpt-udu-ptit/AetheriumLauncher/releases/tag/v1.0.1):
 
-- `Aetherium-Launcher-v1.0.0-windows-x64-setup.exe` — Bộ cài NSIS tiêu chuẩn (tạo shortcut và mục gỡ cài đặt).
-- `Aetherium-Launcher-v1.0.0-windows-x64.msi` — Gói Windows Installer (`.msi`).
-- `Aetherium-Launcher-v1.0.0-windows-x64-portable.zip` — Bản Portable giải nén chạy ngay.
+- `Aetherium-Launcher-v1.0.1-windows-x64-setup.exe` — Bộ cài NSIS tiêu chuẩn (tạo shortcut và mục gỡ cài đặt).
+- `Aetherium-Launcher-v1.0.1-windows-x64.msi` — Gói Windows Installer (`.msi`).
+- `Aetherium-Launcher-v1.0.1-windows-x64-portable.zip` — Bản Portable giải nén chạy ngay.
 
 Xác minh mã băm SHA-256 (đối chiếu với `SHA256SUMS.txt`) và chữ ký số Authenticode:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v1.0.0-windows-x64-setup.exe
-Get-AuthenticodeSignature .\Aetherium-Launcher-v1.0.0-windows-x64-setup.exe | Format-List Status, SignerCertificate
+Get-FileHash -Algorithm SHA256 .\Aetherium-Launcher-v1.0.1-windows-x64-setup.exe
+Get-AuthenticodeSignature .\Aetherium-Launcher-v1.0.1-windows-x64-setup.exe | Format-List Status, SignerCertificate
 ```
 
 ### Gỡ cài đặt

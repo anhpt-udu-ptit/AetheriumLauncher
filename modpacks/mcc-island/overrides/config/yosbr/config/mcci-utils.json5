@@ -1,0 +1,6 @@
+{
+	"fishHud": false,
+	"fishHudFadeTime": 5000,
+	"instance": 8,
+	"autoFishtance": true
+}

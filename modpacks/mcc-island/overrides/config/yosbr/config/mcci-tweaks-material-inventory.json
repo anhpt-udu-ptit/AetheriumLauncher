@@ -1,0 +1,221 @@
+{
+  "players": {
+    "c155e77d-9919-40d9-946e-261a96c6ca14": {
+      "material singularity": {
+        "displayName": "Material Singularity",
+        "amount": 1,
+        "updatedAt": 1796928555250
+      },
+      "verdant moss": {
+        "displayName": "Verdant Moss",
+        "amount": 20,
+        "updatedAt": 1796928555098
+      },
+      "arcane cosmetic core": {
+        "displayName": "Arcane Cosmetic Core",
+        "amount": 18,
+        "updatedAt": 1796928555245
+      },
+      "green snowflake": {
+        "displayName": "Green Snowflake",
+        "amount": 1,
+        "updatedAt": 1796928555240
+      },
+      "natural chroma pack": {
+        "displayName": "Natural Chroma Pack",
+        "amount": 15,
+        "updatedAt": 1796928555240
+      },
+      "blueprint egg yolk token": {
+        "displayName": "Blueprint: Egg Yolk Token",
+        "amount": 1,
+        "updatedAt": 1796928555240
+      },
+      "epic quest scroll": {
+        "displayName": "Epic Quest Scroll",
+        "amount": 61,
+        "updatedAt": 1796928555240
+      },
+      "rare quest scroll": {
+        "displayName": "Rare Quest Scroll",
+        "amount": 246,
+        "updatedAt": 1796928555245
+      },
+      "uncommon quest scroll": {
+        "displayName": "Uncommon Quest Scroll",
+        "amount": 176,
+        "updatedAt": 1796928555245
+      },
+      "mythic cosmetic core": {
+        "displayName": "Mythic Cosmetic Core",
+        "amount": 13,
+        "updatedAt": 1796928555245
+      },
+      "sparkling sunflower": {
+        "displayName": "Sparkling Sunflower",
+        "amount": 0,
+        "updatedAt": 1796928555098
+      },
+      "prospector pick token": {
+        "displayName": "Prospector Pick Token",
+        "amount": 1,
+        "updatedAt": 1796928555240
+      },
+      "uncommon reward crate": {
+        "displayName": "Uncommon Reward Crate",
+        "amount": 1,
+        "updatedAt": 1796928555240
+      },
+      "pale bloom": {
+        "displayName": "Pale Bloom",
+        "amount": 6,
+        "updatedAt": 1796928558280
+      },
+      "solarflame bar": {
+        "displayName": "Solarflame Bar",
+        "amount": 2,
+        "updatedAt": 1796928555254
+      },
+      "exclusive cosmetic core": {
+        "displayName": "Exclusive Cosmetic Core",
+        "amount": 3,
+        "updatedAt": 1796928555245
+      },
+      "standard cosmetic core": {
+        "displayName": "Standard Cosmetic Core",
+        "amount": 14,
+        "updatedAt": 1796928555245
+      },
+      "coins": {
+        "displayName": "Coins",
+        "amount": 27450060,
+        "updatedAt": 1796928558270
+      },
+      "epic material cluster": {
+        "displayName": "Epic Material Cluster",
+        "amount": 8,
+        "updatedAt": 1796928555250
+      },
+      "mechanical chroma pack": {
+        "displayName": "Mechanical Chroma Pack",
+        "amount": 4,
+        "updatedAt": 1796928555240
+      },
+      "basic cosmetic key shard": {
+        "displayName": "Basic Cosmetic Key Shard",
+        "amount": 4,
+        "updatedAt": 1796928555245
+      },
+      "bottled sunrise": {
+        "displayName": "Bottled Sunrise",
+        "amount": 2,
+        "updatedAt": 1796928555254
+      },
+      "nightshade lily": {
+        "displayName": "Nightshade Lily",
+        "amount": 45,
+        "updatedAt": 1796928555098
+      },
+      "material gloop": {
+        "displayName": "Material Gloop",
+        "amount": 993,
+        "updatedAt": 1796928555250
+      },
+      "task reroll token": {
+        "displayName": "Task Reroll Token",
+        "amount": 1596,
+        "updatedAt": 1796928555245
+      },
+      "legendary power shard": {
+        "displayName": "Legendary Power Shard",
+        "amount": 4,
+        "updatedAt": 1796928555250
+      },
+      "barren cosmetic core": {
+        "displayName": "Barren Cosmetic Core",
+        "amount": 10,
+        "updatedAt": 1796928564004
+      },
+      "rare power shard": {
+        "displayName": "Rare Power Shard",
+        "amount": 61,
+        "updatedAt": 1796928555250
+      },
+      "30d mcc token": {
+        "displayName": "30d MCC+ Token",
+        "amount": 1,
+        "updatedAt": 1796928555240
+      },
+      "mythic power shard": {
+        "displayName": "Mythic Power Shard",
+        "amount": 4,
+        "updatedAt": 1796928555250
+      },
+      "legendary material cluster": {
+        "displayName": "Legendary Material Cluster",
+        "amount": 1,
+        "updatedAt": 1796928555250
+      },
+      "gems": {
+        "displayName": "Gems",
+        "amount": 1327,
+        "updatedAt": 1796928556172
+      },
+      "jade eye": {
+        "displayName": "Jade Eye",
+        "amount": 1,
+        "updatedAt": 1796928558267
+      },
+      "crystallized sunset": {
+        "displayName": "Crystallized Sunset",
+        "amount": 7,
+        "updatedAt": 1796928558482
+      },
+      "uncommon material cluster": {
+        "displayName": "Uncommon Material Cluster",
+        "amount": 2,
+        "updatedAt": 1796928555254
+      },
+      "common power shard": {
+        "displayName": "Common Power Shard",
+        "amount": 1,
+        "updatedAt": 1796928555250
+      },
+      "blueprint chicken head token": {
+        "displayName": "Blueprint: Chicken Head Token",
+        "amount": 1,
+        "updatedAt": 1796928555240
+      },
+      "rare material cluster": {
+        "displayName": "Rare Material Cluster",
+        "amount": 5,
+        "updatedAt": 1796928555254
+      },
+      "sky poppy": {
+        "displayName": "Sky Poppy",
+        "amount": 18,
+        "updatedAt": 1796928555098
+      },
+      "common material cluster": {
+        "displayName": "Common Material Cluster",
+        "amount": 76,
+        "updatedAt": 1796928555254
+      },
+      "magical chroma pack": {
+        "displayName": "Magical Chroma Pack",
+        "amount": 4,
+        "updatedAt": 1796928555240
+      },
+      "epic power shard": {
+        "displayName": "Epic Power Shard",
+        "amount": 27,
+        "updatedAt": 1796928555250
+      },
+      "ultimate cosmetic key shard": {
+        "displayName": "Ultimate Cosmetic Key Shard",
+        "amount": 1,
+        "updatedAt": 1796928555245
+      }
+    }
+  }
+}

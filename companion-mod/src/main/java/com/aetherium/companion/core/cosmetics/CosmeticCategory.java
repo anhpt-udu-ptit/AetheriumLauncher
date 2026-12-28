@@ -5,6 +5,7 @@ public enum CosmeticCategory {
     HEADWEAR("Headwear", "Phụ kiện đầu"),
     BODYWEAR("Bodywear", "Cánh & Lưng"),
     AURA("Auras", "Hào quang"),
+    HAND_AURA("Hand Auras", "Hào quang tay"),
     PET("Pets", "Thú cưng");
 
     public final String labelEn;
