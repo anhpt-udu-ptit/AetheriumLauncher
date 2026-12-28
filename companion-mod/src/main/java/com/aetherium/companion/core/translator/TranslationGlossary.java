@@ -106,7 +106,10 @@ public final class TranslationGlossary {
         if (COORD_PATTERN.matcher(s).matches()) return true;
         int letters = 0;
         for (int i = 0; i < s.length(); i++) {
-            if (Character.isLetter(s.charAt(i))) letters++;
+            char ch = s.charAt(i);
+            // Skip strings containing Private Use Area glyphs (resource-pack HUD frames, icons, negative space)
+            if (ch >= '\uE000' && ch <= '\uF8FF') return true;
+            if (Character.isLetter(ch)) letters++;
         }
         if (letters < 2) return true;
         // Skip strings already in Vietnamese when translating to Vietnamese

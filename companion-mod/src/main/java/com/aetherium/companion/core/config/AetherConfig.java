@@ -312,6 +312,7 @@ public final class AetherConfig {
         trans.setParam("tooltipMode", "auto");
         trans.setParam("translateHud", "true");
         trans.setParam("targetLang", "auto");
+        trans.setParam("customFontMode", "auto");
         trans.setParam("provider", "free");
         c.modules.put("server_translator", trans);
         return c;

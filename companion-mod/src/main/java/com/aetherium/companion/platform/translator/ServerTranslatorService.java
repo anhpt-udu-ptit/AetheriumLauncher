@@ -14,6 +14,7 @@ import com.google.gson.JsonParser;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.FontDescription;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.network.chat.Style;
@@ -25,6 +26,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.text.Normalizer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -209,6 +211,7 @@ public final class ServerTranslatorService {
         }, Style.EMPTY);
         if (segs.isEmpty()) return input;
 
+        String fontMode = cfg.getParam("customFontMode", "auto");
         boolean anyChanged = false;
         boolean anyMissing = false;
         MutableComponent rebuilt = Component.empty();
@@ -225,8 +228,19 @@ public final class ServerTranslatorService {
             String cached = cache.get(targetLang, cacheKey);
             if (cached != null) {
                 String restored = nt.restore(gp.restore(cached));
-                rebuilt.append(Component.literal(restored).withStyle(seg.style));
-                if (!restored.equals(raw)) anyChanged = true;
+                String renderText = restored;
+                Style renderStyle = seg.style;
+                if (!restored.equals(raw) && hasNonAscii(restored) && isCustomFont(seg.style)) {
+                    if ("default_font".equalsIgnoreCase(fontMode)) {
+                        renderStyle = seg.style.withFont(FontDescription.DEFAULT);
+                    } else if ("ascii".equalsIgnoreCase(fontMode) || isOffsetCustomFont(seg.style)) {
+                        renderText = stripVietnameseDiacritics(restored);
+                    } else {
+                        renderStyle = seg.style.withFont(FontDescription.DEFAULT);
+                    }
+                }
+                rebuilt.append(Component.literal(renderText).withStyle(renderStyle));
+                if (!renderText.equals(raw) || renderStyle != seg.style) anyChanged = true;
             } else {
                 anyMissing = true;
                 enqueue(targetLang, cacheKey, provider, bypassAllowance, onReady);
@@ -354,6 +368,45 @@ public final class ServerTranslatorService {
         }
         out.add(Component.literal(hint));
         return out;
+    }
+
+    private static final Pattern COMBINING_MARKS = Pattern.compile("\\p{InCombiningDiacriticalMarks}+");
+
+    static boolean hasNonAscii(String s) {
+        if (s == null) return false;
+        for (int i = 0; i < s.length(); i++) {
+            if (s.charAt(i) > 0x7F) return true;
+        }
+        return false;
+    }
+
+    static String stripVietnameseDiacritics(String input) {
+        if (input == null || input.isEmpty()) return input;
+        String nfd = Normalizer.normalize(input, Normalizer.Form.NFD);
+        String stripped = COMBINING_MARKS.matcher(nfd).replaceAll("");
+        return stripped.replace('đ', 'd').replace('Đ', 'D');
+    }
+
+    static boolean isCustomFont(Style style) {
+        if (style == null) return false;
+        FontDescription font = style.getFont();
+        return font != null && !FontDescription.DEFAULT.equals(font);
+    }
+
+    static boolean isOffsetCustomFont(Style style) {
+        if (!isCustomFont(style)) return false;
+        FontDescription font = style.getFont();
+        if (font instanceof FontDescription.Resource r && r.id() != null) {
+            String id = r.id().toString().toLowerCase(Locale.ROOT);
+            return id.contains("hud/")
+                    || id.contains("dialogue")
+                    || id.contains("dialog")
+                    || id.contains("offset")
+                    || id.contains("overlay")
+                    || id.contains("box")
+                    || id.contains("font/hud");
+        }
+        return false;
     }
 
     private record Segment(Style style, String text) {}
